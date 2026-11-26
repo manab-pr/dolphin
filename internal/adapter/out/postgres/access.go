@@ -1,0 +1,232 @@
+package postgres
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/manab-pr/dolphin/internal/domain"
+)
+
+// AccessStore implements the org, user, project, membership and token
+// repositories.
+type AccessStore struct {
+	db *DB
+}
+
+// NewAccessStore returns the access repositories backed by db.
+func NewAccessStore(db *DB) *AccessStore { return &AccessStore{db: db} }
+
+// --- orgs ---
+
+func (s *AccessStore) CreateOrg(ctx context.Context, org domain.Org) error {
+	_, err := s.db.q(ctx).Exec(ctx,
+		`insert into orgs (id, slug, name, created_at) values ($1, $2, $3, $4)`,
+		org.ID, org.Slug, org.Name, org.CreatedAt)
+	return translate(err)
+}
+
+func (s *AccessStore) OrgBySlug(ctx context.Context, slug string) (domain.Org, error) {
+	var org domain.Org
+	err := s.db.q(ctx).QueryRow(ctx,
+		`select id, slug, name, created_at from orgs where slug = $1`, slug).
+		Scan(&org.ID, &org.Slug, &org.Name, &org.CreatedAt)
+	return org, translate(err)
+}
+
+func (s *AccessStore) ListOrgs(ctx context.Context) ([]domain.Org, error) {
+	return queryAll(ctx, s.db, func(row pgx.CollectableRow) (domain.Org, error) {
+		var org domain.Org
+		err := row.Scan(&org.ID, &org.Slug, &org.Name, &org.CreatedAt)
+		return org, err
+	}, `select id, slug, name, created_at from orgs order by id`)
+}
+
+// --- users ---
+
+const userColumns = `id, org_id, email, name, org_admin, created_at, disabled_at`
+
+func scanUser(row pgx.CollectableRow) (domain.User, error) {
+	var u domain.User
+	err := row.Scan(&u.ID, &u.OrgID, &u.Email, &u.Name, &u.OrgAdmin, &u.CreatedAt, &u.DisabledAt)
+	return u, err
+}
+
+func (s *AccessStore) CreateUser(ctx context.Context, user domain.User) error {
+	_, err := s.db.q(ctx).Exec(ctx,
+		`insert into users (`+userColumns+`) values ($1, $2, $3, $4, $5, $6, $7)`,
+		user.ID, user.OrgID, user.Email, user.Name, user.OrgAdmin, user.CreatedAt, user.DisabledAt)
+	return translate(err)
+}
+
+func (s *AccessStore) UserByID(ctx context.Context, id domain.ID) (domain.User, error) {
+	return queryOne(ctx, s.db, scanUser, `select `+userColumns+` from users where id = $1`, id)
+}
+
+func (s *AccessStore) UsersByOrg(ctx context.Context, orgID domain.ID) ([]domain.User, error) {
+	return queryAll(ctx, s.db, scanUser,
+		`select `+userColumns+` from users where org_id = $1 order by id`, orgID)
+}
+
+// --- projects ---
+
+const projectColumns = `id, org_id, slug, name, require_distinct_approver, created_at`
+
+func scanProject(row pgx.CollectableRow) (domain.Project, error) {
+	var p domain.Project
+	err := row.Scan(&p.ID, &p.OrgID, &p.Slug, &p.Name, &p.RequireDistinctApprover, &p.CreatedAt)
+	return p, err
+}
+
+func (s *AccessStore) CreateProject(ctx context.Context, project domain.Project) error {
+	_, err := s.db.q(ctx).Exec(ctx,
+		`insert into projects (`+projectColumns+`) values ($1, $2, $3, $4, $5, $6)`,
+		project.ID, project.OrgID, project.Slug, project.Name, project.RequireDistinctApprover, project.CreatedAt)
+	return translate(err)
+}
+
+func (s *AccessStore) ProjectByID(ctx context.Context, id domain.ID) (domain.Project, error) {
+	return queryOne(ctx, s.db, scanProject, `select `+projectColumns+` from projects where id = $1`, id)
+}
+
+func (s *AccessStore) ProjectBySlug(ctx context.Context, orgID domain.ID, slug string) (domain.Project, error) {
+	return queryOne(ctx, s.db, scanProject,
+		`select `+projectColumns+` from projects where org_id = $1 and slug = $2`, orgID, slug)
+}
+
+func (s *AccessStore) ProjectsByOrg(ctx context.Context, orgID domain.ID) ([]domain.Project, error) {
+	return queryAll(ctx, s.db, scanProject,
+		`select `+projectColumns+` from projects where org_id = $1 order by slug`, orgID)
+}
+
+func (s *AccessStore) ProjectsByMember(ctx context.Context, userID domain.ID) ([]domain.Project, error) {
+	return queryAll(ctx, s.db, scanProject,
+		`select p.id, p.org_id, p.slug, p.name, p.require_distinct_approver, p.created_at
+		   from projects p
+		   join memberships m on m.project_id = p.id
+		  where m.user_id = $1
+		  order by p.slug`, userID)
+}
+
+// --- memberships ---
+
+const membershipColumns = `project_id, user_id, role, created_at`
+
+func scanMembership(row pgx.CollectableRow) (domain.Membership, error) {
+	var m domain.Membership
+	err := row.Scan(&m.ProjectID, &m.UserID, &m.Role, &m.CreatedAt)
+	return m, err
+}
+
+func (s *AccessStore) UpsertMembership(ctx context.Context, m domain.Membership) error {
+	_, err := s.db.q(ctx).Exec(ctx,
+		`insert into memberships (`+membershipColumns+`) values ($1, $2, $3, $4)
+		 on conflict (project_id, user_id) do update set role = excluded.role`,
+		m.ProjectID, m.UserID, string(m.Role), m.CreatedAt)
+	return translate(err)
+}
+
+func (s *AccessStore) DeleteMembership(ctx context.Context, projectID, userID domain.ID) error {
+	tag, err := s.db.q(ctx).Exec(ctx,
+		`delete from memberships where project_id = $1 and user_id = $2`, projectID, userID)
+	if err != nil {
+		return translate(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (s *AccessStore) Membership(ctx context.Context, projectID, userID domain.ID) (domain.Membership, error) {
+	return queryOne(ctx, s.db, scanMembership,
+		`select `+membershipColumns+` from memberships where project_id = $1 and user_id = $2`,
+		projectID, userID)
+}
+
+func (s *AccessStore) MembershipsByProject(ctx context.Context, projectID domain.ID) ([]domain.Membership, error) {
+	return queryAll(ctx, s.db, scanMembership,
+		`select `+membershipColumns+` from memberships where project_id = $1 order by created_at, user_id`,
+		projectID)
+}
+
+// --- tokens ---
+
+const tokenColumns = `id, user_id, kind, label, hash, project_id, created_at, expires_at, revoked_at, last_used_at`
+
+func scanToken(row pgx.CollectableRow) (domain.Token, error) {
+	var (
+		t    domain.Token
+		hash []byte
+	)
+	err := row.Scan(&t.ID, &t.UserID, &t.Kind, &t.Label, &hash, &t.ProjectID,
+		&t.CreatedAt, &t.ExpiresAt, &t.RevokedAt, &t.LastUsedAt)
+	copy(t.Hash[:], hash)
+	return t, err
+}
+
+func (s *AccessStore) CreateToken(ctx context.Context, token domain.Token) error {
+	_, err := s.db.q(ctx).Exec(ctx,
+		`insert into tokens (`+tokenColumns+`) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		token.ID, token.UserID, string(token.Kind), token.Label, token.Hash[:], token.ProjectID,
+		token.CreatedAt, token.ExpiresAt, token.RevokedAt, token.LastUsedAt)
+	return translate(err)
+}
+
+func (s *AccessStore) TokenByID(ctx context.Context, id domain.ID) (domain.Token, error) {
+	return queryOne(ctx, s.db, scanToken, `select `+tokenColumns+` from tokens where id = $1`, id)
+}
+
+func (s *AccessStore) TokenByHash(ctx context.Context, hash domain.TokenHash) (domain.Token, error) {
+	return queryOne(ctx, s.db, scanToken, `select `+tokenColumns+` from tokens where hash = $1`, hash[:])
+}
+
+func (s *AccessStore) TokensByUser(ctx context.Context, userID domain.ID) ([]domain.Token, error) {
+	return queryAll(ctx, s.db, scanToken,
+		`select `+tokenColumns+` from tokens where user_id = $1 order by id desc`, userID)
+}
+
+func (s *AccessStore) RevokeToken(ctx context.Context, id domain.ID, at time.Time) error {
+	tag, err := s.db.q(ctx).Exec(ctx,
+		`update tokens set revoked_at = coalesce(revoked_at, $2) where id = $1`, id, at)
+	if err != nil {
+		return translate(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (s *AccessStore) TouchToken(ctx context.Context, id domain.ID, at time.Time) error {
+	tag, err := s.db.q(ctx).Exec(ctx, `update tokens set last_used_at = $2 where id = $1`, id, at)
+	if err != nil {
+		return translate(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// --- helpers ---
+
+func queryOne[T any](ctx context.Context, db *DB, scan pgx.RowToFunc[T], sql string, args ...any) (T, error) {
+	rows, err := db.q(ctx).Query(ctx, sql, args...)
+	if err != nil {
+		var zero T
+		return zero, translate(err)
+	}
+	v, err := pgx.CollectExactlyOneRow(rows, scan)
+	return v, translate(err)
+}
+
+func queryAll[T any](ctx context.Context, db *DB, scan pgx.RowToFunc[T], sql string, args ...any) ([]T, error) {
+	rows, err := db.q(ctx).Query(ctx, sql, args...)
+	if err != nil {
+		return nil, translate(err)
+	}
+	vs, err := pgx.CollectRows(rows, scan)
+	return vs, translate(err)
+}

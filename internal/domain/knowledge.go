@@ -1,0 +1,393 @@
+package domain
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// DocType classifies a canonical document.
+type DocType string
+
+const (
+	DocArchitecture DocType = "architecture" // how the system is built
+	DocDecision     DocType = "decision"     // a decision and its reasons
+	DocConvention   DocType = "convention"   // a rule everyone follows
+	DocRunbook      DocType = "runbook"      // how to operate something
+	DocReference    DocType = "reference"    // anything else worth keeping
+)
+
+// DocTypes lists the valid document types.
+var DocTypes = []DocType{DocArchitecture, DocDecision, DocConvention, DocRunbook, DocReference}
+
+// ParseDocType validates a document type.
+func ParseDocType(s string) (DocType, error) {
+	if slices.Contains(DocTypes, DocType(s)) {
+		return DocType(s), nil
+	}
+	return "", Invalidf("type must be one of architecture, decision, convention, runbook, reference")
+}
+
+// Document is a piece of approved, canonical knowledge. Its ID is assigned
+// by the hub and never changes, even when the document moves.
+type Document struct {
+	ID      ID
+	Project string // project slug
+	Path    string // path within the project, for example "architecture/overview.md"
+	Title   string
+	Type    DocType
+	Owner   string // who is accountable for keeping it right
+	Tags    []string
+	Pinned  bool // pinned documents always come first in assembled context
+	Body    string
+	// Version identifies the document's content. It changes whenever any
+	// field changes. It is set by storage on read and ignored on write.
+	Version string
+}
+
+// Limits on document fields.
+const (
+	MaxDocPathLen  = 200
+	MaxDocPathSegs = 6
+	MaxDocBodyLen  = 256 << 10
+	MaxTags        = 10
+	MaxOwnerLen    = 200
+)
+
+var docSegment = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+
+// ValidateDocPath checks a document path within a project: lower-case
+// segments of letters, digits, '.', '_' or '-', none starting with '.', and
+// ending in ".md". This rules out absolute paths, "..", hidden files and
+// anything under ".git".
+func ValidateDocPath(p string) error {
+	if p == "" || len(p) > MaxDocPathLen {
+		return Invalidf("path must be 1-%d characters", MaxDocPathLen)
+	}
+	if !strings.HasSuffix(p, ".md") {
+		return Invalidf("path %q must end in .md", p)
+	}
+	segments := strings.Split(p, "/")
+	if len(segments) > MaxDocPathSegs {
+		return Invalidf("path %q is nested more than %d levels", p, MaxDocPathSegs)
+	}
+	for _, seg := range segments {
+		if !docSegment.MatchString(seg) {
+			return Invalidf("path %q is not allowed: each part must be lower-case letters, digits, '.', '_' or '-', and must not start with '.'", p)
+		}
+	}
+	return nil
+}
+
+// NormalizeTags validates tags and returns them sorted without duplicates.
+func NormalizeTags(tags []string) ([]string, error) {
+	out := make([]string, 0, len(tags))
+	for _, t := range tags {
+		t = strings.ToLower(strings.TrimSpace(t))
+		if err := ValidateSlug(t); err != nil {
+			return nil, Invalidf("tag %q must be 1-63 characters of a-z, 0-9 or '-'", t)
+		}
+		out = append(out, t)
+	}
+	slices.Sort(out)
+	out = slices.Compact(out)
+	if len(out) > MaxTags {
+		return nil, Invalidf("at most %d tags are allowed", MaxTags)
+	}
+	return out, nil
+}
+
+// ValidateBody checks a document or note body.
+func ValidateBody(field, body string, maxLen int) error {
+	if strings.TrimSpace(body) == "" {
+		return Invalidf("%s must not be empty", field)
+	}
+	if len(body) > maxLen {
+		return Invalidf("%s must be at most %d bytes", field, maxLen)
+	}
+	if !utf8.ValidString(body) {
+		return Invalidf("%s must be valid UTF-8", field)
+	}
+	return nil
+}
+
+// ValidateDocument checks every field of a document that is about to be
+// proposed, and normalizes its tags.
+func ValidateDocument(d *Document) error {
+	if err := ValidateSlug(d.Project); err != nil {
+		return err
+	}
+	if err := ValidateDocPath(d.Path); err != nil {
+		return err
+	}
+	if err := ValidateName("title", d.Title); err != nil {
+		return err
+	}
+	if strings.ContainsAny(d.Title, "\r\n") {
+		return Invalidf("title must be a single line")
+	}
+	if _, err := ParseDocType(string(d.Type)); err != nil {
+		return err
+	}
+	if len(d.Owner) > MaxOwnerLen || strings.ContainsAny(d.Owner, "\r\n") {
+		return Invalidf("owner must be a single line of at most %d characters", MaxOwnerLen)
+	}
+	tags, err := NormalizeTags(d.Tags)
+	if err != nil {
+		return err
+	}
+	d.Tags = tags
+	return ValidateBody("body", d.Body, MaxDocBodyLen)
+}
+
+// Person identifies who made or approved a change.
+type Person struct {
+	Name  string
+	Email string
+}
+
+// KnowledgeCommit describes one change recorded in the knowledge history.
+type KnowledgeCommit struct {
+	Revision string
+	// ProposalID and ReviewerID are set on commits the hub made when
+	// approving a proposal.
+	ProposalID *ID
+	ReviewerID *ID
+	Author     Person
+	Committer  Person
+	At         time.Time
+}
+
+// ProposalKind is what a proposal does to a document.
+type ProposalKind string
+
+const (
+	ProposeCreate ProposalKind = "create"
+	ProposeUpdate ProposalKind = "update"
+	ProposeDelete ProposalKind = "delete"
+)
+
+// ParseProposalKind validates a proposal kind.
+func ParseProposalKind(s string) (ProposalKind, error) {
+	switch ProposalKind(s) {
+	case ProposeCreate, ProposeUpdate, ProposeDelete:
+		return ProposalKind(s), nil
+	}
+	return "", Invalidf("action must be create, update or delete")
+}
+
+// ProposalStatus is where a proposal is in review.
+type ProposalStatus string
+
+const (
+	ProposalPending   ProposalStatus = "pending"
+	ProposalApproved  ProposalStatus = "approved"
+	ProposalRejected  ProposalStatus = "rejected"
+	ProposalWithdrawn ProposalStatus = "withdrawn"
+)
+
+// ParseProposalStatus validates a proposal status.
+func ParseProposalStatus(s string) (ProposalStatus, error) {
+	switch ProposalStatus(s) {
+	case ProposalPending, ProposalApproved, ProposalRejected, ProposalWithdrawn:
+		return ProposalStatus(s), nil
+	}
+	return "", Invalidf("status must be pending, approved, rejected or withdrawn")
+}
+
+// MaxRationaleLen bounds a proposal's rationale and a review note.
+const MaxRationaleLen = 4000
+
+// Proposal is a change to canonical knowledge waiting for a human decision.
+type Proposal struct {
+	ID        ID
+	OrgID     ID
+	ProjectID ID
+	Kind      ProposalKind
+	// Document is the document as it will be after the change. For a
+	// delete it is the document being deleted.
+	Document Document
+	// BaseVersion and BasePath identify the version the change was made
+	// against. Approval fails if the document has changed since. They are
+	// empty for a create.
+	BaseVersion string
+	BasePath    string
+	Rationale   string
+	// SourceNoteID is set when the proposal promotes a note.
+	SourceNoteID *ID
+
+	ProposedBy        ID
+	ProposedTokenID   ID
+	ProposedTokenKind TokenKind
+	CreatedAt         time.Time
+
+	Status         ProposalStatus
+	ReviewedBy     *ID
+	ReviewNote     string
+	CommitRevision string // set when approved
+	DecidedAt      *time.Time
+}
+
+// ProposalFilter narrows a proposal listing, newest first.
+type ProposalFilter struct {
+	Status ProposalStatus // empty for any
+	Limit  int
+	Before *ID
+}
+
+// ProposalDecision closes a pending proposal.
+type ProposalDecision struct {
+	Status         ProposalStatus
+	ReviewedBy     *ID
+	ReviewNote     string
+	CommitRevision string
+	At             time.Time
+}
+
+// NoteStatus is where a note is in its life.
+type NoteStatus string
+
+const (
+	NoteActive    NoteStatus = "active"    // visible to agents as unverified
+	NoteDismissed NoteStatus = "dismissed" // judged wrong or no longer useful
+	NotePromoted  NoteStatus = "promoted"  // became part of an approved document
+)
+
+// ParseNoteStatus validates a note status.
+func ParseNoteStatus(s string) (NoteStatus, error) {
+	switch NoteStatus(s) {
+	case NoteActive, NoteDismissed, NotePromoted:
+		return NoteStatus(s), nil
+	}
+	return "", Invalidf("status must be active, dismissed or promoted")
+}
+
+// MaxNoteLen bounds a note's text.
+const MaxNoteLen = 8000
+
+// Note is an unverified fact recorded by a developer or an agent. Notes are
+// shared at once but are never treated as canonical.
+type Note struct {
+	ID              ID
+	OrgID           ID
+	ProjectID       ID
+	AuthorID        ID
+	TokenID         ID
+	TokenKind       TokenKind
+	TokenLabel      string
+	Text            string
+	Tags            []string
+	Status          NoteStatus
+	CreatedAt       time.Time
+	StatusChangedAt *time.Time
+	StatusChangedBy *ID
+}
+
+// NoteFilter narrows a note listing, newest first.
+type NoteFilter struct {
+	Status NoteStatus // empty for any
+	Limit  int
+	Before *ID
+}
+
+// DocumentFilter narrows a document listing.
+type DocumentFilter struct {
+	Type       DocType
+	Tag        string
+	PinnedOnly bool
+}
+
+// Chunk is a searchable section of a document.
+type Chunk struct {
+	Ordinal int
+	Heading string
+	Text    string
+}
+
+// maxChunkLen keeps each search result small enough to fit many in an
+// agent's context.
+const maxChunkLen = 2000
+
+// ChunkDocument splits a Markdown body into sections at headings, then
+// splits long sections at paragraph breaks. Headings inside fenced code
+// blocks are not treated as headings.
+func ChunkDocument(body string) []Chunk {
+	type section struct {
+		heading string
+		lines   []string
+	}
+	var (
+		sections []section
+		cur      section
+		inFence  bool
+	)
+	for line := range strings.SplitSeq(body, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+		}
+		if !inFence && strings.HasPrefix(trimmed, "#") {
+			if heading, ok := markdownHeading(trimmed); ok {
+				sections = append(sections, cur)
+				cur = section{heading: heading}
+			}
+		}
+		cur.lines = append(cur.lines, line)
+	}
+	sections = append(sections, cur)
+
+	var chunks []Chunk
+	for _, s := range sections {
+		text := strings.TrimSpace(strings.Join(s.lines, "\n"))
+		if text == "" {
+			continue
+		}
+		for _, part := range splitLong(text, maxChunkLen) {
+			chunks = append(chunks, Chunk{Ordinal: len(chunks), Heading: s.heading, Text: part})
+		}
+	}
+	return chunks
+}
+
+// markdownHeading returns the text of an ATX heading line such as "## Auth".
+func markdownHeading(line string) (string, bool) {
+	level := len(line) - len(strings.TrimLeft(line, "#"))
+	if level < 1 || level > 6 {
+		return "", false
+	}
+	rest := line[level:]
+	if rest != "" && rest[0] != ' ' && rest[0] != '\t' {
+		return "", false
+	}
+	return strings.TrimSpace(strings.TrimRight(strings.TrimSpace(rest), "#")), true
+}
+
+// splitLong splits text into parts of at most maxLen bytes, preferring
+// paragraph breaks, then line breaks, then spaces, and never splitting a
+// UTF-8 sequence.
+func splitLong(text string, maxLen int) []string {
+	var parts []string
+	for len(text) > maxLen {
+		cut := strings.LastIndex(text[:maxLen], "\n\n")
+		if cut <= 0 {
+			cut = strings.LastIndex(text[:maxLen], "\n")
+		}
+		if cut <= 0 {
+			cut = strings.LastIndex(text[:maxLen], " ")
+		}
+		if cut <= 0 {
+			cut = maxLen
+			for cut > 0 && !utf8.RuneStart(text[cut]) {
+				cut--
+			}
+		}
+		parts = append(parts, strings.TrimSpace(text[:cut]))
+		text = strings.TrimSpace(text[cut:])
+	}
+	if text != "" {
+		parts = append(parts, text)
+	}
+	return parts
+}

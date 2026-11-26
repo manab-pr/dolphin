@@ -1,0 +1,180 @@
+// Package rest exposes the hub's use cases over HTTP and JSON.
+//
+// Handlers translate requests into use-case calls and results back into
+// responses. They hold no business rules.
+package rest
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+
+	"github.com/manab-pr/dolphin/internal/app/access"
+	"github.com/manab-pr/dolphin/internal/app/assembly"
+	"github.com/manab-pr/dolphin/internal/app/knowledge"
+	"github.com/manab-pr/dolphin/internal/app/note"
+	"github.com/manab-pr/dolphin/internal/domain"
+)
+
+// Deps are what the HTTP adapter needs.
+type Deps struct {
+	Access    *access.Service
+	Knowledge *knowledge.Service
+	Notes     *note.Service
+	Assembly  *assembly.Service
+	// MCP, when set, is served at /mcp. It does its own authentication.
+	MCP http.Handler
+	// Ready reports whether the hub can serve requests.
+	Ready  func(ctx context.Context) error
+	Logger *slog.Logger
+	// RateLimit is the sustained requests per second allowed per client.
+	// Zero turns limiting off.
+	RateLimit float64
+}
+
+type server struct {
+	access    *access.Service
+	knowledge *knowledge.Service
+	notes     *note.Service
+	assembly  *assembly.Service
+	ready     func(ctx context.Context) error
+	log       *slog.Logger
+}
+
+// NewHandler returns the hub's HTTP API.
+func NewHandler(d Deps) http.Handler {
+	s := &server{access: d.Access, knowledge: d.Knowledge, notes: d.Notes, assembly: d.Assembly, ready: d.Ready, log: d.Logger}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /readyz", s.handleReady)
+
+	mux.HandleFunc("GET /v1/me", s.authed(s.handleMe))
+	mux.HandleFunc("GET /v1/users", s.authed(s.handleListUsers))
+	mux.HandleFunc("POST /v1/users", s.authed(s.handleCreateUser))
+	mux.HandleFunc("GET /v1/projects", s.authed(s.handleListProjects))
+	mux.HandleFunc("POST /v1/projects", s.authed(s.handleCreateProject))
+	mux.HandleFunc("GET /v1/projects/{project}/members", s.authed(s.handleListMembers))
+	mux.HandleFunc("PUT /v1/projects/{project}/members/{user}", s.authed(s.handleSetMember))
+	mux.HandleFunc("DELETE /v1/projects/{project}/members/{user}", s.authed(s.handleRemoveMember))
+	mux.HandleFunc("GET /v1/tokens", s.authed(s.handleListTokens))
+	mux.HandleFunc("POST /v1/tokens", s.authed(s.handleIssueToken))
+	mux.HandleFunc("DELETE /v1/tokens/{token}", s.authed(s.handleRevokeToken))
+	mux.HandleFunc("GET /v1/audit", s.authed(s.handleListAudit))
+
+	mux.HandleFunc("GET /v1/projects/{project}/documents", s.authed(s.handleListDocuments))
+	mux.HandleFunc("GET /v1/projects/{project}/documents/{document}", s.authed(s.handleGetDocument))
+	mux.HandleFunc("GET /v1/projects/{project}/documents/{document}/history", s.authed(s.handleDocumentHistory))
+	mux.HandleFunc("GET /v1/projects/{project}/search", s.authed(s.handleSearch))
+	mux.HandleFunc("POST /v1/projects/{project}/context", s.authed(s.handleContext))
+	mux.HandleFunc("GET /v1/projects/{project}/notes", s.authed(s.handleListNotes))
+	mux.HandleFunc("POST /v1/projects/{project}/notes", s.authed(s.handleAddNote))
+	mux.HandleFunc("POST /v1/projects/{project}/notes/{note}/dismiss", s.authed(s.handleDismissNote))
+	mux.HandleFunc("GET /v1/projects/{project}/proposals", s.authed(s.handleListProposals))
+	mux.HandleFunc("POST /v1/projects/{project}/proposals", s.authed(s.handlePropose))
+	mux.HandleFunc("GET /v1/proposals/{proposal}", s.authed(s.handleGetProposal))
+	mux.HandleFunc("POST /v1/proposals/{proposal}/approve", s.authed(s.handleApprove))
+	mux.HandleFunc("POST /v1/proposals/{proposal}/reject", s.authed(s.handleReject))
+	mux.HandleFunc("POST /v1/proposals/{proposal}/withdraw", s.authed(s.handleWithdraw))
+
+	if d.MCP != nil {
+		mux.Handle("/mcp", d.MCP)
+	}
+
+	var lim *limiter
+	if d.RateLimit > 0 {
+		lim = newLimiter(d.RateLimit)
+	}
+	return s.withRequestID(s.withRecovery(s.withAccessLog(s.withRateLimit(lim, mux))))
+}
+
+// authedHandler is a handler that runs only for an authenticated caller.
+type authedHandler func(w http.ResponseWriter, r *http.Request, p domain.Principal) error
+
+// authed authenticates the bearer token and turns a returned error into a
+// response.
+func (s *server) authed(next authedHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok {
+			s.writeError(w, r, domain.ErrUnauthenticated)
+			return
+		}
+		p, err := s.access.Authenticate(r.Context(), strings.TrimSpace(secret))
+		if err != nil {
+			s.writeError(w, r, err)
+			return
+		}
+		if err := next(w, r, p); err != nil {
+			s.writeError(w, r, err)
+		}
+	}
+}
+
+func (s *server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	s.writeJSON(w, http.StatusOK, statusBody{Status: "ok"})
+}
+
+func (s *server) handleReady(w http.ResponseWriter, r *http.Request) {
+	if err := s.ready(r.Context()); err != nil {
+		s.log.WarnContext(r.Context(), "not ready", "error", err)
+		s.writeJSON(w, http.StatusServiceUnavailable, statusBody{Status: "unavailable"})
+		return
+	}
+	s.writeJSON(w, http.StatusOK, statusBody{Status: "ok"})
+}
+
+// maxBodyBytes bounds every request body.
+const maxBodyBytes = 1 << 20
+
+// readJSON decodes the request body into v, rejecting unknown fields.
+func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
+	body := http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	if err := json.UnmarshalRead(body, v, json.RejectUnknownMembers(true)); err != nil {
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+			return domain.Invalidf("request body is larger than %d bytes", maxBodyBytes)
+		}
+		return domain.Invalidf("request body is not valid JSON for this endpoint: %v", err)
+	}
+	return nil
+}
+
+func (s *server) writeJSON(w http.ResponseWriter, status int, v any) {
+	body, err := json.Marshal(v)
+	if err != nil {
+		s.log.Error("encode response", "error", err)
+		http.Error(w, `{"error":{"code":"internal","message":"internal error"}}`, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
+}
+
+// writeError maps a use-case error onto a status code. Domain errors carry
+// messages written for the caller. Anything else is logged and hidden.
+func (s *server) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	status, code := http.StatusInternalServerError, "internal"
+	switch {
+	case errors.Is(err, domain.ErrInvalid):
+		status, code = http.StatusBadRequest, "invalid"
+	case errors.Is(err, domain.ErrUnauthenticated):
+		status, code = http.StatusUnauthorized, "unauthenticated"
+		w.Header().Set("WWW-Authenticate", `Bearer realm="dolphin"`)
+	case errors.Is(err, domain.ErrForbidden):
+		status, code = http.StatusForbidden, "forbidden"
+	case errors.Is(err, domain.ErrNotFound):
+		status, code = http.StatusNotFound, "not_found"
+	case errors.Is(err, domain.ErrConflict):
+		status, code = http.StatusConflict, "conflict"
+	}
+	message := err.Error()
+	if status == http.StatusInternalServerError {
+		s.log.ErrorContext(r.Context(), "request failed", "error", err, "method", r.Method, "path", r.URL.Path)
+		message = "internal error"
+	}
+	s.writeJSON(w, status, errorBody{Error: errorDetail{Code: code, Message: message}})
+}

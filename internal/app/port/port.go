@@ -1,0 +1,86 @@
+// Package port declares what the use cases need from the outside world.
+//
+// Use cases depend on these interfaces only. Adapters under
+// internal/adapter/out implement them, and internal/bootstrap chooses which
+// implementation to wire in. Replacing a database or a third-party provider
+// means writing a new adapter that passes the contract tests in porttest.
+package port
+
+import (
+	"context"
+	"time"
+
+	"github.com/manab-pr/dolphin/internal/domain"
+)
+
+// Transactor runs a function atomically. Repositories called with the
+// context passed to fn take part in the same transaction. A nested call
+// joins the transaction that is already open.
+type Transactor interface {
+	WithinTx(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// Clock tells the time, so that tests can control it.
+type Clock interface {
+	Now() time.Time
+}
+
+// Repositories return domain.ErrNotFound when the entity does not exist and
+// domain.ErrConflict when a uniqueness rule is broken.
+
+// OrgRepo stores orgs.
+type OrgRepo interface {
+	CreateOrg(ctx context.Context, org domain.Org) error
+	OrgBySlug(ctx context.Context, slug string) (domain.Org, error)
+	// ListOrgs lists every org, oldest first.
+	ListOrgs(ctx context.Context) ([]domain.Org, error)
+}
+
+// UserRepo stores users.
+type UserRepo interface {
+	CreateUser(ctx context.Context, user domain.User) error
+	UserByID(ctx context.Context, id domain.ID) (domain.User, error)
+	// UsersByOrg lists an org's users, oldest first.
+	UsersByOrg(ctx context.Context, orgID domain.ID) ([]domain.User, error)
+}
+
+// ProjectRepo stores projects.
+type ProjectRepo interface {
+	CreateProject(ctx context.Context, project domain.Project) error
+	ProjectByID(ctx context.Context, id domain.ID) (domain.Project, error)
+	ProjectBySlug(ctx context.Context, orgID domain.ID, slug string) (domain.Project, error)
+	// ProjectsByOrg lists an org's projects by slug.
+	ProjectsByOrg(ctx context.Context, orgID domain.ID) ([]domain.Project, error)
+	// ProjectsByMember lists the projects a user is a member of, by slug.
+	ProjectsByMember(ctx context.Context, userID domain.ID) ([]domain.Project, error)
+}
+
+// MembershipRepo stores project memberships.
+type MembershipRepo interface {
+	// UpsertMembership creates the membership or changes its role.
+	UpsertMembership(ctx context.Context, m domain.Membership) error
+	DeleteMembership(ctx context.Context, projectID, userID domain.ID) error
+	Membership(ctx context.Context, projectID, userID domain.ID) (domain.Membership, error)
+	// MembershipsByProject lists a project's members, oldest first.
+	MembershipsByProject(ctx context.Context, projectID domain.ID) ([]domain.Membership, error)
+}
+
+// TokenRepo stores token records. It never sees a token secret.
+type TokenRepo interface {
+	CreateToken(ctx context.Context, token domain.Token) error
+	TokenByID(ctx context.Context, id domain.ID) (domain.Token, error)
+	TokenByHash(ctx context.Context, hash domain.TokenHash) (domain.Token, error)
+	// TokensByUser lists a user's tokens, newest first.
+	TokensByUser(ctx context.Context, userID domain.ID) ([]domain.Token, error)
+	// RevokeToken marks the token revoked. Revoking twice keeps the first time.
+	RevokeToken(ctx context.Context, id domain.ID, at time.Time) error
+	// TouchToken records that the token was used.
+	TouchToken(ctx context.Context, id domain.ID, at time.Time) error
+}
+
+// AuditLog is the append-only record of actions.
+type AuditLog interface {
+	Record(ctx context.Context, event domain.AuditEvent) error
+	// List returns an org's events, newest first.
+	List(ctx context.Context, orgID domain.ID, filter domain.AuditFilter) ([]domain.AuditEvent, error)
+}

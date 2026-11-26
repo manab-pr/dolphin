@@ -1,0 +1,13 @@
+# HTTPS in front of the hub.
+#
+# DOLPHIN_TLS=internal (the default) uses Caddy's own certificate
+# authority, for a hub on a private network. Clients must trust Caddy's
+# root certificate; see docs/operations.md.
+#
+# For a public DNS name, set DOLPHIN_TLS to an email address instead, and
+# Caddy gets a certificate from Let's Encrypt.
+{$DOLPHIN_DOMAIN} {
+	tls {$DOLPHIN_TLS}
+	encode zstd gzip
+	reverse_proxy hub:8080
+}
