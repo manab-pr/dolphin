@@ -24,6 +24,7 @@ import (
 
 	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 const (
@@ -149,11 +150,11 @@ func (s *Store) Documents(ctx context.Context, orgID domain.ID, revision string)
 // revision as not found.
 func (r *orgRepo) commit(revision string) (*object.Commit, error) {
 	if !plumbing.IsHash(revision) {
-		return nil, domain.NotFoundf("revision %q", revision)
+		return nil, domain.NotFoundf(errmsg.RevisionNotFound, revision)
 	}
 	c, err := object.GetCommit(r.repo.Storer, plumbing.NewHash(revision))
 	if errors.Is(err, plumbing.ErrObjectNotFound) {
-		return nil, domain.NotFoundf("revision %q", revision)
+		return nil, domain.NotFoundf(errmsg.RevisionNotFound, revision)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read revision %s: %w", revision, err)
@@ -190,7 +191,7 @@ func (s *Store) Commit(ctx context.Context, orgID domain.ID, c port.KnowledgeCha
 		return "", err
 	}
 	if head != c.Parent {
-		return "", domain.Conflictf("knowledge has changed since revision %q", c.Parent)
+		return "", domain.Conflictf(errmsg.KnowledgeChanged, c.Parent)
 	}
 
 	// Start from the parent's files, flattened to path -> blob.
@@ -221,7 +222,7 @@ func (s *Store) Commit(ctx context.Context, orgID domain.ID, c port.KnowledgeCha
 		}
 		name := repoPath(rm.Project, rm.Path)
 		if _, ok := files[name]; !ok {
-			return "", domain.NotFoundf("document %s", name)
+			return "", domain.NotFoundf(errmsg.FileNotFound, name)
 		}
 		delete(files, name)
 	}
@@ -270,7 +271,7 @@ func (s *Store) Commit(ctx context.Context, orgID domain.ID, c port.KnowledgeCha
 	}
 	if err := r.repo.Storer.CheckAndSetReference(newRef, oldRef); err != nil {
 		if errors.Is(err, storage.ErrReferenceHasChanged) {
-			return "", domain.Conflictf("knowledge has changed since revision %q", c.Parent)
+			return "", domain.Conflictf(errmsg.KnowledgeChanged, c.Parent)
 		}
 		return "", fmt.Errorf("move head: %w", err)
 	}

@@ -7,8 +7,10 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
 	"github.com/manab-pr/dolphin/internal/app/reqctx"
 	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 const requestIDHeader = "X-Request-ID"
@@ -47,7 +49,7 @@ func (s *server) withRecovery(next http.Handler) http.Handler {
 			s.log.ErrorContext(r.Context(), "handler panic", "panic", v, "method", r.Method, "path", r.URL.Path,
 				"request_id", reqctx.RequestID(r.Context()))
 			s.writeJSON(w, http.StatusInternalServerError,
-				errorBody{Error: errorDetail{Code: "internal", Message: "internal error"}})
+				dto.Error{Error: dto.ErrorDetail{Code: dto.CodeInternal, Message: errmsg.Internal}})
 		}()
 		next.ServeHTTP(w, r)
 	})

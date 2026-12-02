@@ -14,13 +14,6 @@ import (
 // approved knowledge carries a citation, and notes are always labelled as
 // unverified.
 
-func citation(project, path, revision string) string {
-	if revision == "" {
-		revision = "unindexed"
-	}
-	return fmt.Sprintf("projects/%s/%s@%s", project, path, revision)
-}
-
 func short(revision string) string {
 	if len(revision) > 12 {
 		return revision[:12]
@@ -43,7 +36,7 @@ func renderContext(b assembly.Bundle) string {
 		out.WriteString("## Pinned approved documents\n\n")
 		for _, d := range b.Pinned {
 			fmt.Fprintf(&out, "### %s\n\nCitation: `%s` · id %s · version %s\n\n%s\n\n",
-				d.Title, citation(d.Project, d.Path, b.Revision), d.ID, d.Version, strings.TrimSpace(d.Body))
+				d.Title, domain.Citation(d.Project, d.Path, b.Revision), d.ID, d.Version, strings.TrimSpace(d.Body))
 		}
 	}
 	if len(b.Sections) > 0 {
@@ -54,7 +47,7 @@ func renderContext(b assembly.Bundle) string {
 				title += " › " + h.Chunk.Heading
 			}
 			fmt.Fprintf(&out, "### %s\n\nCitation: `%s` · document id %s\n\n%s\n\n",
-				title, citation(h.Document.Project, h.Document.Path, b.Revision), h.Document.ID, strings.TrimSpace(h.Chunk.Text))
+				title, domain.Citation(h.Document.Project, h.Document.Path, b.Revision), h.Document.ID, strings.TrimSpace(h.Chunk.Text))
 		}
 	}
 	if len(b.Notes) > 0 {
@@ -99,7 +92,7 @@ func renderSearch(project string, res assembly.SearchResult) string {
 			title += " › " + h.Chunk.Heading
 		}
 		fmt.Fprintf(&out, "## %s\n\nCitation: `%s` · document id %s\n\n%s\n\n",
-			title, citation(h.Document.Project, h.Document.Path, res.Revision), h.Document.ID, strings.TrimSpace(h.Chunk.Text))
+			title, domain.Citation(h.Document.Project, h.Document.Path, res.Revision), h.Document.ID, strings.TrimSpace(h.Chunk.Text))
 	}
 	if len(res.Notes) > 0 {
 		out.WriteString("## Unverified notes\n\n")
@@ -114,7 +107,7 @@ func renderDocument(v knowledge.DocumentView) string {
 	d := v.Document
 	var out strings.Builder
 	fmt.Fprintf(&out, "# %s\n\n", d.Title)
-	fmt.Fprintf(&out, "- Citation: `%s`\n- id: %s\n- version: %s\n- type: %s\n", citation(d.Project, d.Path, v.Revision), d.ID, d.Version, d.Type)
+	fmt.Fprintf(&out, "- Citation: `%s`\n- id: %s\n- version: %s\n- type: %s\n", domain.Citation(d.Project, d.Path, v.Revision), d.ID, d.Version, d.Type)
 	if d.Owner != "" {
 		fmt.Fprintf(&out, "- owner: %s\n", d.Owner)
 	}

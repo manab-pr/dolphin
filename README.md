@@ -7,28 +7,33 @@ A self-hosted context hub that keeps every developer's AI agents in sync: shared
 - **Context assembly** gives an agent the pinned documents, the best-matching approved sections and the relevant notes for its task, with citations, within a size budget.
 - **Access control and audit**: org, project and role permissions, separate agent and human tokens, and an audit log of every change and every read.
 
-Everything runs on your infrastructure: one Go binary and PostgreSQL. No model is needed.
+Everything runs on your infrastructure: one Go binary and PostgreSQL. No model is needed. Optionally, [Mem0](docs/mem0.md) lets agents find notes by meaning.
 
 ## Quick start
 
+Needs Docker and [Task](https://taskfile.dev).
+
 ```sh
 cp .env.example .env    # set POSTGRES_PASSWORD
-make up
-make bootstrap ORG=acme ORG_NAME="Acme" EMAIL=you@acme.com NAME="You"
+task up
+task bootstrap ORG=acme ORG_NAME="Acme" EMAIL=you@acme.com NAME="You"
 ```
 
 Then:
 
+- [User guide: how developers, approvers and admins use it](docs/user-guide.md)
 - [Connect your agents](docs/agents.md)
 - [Run, onboard, review, back up](docs/operations.md)
+- [Mem0: find notes by meaning](docs/mem0.md)
 - [Architecture and how to replace a provider](docs/architecture.md)
 
 ## Development
 
 ```sh
-make build      # bin/hub and bin/dolphin
-make lint
-DOLPHIN_TEST_DATABASE_URL=postgres://user:pass@localhost:5432/postgres?sslmode=disable make test
+task build      # bin/hub and bin/dolphin
+task lint
+task test:db    # every test, against a throwaway PostgreSQL in Docker
+task check      # what CI runs
 ```
 
-Tests that need PostgreSQL are skipped when `DOLPHIN_TEST_DATABASE_URL` is unset. They create and drop their own databases on that server.
+`task test` runs without Docker; tests that need PostgreSQL are then skipped unless `DOLPHIN_TEST_DATABASE_URL` is set. They create and drop their own databases on that server. The Mem0 adapter's contract also runs against a real Mem0 server when `DOLPHIN_TEST_MEM0_URL` and `DOLPHIN_TEST_MEM0_API_KEY` are set.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 // frontMatter is the YAML block at the top of every document file.
@@ -48,11 +49,11 @@ func encodeDocument(d domain.Document) ([]byte, error) {
 func decodeDocument(project, path string, content []byte) (domain.Document, error) {
 	rest, ok := bytes.CutPrefix(content, []byte(fence))
 	if !ok {
-		return domain.Document{}, fmt.Errorf("missing front matter")
+		return domain.Document{}, fmt.Errorf(errmsg.FrontMatterMissing)
 	}
 	meta, body, ok := bytes.Cut(rest, []byte("\n"+fence))
 	if !ok {
-		return domain.Document{}, fmt.Errorf("unterminated front matter")
+		return domain.Document{}, fmt.Errorf(errmsg.FrontMatterOpen)
 	}
 	var fm frontMatter
 	dec := yaml.NewDecoder(bytes.NewReader(meta))

@@ -2,11 +2,12 @@ package rest
 
 import (
 	"net/http"
-	"strconv"
 	"time"
 
+	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 func (s *server) handleMe(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
@@ -14,9 +15,9 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request, p domain.Princ
 	if err != nil {
 		return err
 	}
-	s.writeJSON(w, http.StatusOK, meBody{
-		User:  toUserBody(user),
-		Token: meTokenBody{ID: p.TokenID, Kind: string(p.TokenKind), Label: p.Label, ProjectID: p.TokenProjectID},
+	s.writeJSON(w, http.StatusOK, dto.Me{
+		User:  toUser(user),
+		Token: dto.MeToken{ID: p.TokenID.String(), Kind: string(p.TokenKind), Label: p.Label, ProjectID: idString(p.TokenProjectID)},
 	})
 	return nil
 }
@@ -26,12 +27,12 @@ func (s *server) handleListUsers(w http.ResponseWriter, r *http.Request, p domai
 	if err != nil {
 		return err
 	}
-	s.writeJSON(w, http.StatusOK, toList(users, toUserBody))
+	s.writeJSON(w, http.StatusOK, toList(users, toUser))
 	return nil
 }
 
 func (s *server) handleCreateUser(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
-	var req createUserRequest
+	var req dto.CreateUserRequest
 	if err := readJSON(w, r, &req); err != nil {
 		return err
 	}
@@ -39,7 +40,7 @@ func (s *server) handleCreateUser(w http.ResponseWriter, r *http.Request, p doma
 	if err != nil {
 		return err
 	}
-	s.writeJSON(w, http.StatusCreated, toUserBody(user))
+	s.writeJSON(w, http.StatusCreated, toUser(user))
 	return nil
 }
 
@@ -48,12 +49,12 @@ func (s *server) handleListProjects(w http.ResponseWriter, r *http.Request, p do
 	if err != nil {
 		return err
 	}
-	s.writeJSON(w, http.StatusOK, toList(projects, toProjectBody))
+	s.writeJSON(w, http.StatusOK, toList(projects, toProject))
 	return nil
 }
 
 func (s *server) handleCreateProject(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
-	var req createProjectRequest
+	var req dto.CreateProjectRequest
 	if err := readJSON(w, r, &req); err != nil {
 		return err
 	}
@@ -63,7 +64,7 @@ func (s *server) handleCreateProject(w http.ResponseWriter, r *http.Request, p d
 	if err != nil {
 		return err
 	}
-	s.writeJSON(w, http.StatusCreated, toProjectBody(project))
+	s.writeJSON(w, http.StatusCreated, toProject(project))
 	return nil
 }
 
@@ -72,7 +73,7 @@ func (s *server) handleListMembers(w http.ResponseWriter, r *http.Request, p dom
 	if err != nil {
 		return err
 	}
-	s.writeJSON(w, http.StatusOK, toList(members, toMemberBody))
+	s.writeJSON(w, http.StatusOK, toList(members, toMember))
 	return nil
 }
 
@@ -81,7 +82,7 @@ func (s *server) handleSetMember(w http.ResponseWriter, r *http.Request, p domai
 	if err != nil {
 		return err
 	}
-	var req setMemberRequest
+	var req dto.SetMemberRequest
 	if err := readJSON(w, r, &req); err != nil {
 		return err
 	}
@@ -93,7 +94,7 @@ func (s *server) handleSetMember(w http.ResponseWriter, r *http.Request, p domai
 	if err != nil {
 		return err
 	}
-	s.writeJSON(w, http.StatusOK, toMemberBody(member))
+	s.writeJSON(w, http.StatusOK, toMember(member))
 	return nil
 }
 
@@ -114,7 +115,7 @@ func (s *server) handleListTokens(w http.ResponseWriter, r *http.Request, p doma
 	if err != nil {
 		return err
 	}
-	s.writeJSON(w, http.StatusOK, toList(tokens, toTokenBody))
+	s.writeJSON(w, http.StatusOK, toList(tokens, toToken))
 	return nil
 }
 
@@ -122,7 +123,7 @@ func (s *server) handleListTokens(w http.ResponseWriter, r *http.Request, p doma
 const maxTokenLifetimeDays = 3650
 
 func (s *server) handleIssueToken(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
-	var req issueTokenRequest
+	var req dto.IssueTokenRequest
 	if err := readJSON(w, r, &req); err != nil {
 		return err
 	}
@@ -131,7 +132,7 @@ func (s *server) handleIssueToken(w http.ResponseWriter, r *http.Request, p doma
 		return err
 	}
 	if req.ExpiresInDays < 0 || req.ExpiresInDays > maxTokenLifetimeDays {
-		return domain.Invalidf("expires_in_days must be between 0 and %d", maxTokenLifetimeDays)
+		return domain.Invalidf(errmsg.TokenLifetimeDays, maxTokenLifetimeDays)
 	}
 	in := access.IssueTokenInput{
 		Kind:        kind,
@@ -139,14 +140,16 @@ func (s *server) handleIssueToken(w http.ResponseWriter, r *http.Request, p doma
 		ProjectSlug: req.Project,
 		TTL:         time.Duration(req.ExpiresInDays) * 24 * time.Hour,
 	}
-	if req.UserID != nil {
-		in.UserID = *req.UserID
+	if req.UserID != "" {
+		if in.UserID, err = domain.ParseID(req.UserID); err != nil {
+			return err
+		}
 	}
 	token, secret, err := s.access.IssueToken(r.Context(), p, in)
 	if err != nil {
 		return err
 	}
-	body := toTokenBody(token)
+	body := toToken(token)
 	body.Secret = secret
 	w.Header().Set("Cache-Control", "no-store")
 	s.writeJSON(w, http.StatusCreated, body)
@@ -168,24 +171,17 @@ func (s *server) handleRevokeToken(w http.ResponseWriter, r *http.Request, p dom
 func (s *server) handleListAudit(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
 	var filter domain.AuditFilter
 	query := r.URL.Query()
-	if raw := query.Get("limit"); raw != "" {
-		limit, err := strconv.Atoi(raw)
-		if err != nil {
-			return domain.Invalidf("limit must be a number")
-		}
-		filter.Limit = limit
+	var err error
+	if filter.Limit, err = intParam(query.Get("limit"), "limit"); err != nil {
+		return err
 	}
-	if raw := query.Get("before"); raw != "" {
-		before, err := domain.ParseID(raw)
-		if err != nil {
-			return err
-		}
-		filter.Before = &before
+	if filter.Before, err = idParam(query.Get("before")); err != nil {
+		return err
 	}
 	events, err := s.access.ListAudit(r.Context(), p, filter)
 	if err != nil {
 		return err
 	}
-	s.writeJSON(w, http.StatusOK, toList(events, toAuditBody))
+	s.writeJSON(w, http.StatusOK, toList(events, toAuditEvent))
 	return nil
 }

@@ -14,11 +14,13 @@ import (
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest"
 	"github.com/manab-pr/dolphin/internal/adapter/out/gitstore"
 	"github.com/manab-pr/dolphin/internal/adapter/out/locallock"
+	"github.com/manab-pr/dolphin/internal/adapter/out/mem0"
 	"github.com/manab-pr/dolphin/internal/adapter/out/postgres"
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/assembly"
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/app/note"
+	"github.com/manab-pr/dolphin/internal/app/port"
 )
 
 // Version is the hub's version, set at build time with
@@ -42,9 +44,11 @@ func NewLogger(cfg Config, w io.Writer) *slog.Logger {
 
 // App is the wired hub.
 type App struct {
-	cfg       Config
-	log       *slog.Logger
-	db        *postgres.DB
+	cfg Config
+	log *slog.Logger
+	db  *postgres.DB
+	// memory is nil when Mem0 is off.
+	memory    port.NoteMemory
 	Access    *access.Service
 	Knowledge *knowledge.Service
 	Notes     *note.Service
@@ -65,6 +69,13 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*App, error) {
 	store := postgres.NewAccessStore(db)
 	records := postgres.NewKnowledgeStore(db)
 	clock := systemClock{}
+	locker := locallock.New()
+
+	// The interface stays nil, not a nil *mem0.Client, when Mem0 is off.
+	var memory port.NoteMemory
+	if cfg.Mem0URL != "" {
+		memory = mem0.New(mem0.Config{URL: cfg.Mem0URL, APIKey: cfg.Mem0APIKey})
+	}
 
 	acc := access.NewService(access.Deps{
 		Tx:       db,
@@ -91,12 +102,17 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*App, error) {
 			Index:     records,
 			Proposals: records,
 			Notes:     records,
-			Locker:    locallock.New(),
+			Locker:    locker,
 			Clock:     clock,
 			Logger:    log,
 		}),
-		Notes:    note.NewService(note.Deps{Tx: db, Access: acc, Notes: records, Clock: clock}),
-		Assembly: assembly.NewService(assembly.Deps{Access: acc, Index: records, Notes: records, Users: store}),
+		Notes: note.NewService(note.Deps{
+			Tx: db, Access: acc, Notes: records, Clock: clock, Memory: memory, Locker: locker, Logger: log,
+		}),
+		Assembly: assembly.NewService(assembly.Deps{
+			Access: acc, Index: records, Notes: records, Users: store, Memory: memory, Logger: log,
+		}),
+		memory: memory,
 	}, nil
 }
 
@@ -142,6 +158,10 @@ func (a *App) Serve(ctx context.Context) error {
 		a.log.ErrorContext(ctx, "knowledge reconciliation failed", "error", err)
 	}
 	go a.reconcileLoop(ctx)
+	if a.memory != nil {
+		a.checkMemory(ctx)
+		go a.Notes.RunMemorySync(ctx, memorySyncInterval)
+	}
 
 	listener, err := net.Listen("tcp", a.cfg.HTTPAddr)
 	if err != nil {
@@ -194,4 +214,22 @@ func (a *App) reconcileLoop(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// memorySyncInterval is how often notes are copied to and removed from Mem0
+// when nothing else asks for it.
+const memorySyncInterval = time.Minute
+
+// checkMemory logs whether the Mem0 server answers. The hub runs either
+// way: note search falls back to keywords until Mem0 is reachable.
+func (a *App) checkMemory(ctx context.Context) {
+	pinger, ok := a.memory.(interface{ Ping(context.Context) error })
+	if !ok {
+		return
+	}
+	if err := pinger.Ping(ctx); err != nil {
+		a.log.WarnContext(ctx, "mem0 is not reachable; notes are searched by keyword until it is", "url", a.cfg.Mem0URL, "error", err)
+		return
+	}
+	a.log.InfoContext(ctx, "mem0 connected; notes are searched by meaning and keyword", "url", a.cfg.Mem0URL)
 }

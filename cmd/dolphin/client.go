@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -12,34 +11,29 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
-// client calls the hub's REST API.
+// client calls the hub's REST API. Requests and responses are the DTOs of
+// package dto, the same types the hub uses.
 type client struct {
 	base  string
 	token string
 	http  *http.Client
 }
 
-func newClient(getenv func(string) string) (*client, error) {
-	token := getenv("DOLPHIN_TOKEN")
+func newClient(base, token string) (*client, error) {
 	if token == "" {
-		return nil, errors.New("DOLPHIN_TOKEN is not set; ask an admin for a human token")
+		return nil, errors.New(errmsg.TokenNotSet)
 	}
-	base := strings.TrimRight(cmp.Or(getenv("DOLPHIN_URL"), "http://localhost:8080"), "/")
+	base = strings.TrimRight(base, "/")
 	u, err := url.Parse(base)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, fmt.Errorf("DOLPHIN_URL %q is not an http(s) URL", base)
+		return nil, fmt.Errorf(errmsg.HubURLInvalid, base)
 	}
 	return &client{base: base, token: token, http: &http.Client{Timeout: 60 * time.Second}}, nil
-}
-
-// apiError is the hub's error response.
-type apiError struct {
-	Error struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
 }
 
 // do sends a request with an optional JSON body and decodes a JSON
@@ -75,11 +69,11 @@ func (c *client) do(ctx context.Context, method, path string, query url.Values, 
 		return fmt.Errorf("read response: %w", err)
 	}
 	if resp.StatusCode >= 300 {
-		var e apiError
+		var e dto.Error
 		if json.Unmarshal(raw, &e) == nil && e.Error.Message != "" {
-			return fmt.Errorf("%s (%s)", e.Error.Message, e.Error.Code)
+			return fmt.Errorf(errmsg.HubError, e.Error.Message, e.Error.Code)
 		}
-		return fmt.Errorf("hub answered %s", resp.Status)
+		return fmt.Errorf(errmsg.HubAnswered, resp.Status)
 	}
 	if out == nil || len(raw) == 0 {
 		return nil

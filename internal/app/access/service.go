@@ -13,6 +13,7 @@ import (
 	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/app/reqctx"
 	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 // Deps are the ports the access use cases need.
@@ -88,7 +89,7 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (domain.Princ
 // project names do not leak. A project the caller can see but lacks the role
 // for is reported as forbidden, and the denial is audited.
 func (s *Service) AuthorizeProject(ctx context.Context, p domain.Principal, projectSlug string, required domain.Role) (domain.Project, error) {
-	notFound := domain.NotFoundf("project %q", projectSlug)
+	notFound := domain.NotFoundf(errmsg.ProjectNotFound, projectSlug)
 	project, err := s.d.Projects.ProjectBySlug(ctx, p.OrgID, projectSlug)
 	if errors.Is(err, domain.ErrNotFound) {
 		return domain.Project{}, notFound
@@ -111,7 +112,7 @@ func (s *Service) AuthorizeProject(ctx context.Context, p domain.Principal, proj
 	}
 	if !membership.Role.Allows(required) {
 		return domain.Project{}, s.denied(ctx, p, "project.access", &project.ID, "project", project.Slug,
-			domain.Forbiddenf("this needs the %s role in project %q", required, project.Slug))
+			domain.Forbiddenf(errmsg.RoleRequired, required, project.Slug))
 	}
 	return project, nil
 }
@@ -165,7 +166,7 @@ func (s *Service) Bootstrap(ctx context.Context, in BootstrapInput) (BootstrapRe
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Orgs.CreateOrg(ctx, res.Org); err != nil {
 			if errors.Is(err, domain.ErrConflict) {
-				return domain.Conflictf("org %q already exists", in.OrgSlug)
+				return domain.Conflictf(errmsg.OrgExists, in.OrgSlug)
 			}
 			return fmt.Errorf("create org: %w", err)
 		}
@@ -212,7 +213,7 @@ func (s *Service) CreateUser(ctx context.Context, p domain.Principal, in CreateU
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Users.CreateUser(ctx, user); err != nil {
 			if errors.Is(err, domain.ErrConflict) {
-				return domain.Conflictf("a user with email %q already exists", email)
+				return domain.Conflictf(errmsg.UserExists, email)
 			}
 			return fmt.Errorf("create user: %w", err)
 		}
@@ -257,7 +258,7 @@ func (s *Service) CreateProject(ctx context.Context, p domain.Principal, in Crea
 	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Projects.CreateProject(ctx, project); err != nil {
 			if errors.Is(err, domain.ErrConflict) {
-				return domain.Conflictf("project %q already exists", in.Slug)
+				return domain.Conflictf(errmsg.ProjectExists, in.Slug)
 			}
 			return fmt.Errorf("create project: %w", err)
 		}
@@ -334,7 +335,7 @@ func (s *Service) RemoveMember(ctx context.Context, p domain.Principal, projectS
 	return s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Members.DeleteMembership(ctx, project.ID, userID); err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
-				return domain.NotFoundf("user %s is not a member of project %q", userID, project.Slug)
+				return domain.NotFoundf(errmsg.NotAMember, userID, project.Slug)
 			}
 			return fmt.Errorf("remove membership: %w", err)
 		}
@@ -378,7 +379,7 @@ func (s *Service) IssueToken(ctx context.Context, p domain.Principal, in IssueTo
 	}
 	if ownerID != p.UserID && !p.OrgWide() {
 		return domain.Token{}, "", s.denied(ctx, p, action, nil, "user", ownerID.String(),
-			domain.Forbiddenf("only an org admin can issue a token for another user"))
+			domain.Forbiddenf(errmsg.TokenForOtherUser))
 	}
 	if _, err := domain.ParseTokenKind(string(in.Kind)); err != nil {
 		return domain.Token{}, "", err
@@ -387,14 +388,14 @@ func (s *Service) IssueToken(ctx context.Context, p domain.Principal, in IssueTo
 		return domain.Token{}, "", err
 	}
 	if in.TTL < 0 {
-		return domain.Token{}, "", domain.Invalidf("token lifetime must not be negative")
+		return domain.Token{}, "", domain.Invalidf(errmsg.TokenLifetimeNegative)
 	}
 	owner, err := s.userInOrg(ctx, p.OrgID, ownerID)
 	if err != nil {
 		return domain.Token{}, "", err
 	}
 	if owner.DisabledAt != nil {
-		return domain.Token{}, "", domain.Invalidf("user %s is disabled", owner.ID)
+		return domain.Token{}, "", domain.Invalidf(errmsg.UserDisabled, owner.ID)
 	}
 
 	var projectID *domain.ID
@@ -409,7 +410,7 @@ func (s *Service) IssueToken(ctx context.Context, p domain.Principal, in IssueTo
 		projectID = &project.ID
 	case p.TokenProjectID != nil:
 		return domain.Token{}, "", s.denied(ctx, p, action, p.TokenProjectID, "token", in.Label,
-			domain.Forbiddenf("a project-limited token can only issue tokens limited to the same project"))
+			domain.Forbiddenf(errmsg.TokenProjectScope))
 	}
 
 	now := s.d.Clock.Now()
@@ -446,7 +447,7 @@ func (s *Service) RevokeToken(ctx context.Context, p domain.Principal, tokenID d
 	if !p.Human() {
 		return s.denied(ctx, p, action, nil, "token", tokenID.String(), errHumanOnly)
 	}
-	notFound := domain.NotFoundf("token %s", tokenID)
+	notFound := domain.NotFoundf(errmsg.TokenNotFound, tokenID)
 	token, err := s.d.Tokens.TokenByID(ctx, tokenID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return notFound
@@ -482,7 +483,7 @@ func (s *Service) ListAudit(ctx context.Context, p domain.Principal, filter doma
 		return nil, s.denied(ctx, p, "audit.list", nil, "audit", "", errOrgAdminOnly)
 	}
 	if filter.Limit < 0 {
-		return nil, domain.Invalidf("limit must not be negative")
+		return nil, domain.Invalidf(errmsg.LimitNegative)
 	}
 	if filter.Limit == 0 {
 		filter.Limit = defaultAuditLimit
@@ -492,8 +493,8 @@ func (s *Service) ListAudit(ctx context.Context, p domain.Principal, filter doma
 }
 
 var (
-	errOrgAdminOnly = domain.Forbiddenf("this needs an org admin using a human token that is not limited to one project")
-	errHumanOnly    = domain.Forbiddenf("this needs a human token; agent tokens cannot do it")
+	errOrgAdminOnly = domain.Forbiddenf(errmsg.OrgAdminOnly)
+	errHumanOnly    = domain.Forbiddenf(errmsg.HumanOnly)
 )
 
 // authorizeMemberAdmin checks that the caller may manage a project's members.
@@ -511,7 +512,7 @@ func (s *Service) userInOrg(ctx context.Context, orgID, userID domain.ID) (domai
 		err = domain.ErrNotFound
 	}
 	if errors.Is(err, domain.ErrNotFound) {
-		return domain.User{}, domain.NotFoundf("user %s", userID)
+		return domain.User{}, domain.NotFoundf(errmsg.UserNotFound, userID)
 	}
 	if err != nil {
 		return domain.User{}, fmt.Errorf("look up user: %w", err)

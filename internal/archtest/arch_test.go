@@ -1,6 +1,7 @@
 // Package archtest enforces the dependency rule of the clean architecture:
 // source dependencies point inward only.
 //
+//	errmsg    -> standard library (message catalogue, usable by all)
 //	domain    -> standard library
 //	app       -> domain
 //	adapters  -> app, domain (never each other)
@@ -40,10 +41,12 @@ type rule struct {
 }
 
 var rules = []rule{
-	{scope: "internal/domain", allowed: []string{"internal/domain"}},
-	{scope: "internal/app", allowed: []string{"internal/domain", "internal/app"}},
-	{scope: "internal/adapter/in", allowed: []string{"internal/domain", "internal/app", "internal/adapter/in"}, thirdParty: true},
-	{scope: "internal/adapter/out", allowed: []string{"internal/domain", "internal/app", "internal/adapter/out", "migrations"}, thirdParty: true},
+	// errmsg is the message catalogue; it imports nothing, so anyone may use it.
+	{scope: "internal/errmsg", allowed: []string{}},
+	{scope: "internal/domain", allowed: []string{"internal/domain", "internal/errmsg"}},
+	{scope: "internal/app", allowed: []string{"internal/domain", "internal/app", "internal/errmsg"}},
+	{scope: "internal/adapter/in", allowed: []string{"internal/domain", "internal/app", "internal/adapter/in", "internal/errmsg"}, thirdParty: true},
+	{scope: "internal/adapter/out", allowed: []string{"internal/domain", "internal/app", "internal/adapter/out", "internal/errmsg", "migrations"}, thirdParty: true},
 }
 
 func TestDependencyRule(t *testing.T) {

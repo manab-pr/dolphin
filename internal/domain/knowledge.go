@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 // DocType classifies a canonical document.
@@ -27,7 +29,7 @@ func ParseDocType(s string) (DocType, error) {
 	if slices.Contains(DocTypes, DocType(s)) {
 		return DocType(s), nil
 	}
-	return "", Invalidf("type must be one of architecture, decision, convention, runbook, reference")
+	return "", Invalidf(errmsg.InvalidDocType)
 }
 
 // Document is a piece of approved, canonical knowledge. Its ID is assigned
@@ -64,18 +66,18 @@ var docSegment = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 // anything under ".git".
 func ValidateDocPath(p string) error {
 	if p == "" || len(p) > MaxDocPathLen {
-		return Invalidf("path must be 1-%d characters", MaxDocPathLen)
+		return Invalidf(errmsg.PathLength, MaxDocPathLen)
 	}
 	if !strings.HasSuffix(p, ".md") {
-		return Invalidf("path %q must end in .md", p)
+		return Invalidf(errmsg.PathNotMarkdown, p)
 	}
 	segments := strings.Split(p, "/")
 	if len(segments) > MaxDocPathSegs {
-		return Invalidf("path %q is nested more than %d levels", p, MaxDocPathSegs)
+		return Invalidf(errmsg.PathTooDeep, p, MaxDocPathSegs)
 	}
 	for _, seg := range segments {
 		if !docSegment.MatchString(seg) {
-			return Invalidf("path %q is not allowed: each part must be lower-case letters, digits, '.', '_' or '-', and must not start with '.'", p)
+			return Invalidf(errmsg.PathBadPart, p)
 		}
 	}
 	return nil
@@ -87,14 +89,14 @@ func NormalizeTags(tags []string) ([]string, error) {
 	for _, t := range tags {
 		t = strings.ToLower(strings.TrimSpace(t))
 		if err := ValidateSlug(t); err != nil {
-			return nil, Invalidf("tag %q must be 1-63 characters of a-z, 0-9 or '-'", t)
+			return nil, Invalidf(errmsg.InvalidTag, t)
 		}
 		out = append(out, t)
 	}
 	slices.Sort(out)
 	out = slices.Compact(out)
 	if len(out) > MaxTags {
-		return nil, Invalidf("at most %d tags are allowed", MaxTags)
+		return nil, Invalidf(errmsg.TooManyTags, MaxTags)
 	}
 	return out, nil
 }
@@ -102,13 +104,13 @@ func NormalizeTags(tags []string) ([]string, error) {
 // ValidateBody checks a document or note body.
 func ValidateBody(field, body string, maxLen int) error {
 	if strings.TrimSpace(body) == "" {
-		return Invalidf("%s must not be empty", field)
+		return Invalidf(errmsg.FieldEmpty, field)
 	}
 	if len(body) > maxLen {
-		return Invalidf("%s must be at most %d bytes", field, maxLen)
+		return Invalidf(errmsg.FieldTooLongBytes, field, maxLen)
 	}
 	if !utf8.ValidString(body) {
-		return Invalidf("%s must be valid UTF-8", field)
+		return Invalidf(errmsg.FieldNotUTF8, field)
 	}
 	return nil
 }
@@ -126,13 +128,13 @@ func ValidateDocument(d *Document) error {
 		return err
 	}
 	if strings.ContainsAny(d.Title, "\r\n") {
-		return Invalidf("title must be a single line")
+		return Invalidf(errmsg.TitleMultiline)
 	}
 	if _, err := ParseDocType(string(d.Type)); err != nil {
 		return err
 	}
 	if len(d.Owner) > MaxOwnerLen || strings.ContainsAny(d.Owner, "\r\n") {
-		return Invalidf("owner must be a single line of at most %d characters", MaxOwnerLen)
+		return Invalidf(errmsg.OwnerInvalid, MaxOwnerLen)
 	}
 	tags, err := NormalizeTags(d.Tags)
 	if err != nil {
@@ -175,7 +177,7 @@ func ParseProposalKind(s string) (ProposalKind, error) {
 	case ProposeCreate, ProposeUpdate, ProposeDelete:
 		return ProposalKind(s), nil
 	}
-	return "", Invalidf("action must be create, update or delete")
+	return "", Invalidf(errmsg.InvalidAction)
 }
 
 // ProposalStatus is where a proposal is in review.
@@ -194,7 +196,7 @@ func ParseProposalStatus(s string) (ProposalStatus, error) {
 	case ProposalPending, ProposalApproved, ProposalRejected, ProposalWithdrawn:
 		return ProposalStatus(s), nil
 	}
-	return "", Invalidf("status must be pending, approved, rejected or withdrawn")
+	return "", Invalidf(errmsg.InvalidProposal)
 }
 
 // MaxRationaleLen bounds a proposal's rationale and a review note.
@@ -261,7 +263,7 @@ func ParseNoteStatus(s string) (NoteStatus, error) {
 	case NoteActive, NoteDismissed, NotePromoted:
 		return NoteStatus(s), nil
 	}
-	return "", Invalidf("status must be active, dismissed or promoted")
+	return "", Invalidf(errmsg.InvalidNoteStatus)
 }
 
 // MaxNoteLen bounds a note's text.
@@ -390,4 +392,14 @@ func splitLong(text string, maxLen int) []string {
 		parts = append(parts, text)
 	}
 	return parts
+}
+
+// Citation is how agents and people refer to approved knowledge: the file in
+// the knowledge repository at a revision, for example
+// projects/core/errors.md@6b9345d4.
+func Citation(project, path, revision string) string {
+	if revision == "" {
+		revision = "unindexed"
+	}
+	return "projects/" + project + "/" + path + "@" + revision
 }

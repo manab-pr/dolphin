@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 var slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -15,7 +17,7 @@ var slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 // digits and hyphens, starting with a letter or digit, at most 63 characters.
 func ValidateSlug(s string) error {
 	if !slugPattern.MatchString(s) {
-		return Invalidf("slug %q must be 1-63 characters of a-z, 0-9 or '-', and must not start with '-'", s)
+		return Invalidf(errmsg.InvalidSlug, s)
 	}
 	return nil
 }
@@ -25,7 +27,7 @@ func NormalizeEmail(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	addr, err := mail.ParseAddress(s)
 	if err != nil || addr.Address != s {
-		return "", Invalidf("%q is not a valid email address", s)
+		return "", Invalidf(errmsg.InvalidEmail, s)
 	}
 	return strings.ToLower(s), nil
 }
@@ -33,10 +35,10 @@ func NormalizeEmail(s string) (string, error) {
 // ValidateName checks a human-readable name or label.
 func ValidateName(field, s string) error {
 	if strings.TrimSpace(s) == "" {
-		return Invalidf("%s must not be empty", field)
+		return Invalidf(errmsg.FieldEmpty, field)
 	}
 	if len(s) > 200 {
-		return Invalidf("%s must be at most 200 characters", field)
+		return Invalidf(errmsg.FieldTooLongChars, field)
 	}
 	return nil
 }
@@ -95,7 +97,7 @@ func ParseTokenKind(s string) (TokenKind, error) {
 	case TokenAgent, TokenHuman:
 		return TokenKind(s), nil
 	}
-	return "", Invalidf("token kind must be agent or human")
+	return "", Invalidf(errmsg.InvalidTokenKind)
 }
 
 // TokenPrefix marks hub credentials so that secret scanners can spot them.

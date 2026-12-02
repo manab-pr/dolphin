@@ -34,6 +34,7 @@ type state struct {
 	documents   map[domain.ID]indexedDoc
 	proposals   map[domain.ID]domain.Proposal
 	notes       map[domain.ID]domain.Note
+	noteRefs    map[domain.ID]string
 }
 
 func (s state) clone() state {
@@ -48,6 +49,7 @@ func (s state) clone() state {
 		documents:   maps.Clone(s.documents),
 		proposals:   maps.Clone(s.proposals),
 		notes:       maps.Clone(s.notes),
+		noteRefs:    maps.Clone(s.noteRefs),
 	}
 }
 
@@ -71,6 +73,7 @@ func NewStore() *Store {
 		documents:   map[domain.ID]indexedDoc{},
 		proposals:   map[domain.ID]domain.Proposal{},
 		notes:       map[domain.ID]domain.Note{},
+		noteRefs:    map[domain.ID]string{},
 	}}
 }
 

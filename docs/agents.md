@@ -74,6 +74,14 @@ In `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global):
 
 Set `DOLPHIN_TOKEN_AGENT` where Cursor can see it (your shell profile, then restart Cursor).
 
+### Antigravity
+
+```sh
+agy mcp add --header "Authorization: Bearer $DOLPHIN_TOKEN_AGENT" dolphin https://hub.example.internal/mcp
+```
+
+This writes the server to the configuration of both the `agy` CLI and the Antigravity editor. `agy` asks before it runs an MCP tool; in print mode (`agy -p`), where it cannot ask, add an allow rule for the `dolphin` server in its settings, or run it interactively.
+
 ### Custom agents
 
 Any MCP client with streamable HTTP works. Send `Authorization: Bearer <token>` on every request. The hub runs stateless, so there is no session to keep.
@@ -110,3 +118,5 @@ Approval is deliberately absent. A human approves with `dolphin approve` or the 
 ## Keep in mind
 
 Whatever the hub returns goes into the agent's model, which for Claude Code, Codex and Cursor runs at that vendor. Only give agents access to projects whose content may leave your infrastructure that way.
+
+With [Mem0](mem0.md) turned on, the text of every note and every note search also goes to Mem0's embedding endpoint: OpenAI by default, or a server you run.

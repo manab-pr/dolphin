@@ -7,6 +7,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 // limiter is a token bucket per client: per bearer token when one is sent,
@@ -84,7 +87,7 @@ func (s *server) withRateLimit(l *limiter, next http.Handler) http.Handler {
 		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" && !l.allow(clientKey(r), time.Now()) {
 			w.Header().Set("Retry-After", "1")
 			s.writeJSON(w, http.StatusTooManyRequests,
-				errorBody{Error: errorDetail{Code: "rate_limited", Message: "too many requests; slow down and retry"}})
+				dto.Error{Error: dto.ErrorDetail{Code: dto.CodeRateLimited, Message: errmsg.RateLimited}})
 			return
 		}
 		next.ServeHTTP(w, r)

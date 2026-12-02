@@ -1,6 +1,10 @@
 package domain
 
-import "uuid"
+import (
+	"uuid"
+
+	"github.com/manab-pr/dolphin/internal/errmsg"
+)
 
 // ID identifies an entity. IDs are UUIDv7, so they sort by creation time.
 type ID = uuid.UUID
@@ -12,7 +16,7 @@ func NewID() ID { return uuid.NewV7() }
 func ParseID(s string) (ID, error) {
 	id, err := uuid.Parse(s)
 	if err != nil {
-		return ID{}, Invalidf("%q is not a valid id", s)
+		return ID{}, Invalidf(errmsg.InvalidID, s)
 	}
 	return id, nil
 }

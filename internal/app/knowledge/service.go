@@ -14,6 +14,7 @@ import (
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 // Deps are the ports the knowledge use cases need.
@@ -66,7 +67,7 @@ func (s *Service) GetDocument(ctx context.Context, p domain.Principal, projectSl
 		return DocumentView{}, err
 	}
 	if (ref.ID == nil) == (ref.Path == "") {
-		return DocumentView{}, domain.Invalidf("give either a document id or a path")
+		return DocumentView{}, domain.Invalidf(errmsg.DocumentRefRequired)
 	}
 	describe := ref.Path
 	if ref.ID != nil {
@@ -82,7 +83,7 @@ func (s *Service) GetDocument(ctx context.Context, p domain.Principal, projectSl
 			doc, err = s.d.Index.DocumentByPath(ctx, project.ID, ref.Path)
 		}
 		if errors.Is(err, domain.ErrNotFound) {
-			return DocumentView{}, domain.NotFoundf("document %s in project %q", describe, project.Slug)
+			return DocumentView{}, domain.NotFoundf(errmsg.DocumentNotFound, describe, project.Slug)
 		}
 		if err != nil {
 			return DocumentView{}, fmt.Errorf("read document: %w", err)
@@ -101,7 +102,7 @@ func (s *Service) GetDocument(ctx context.Context, p domain.Principal, projectSl
 			return d.Project == project.Slug && ((ref.ID != nil && d.ID == *ref.ID) || (ref.ID == nil && d.Path == ref.Path))
 		})
 		if i < 0 {
-			return DocumentView{}, domain.NotFoundf("document %s in project %q at revision %s", describe, project.Slug, revision)
+			return DocumentView{}, domain.NotFoundf(errmsg.DocumentNotFoundAt, describe, project.Slug, revision)
 		}
 		view = DocumentView{Document: docs[i], Revision: revision}
 	}
@@ -143,7 +144,7 @@ func (s *Service) History(ctx context.Context, p domain.Principal, projectSlug s
 	}
 	history := slices.DeleteFunc(all, func(pr domain.Proposal) bool { return pr.ProjectID != project.ID })
 	if len(history) == 0 {
-		return nil, domain.NotFoundf("document %s in project %q", docID, project.Slug)
+		return nil, domain.NotFoundf(errmsg.DocumentNotFound, docID, project.Slug)
 	}
 	return history, nil
 }
@@ -182,15 +183,15 @@ func (s *Service) Propose(ctx context.Context, p domain.Principal, in ProposeInp
 		return domain.Proposal{}, err
 	}
 	if len(in.Rationale) > domain.MaxRationaleLen {
-		return domain.Proposal{}, domain.Invalidf("rationale must be at most %d bytes", domain.MaxRationaleLen)
+		return domain.Proposal{}, domain.Invalidf(errmsg.RationaleTooLong, domain.MaxRationaleLen)
 	}
 	if in.FromNote != nil {
 		note, err := s.d.Notes.NoteByID(ctx, *in.FromNote)
 		if err != nil || note.ProjectID != project.ID {
-			return domain.Proposal{}, domain.NotFoundf("note %s in project %q", *in.FromNote, project.Slug)
+			return domain.Proposal{}, domain.NotFoundf(errmsg.NoteNotFound, *in.FromNote, project.Slug)
 		}
 		if note.Status != domain.NoteActive {
-			return domain.Proposal{}, domain.Conflictf("note %s is %s, not active", note.ID, note.Status)
+			return domain.Proposal{}, domain.Conflictf(errmsg.NoteNotActive, note.ID, note.Status)
 		}
 	}
 	proposer, err := s.d.Users.UserByID(ctx, p.UserID)
@@ -206,7 +207,7 @@ func (s *Service) Propose(ctx context.Context, p domain.Principal, in ProposeInp
 	switch in.Kind {
 	case domain.ProposeCreate:
 		if in.DocumentID != nil || in.BaseVersion != "" {
-			return domain.Proposal{}, domain.Invalidf("a create must not name an existing document or version")
+			return domain.Proposal{}, domain.Invalidf(errmsg.CreateWithID)
 		}
 		doc := domain.Document{
 			ID: domain.NewID(), Project: project.Slug, Path: in.Path, Title: in.Title, Type: in.Type,
@@ -222,11 +223,11 @@ func (s *Service) Propose(ctx context.Context, p domain.Principal, in ProposeInp
 
 	case domain.ProposeUpdate, domain.ProposeDelete:
 		if in.DocumentID == nil || in.BaseVersion == "" {
-			return domain.Proposal{}, domain.Invalidf("an %s needs the document id and the version it was made against", in.Kind)
+			return domain.Proposal{}, domain.Invalidf(errmsg.NeedsBase, in.Kind)
 		}
 		current, err := s.d.Index.DocumentByID(ctx, project.ID, *in.DocumentID)
 		if errors.Is(err, domain.ErrNotFound) {
-			return domain.Proposal{}, domain.NotFoundf("document %s in project %q", *in.DocumentID, project.Slug)
+			return domain.Proposal{}, domain.NotFoundf(errmsg.DocumentNotFound, *in.DocumentID, project.Slug)
 		}
 		if err != nil {
 			return domain.Proposal{}, fmt.Errorf("read document: %w", err)
@@ -251,7 +252,7 @@ func (s *Service) Propose(ctx context.Context, p domain.Principal, in ProposeInp
 		prop.Document.Version = ""
 
 	default:
-		return domain.Proposal{}, domain.Invalidf("action must be create, update or delete")
+		return domain.Proposal{}, domain.Invalidf(errmsg.InvalidAction)
 	}
 
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
@@ -304,7 +305,7 @@ func applyUpdate(current domain.Document, in ProposeInput) (domain.Document, err
 		return domain.Document{}, err
 	}
 	if sameContent(doc, current) {
-		return domain.Document{}, domain.Invalidf("the proposed update changes nothing")
+		return domain.Document{}, domain.Invalidf(errmsg.UpdateChangesNothing)
 	}
 	return doc, nil
 }
@@ -316,7 +317,7 @@ func sameContent(a, b domain.Document) bool {
 }
 
 func errStale(current domain.Document) error {
-	return domain.Conflictf("document %s has changed since that version; its current version is %s; read it again and redo the change",
+	return domain.Conflictf(errmsg.DocumentChanged,
 		current.ID, current.Version)
 }
 
@@ -324,7 +325,7 @@ func errStale(current domain.Document) error {
 func (s *Service) pathFree(ctx context.Context, project domain.Project, path string) error {
 	_, err := s.d.Index.DocumentByPath(ctx, project.ID, path)
 	if err == nil {
-		return domain.Conflictf("a document already exists at %q in project %q", path, project.Slug)
+		return domain.Conflictf(errmsg.PathTaken, path, project.Slug)
 	}
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil
@@ -395,7 +396,7 @@ func (s *Service) ListProposals(ctx context.Context, p domain.Principal, project
 		return nil, err
 	}
 	if filter.Limit < 0 {
-		return nil, domain.Invalidf("limit must not be negative")
+		return nil, domain.Invalidf(errmsg.LimitNegative)
 	}
 	filter.Limit = min(cmpOrInt(filter.Limit, defaultListLimit), maxListLimit)
 	return s.d.Proposals.ListProposals(ctx, project.ID, filter)
@@ -417,7 +418,7 @@ func (s *Service) loadProposal(ctx context.Context, p domain.Principal, id domai
 		err = domain.ErrNotFound
 	}
 	if errors.Is(err, domain.ErrNotFound) {
-		return domain.Proposal{}, domain.Project{}, domain.NotFoundf("proposal %s", id)
+		return domain.Proposal{}, domain.Project{}, domain.NotFoundf(errmsg.ProposalNotFound, id)
 	}
 	if err != nil {
 		return domain.Proposal{}, domain.Project{}, fmt.Errorf("read proposal: %w", err)
@@ -425,7 +426,7 @@ func (s *Service) loadProposal(ctx context.Context, p domain.Principal, id domai
 	project, err := s.d.Access.AuthorizeProject(ctx, p, prop.Document.Project, role)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
-			return domain.Proposal{}, domain.Project{}, domain.NotFoundf("proposal %s", id)
+			return domain.Proposal{}, domain.Project{}, domain.NotFoundf(errmsg.ProposalNotFound, id)
 		}
 		return domain.Proposal{}, domain.Project{}, err
 	}
@@ -441,7 +442,7 @@ func (s *Service) Approve(ctx context.Context, p domain.Principal, id domain.ID,
 		return domain.Proposal{}, s.d.Access.Deny(ctx, p, action, nil, "proposal", id.String(), access.ErrHumanOnly)
 	}
 	if len(note) > domain.MaxRationaleLen {
-		return domain.Proposal{}, domain.Invalidf("note must be at most %d bytes", domain.MaxRationaleLen)
+		return domain.Proposal{}, domain.Invalidf(errmsg.ReviewNoteTooLong, domain.MaxRationaleLen)
 	}
 	prop, project, err := s.loadProposal(ctx, p, id, domain.RoleApprover)
 	if err != nil {
@@ -449,7 +450,7 @@ func (s *Service) Approve(ctx context.Context, p domain.Principal, id domain.ID,
 	}
 	if project.RequireDistinctApprover && prop.ProposedBy == p.UserID {
 		return domain.Proposal{}, s.d.Access.Deny(ctx, p, action, &project.ID, "proposal", id.String(),
-			domain.Forbiddenf("you proposed this change; another approver must review it"))
+			domain.Forbiddenf(errmsg.SelfApproval))
 	}
 
 	unlock, err := s.d.Locker.Lock(ctx, lockKey(p.OrgID))
@@ -468,7 +469,7 @@ func (s *Service) Approve(ctx context.Context, p domain.Principal, id domain.ID,
 		return domain.Proposal{}, fmt.Errorf("read proposal: %w", err)
 	}
 	if prop.Status != domain.ProposalPending {
-		return domain.Proposal{}, domain.Conflictf("proposal %s is %s, not pending", id, prop.Status)
+		return domain.Proposal{}, domain.Conflictf(errmsg.ProposalNotPending, id, prop.Status)
 	}
 
 	head, err := s.d.Store.Head(ctx, p.OrgID)
@@ -518,7 +519,7 @@ func (s *Service) buildChange(ctx context.Context, p domain.Principal, prop doma
 	doc := prop.Document
 	doc.Project = project.Slug
 	if other := inProject(func(d domain.Document) bool { return d.Path == doc.Path && d.ID != doc.ID }); other != nil {
-		return port.KnowledgeChange{}, domain.Conflictf("another document now exists at %q; propose again with a different path", doc.Path)
+		return port.KnowledgeChange{}, domain.Conflictf(errmsg.PathTakenNow, doc.Path)
 	}
 
 	proposer, err := s.d.Users.UserByID(ctx, prop.ProposedBy)
@@ -544,12 +545,12 @@ func (s *Service) buildChange(ctx context.Context, p domain.Principal, prop doma
 	switch prop.Kind {
 	case domain.ProposeCreate:
 		if slices.ContainsFunc(docs, func(d domain.Document) bool { return d.ID == doc.ID }) {
-			return port.KnowledgeChange{}, domain.Conflictf("document %s already exists", doc.ID)
+			return port.KnowledgeChange{}, domain.Conflictf(errmsg.DocumentExists, doc.ID)
 		}
 		change.Put = []domain.Document{doc}
 	case domain.ProposeUpdate, domain.ProposeDelete:
 		if current == nil {
-			return port.KnowledgeChange{}, domain.Conflictf("document %s no longer exists", doc.ID)
+			return port.KnowledgeChange{}, domain.Conflictf(errmsg.DocumentGone, doc.ID)
 		}
 		if current.Version != prop.BaseVersion || current.Path != prop.BasePath {
 			return port.KnowledgeChange{}, errStale(*current)
@@ -594,10 +595,10 @@ func (s *Service) Reject(ctx context.Context, p domain.Principal, id domain.ID, 
 		return domain.Proposal{}, s.d.Access.Deny(ctx, p, action, nil, "proposal", id.String(), access.ErrHumanOnly)
 	}
 	if strings.TrimSpace(reason) == "" {
-		return domain.Proposal{}, domain.Invalidf("a rejection needs a reason")
+		return domain.Proposal{}, domain.Invalidf(errmsg.RejectNeedsReason)
 	}
 	if len(reason) > domain.MaxRationaleLen {
-		return domain.Proposal{}, domain.Invalidf("reason must be at most %d bytes", domain.MaxRationaleLen)
+		return domain.Proposal{}, domain.Invalidf(errmsg.ReasonTooLong, domain.MaxRationaleLen)
 	}
 	prop, project, err := s.loadProposal(ctx, p, id, domain.RoleApprover)
 	if err != nil {
@@ -614,7 +615,7 @@ func (s *Service) Withdraw(ctx context.Context, p domain.Principal, id domain.ID
 	}
 	if prop.ProposedBy != p.UserID {
 		return domain.Proposal{}, s.d.Access.Deny(ctx, p, "proposal.withdraw", &project.ID, "proposal", id.String(),
-			domain.Forbiddenf("only the proposer can withdraw a proposal"))
+			domain.Forbiddenf(errmsg.ProposerOnly))
 	}
 	return s.close(ctx, p, prop, project, "proposal.withdraw", domain.ProposalWithdrawn, "")
 }

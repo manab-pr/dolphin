@@ -7,16 +7,18 @@ package domain
 import (
 	"errors"
 	"fmt"
+
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 // Sentinel errors. Adapters translate their own failures into these, and
 // inbound adapters translate these into protocol responses.
 var (
-	ErrNotFound        = errors.New("not found")
-	ErrConflict        = errors.New("conflict")
-	ErrInvalid         = errors.New("invalid")
-	ErrUnauthenticated = errors.New("unauthenticated")
-	ErrForbidden       = errors.New("forbidden")
+	ErrNotFound        = errors.New(errmsg.NotFound)
+	ErrConflict        = errors.New(errmsg.Conflict)
+	ErrInvalid         = errors.New(errmsg.Invalid)
+	ErrUnauthenticated = errors.New(errmsg.Unauthenticated)
+	ErrForbidden       = errors.New(errmsg.Forbidden)
 )
 
 // Invalidf returns an ErrInvalid carrying a message that is safe to show to

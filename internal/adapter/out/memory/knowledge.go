@@ -10,6 +10,7 @@ import (
 
 	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 type indexedDoc struct {
@@ -199,7 +200,7 @@ func (s *Store) DecideProposal(_ context.Context, id domain.ID, d domain.Proposa
 		return domain.ErrNotFound
 	}
 	if p.Status != domain.ProposalPending {
-		return domain.Conflictf("proposal %s is no longer pending", id)
+		return domain.Conflictf(errmsg.ProposalClosed, id)
 	}
 	p.Status, p.ReviewedBy, p.ReviewNote, p.CommitRevision, p.DecidedAt = d.Status, d.ReviewedBy, d.ReviewNote, d.CommitRevision, new(d.At)
 	s.st.proposals[id] = p
@@ -293,9 +294,64 @@ func (s *Store) SetNoteStatus(_ context.Context, id domain.ID, status domain.Not
 		return domain.ErrNotFound
 	}
 	if n.Status != domain.NoteActive {
-		return domain.Conflictf("note %s is no longer active", id)
+		return domain.Conflictf(errmsg.NoteClosed, id)
 	}
 	n.Status, n.StatusChangedBy, n.StatusChangedAt = status, new(by), new(at)
 	s.st.notes[id] = n
 	return nil
+}
+
+// sortedNotes returns the notes that pass keep, oldest first, at most limit.
+func (s *Store) sortedNotes(keep func(domain.Note) bool, limit int) []domain.Note {
+	var out []domain.Note
+	for _, n := range s.st.notes {
+		if keep(n) {
+			out = append(out, n)
+		}
+	}
+	slices.SortFunc(out, func(a, b domain.Note) int { return a.ID.Compare(b.ID) })
+	return out[:min(len(out), limit)]
+}
+
+func (s *Store) NotesToRemember(_ context.Context, limit int) ([]domain.Note, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sortedNotes(func(n domain.Note) bool {
+		return n.Status == domain.NoteActive && s.st.noteRefs[n.ID] == ""
+	}, limit), nil
+}
+
+func (s *Store) NotesToForget(_ context.Context, limit int) ([]port.NoteMemoryRef, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	notes := s.sortedNotes(func(n domain.Note) bool {
+		return n.Status != domain.NoteActive && s.st.noteRefs[n.ID] != ""
+	}, limit)
+	out := make([]port.NoteMemoryRef, 0, len(notes))
+	for _, n := range notes {
+		out = append(out, port.NoteMemoryRef{NoteID: n.ID, Ref: s.st.noteRefs[n.ID]})
+	}
+	return out, nil
+}
+
+func (s *Store) SetNoteMemoryRef(_ context.Context, id domain.ID, ref string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.st.notes[id]; !ok {
+		return domain.ErrNotFound
+	}
+	if ref == "" {
+		delete(s.st.noteRefs, id)
+	} else {
+		s.st.noteRefs[id] = ref
+	}
+	return nil
+}
+
+func (s *Store) ClearNoteMemoryRefs(_ context.Context) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := len(s.st.noteRefs)
+	clear(s.st.noteRefs)
+	return n, nil
 }

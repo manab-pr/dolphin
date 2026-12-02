@@ -10,7 +10,7 @@ ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags="-s -w -X github.com/manab-pr/dolphin/internal/bootstrap.Version=${VERSION}" \
       -o /out/hub ./cmd/hub \
- && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/dolphin ./cmd/dolphin \
+ && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/dolphin ./cmd/dolphin \
  && mkdir -p /out/data
 
 # A minimal image with no shell, running as an unprivileged user.

@@ -1,0 +1,180 @@
+# Using dolphin: a guide for everyone on the team
+
+dolphin keeps everyone's AI agents working from the same engineering knowledge. Claude Code, Codex, Cursor, Antigravity or any other MCP client asks the hub for context before it starts a task, so every agent on the team follows the same conventions, decisions and runbooks.
+
+This guide is for the people who use it day to day. Operators who run the hub should read [operations.md](operations.md).
+
+## The three things in the hub
+
+| | What it is | Who can change it | What agents do with it |
+|---|---|---|---|
+| **Approved documents** | Architecture, decisions, conventions, runbooks and references. Stored in Git, so every version is kept. | Anyone may propose a change; a human approver must approve it. | Follow them, and cite them. |
+| **Notes** | Short, unverified facts someone or some agent learned: "the staging DB resets on Sundays". | Anyone with the contributor role adds one; it is visible to everyone at once. | Treat them as hints to check, never as rules. |
+| **Proposals** | A suggested create, update or delete of an approved document, with a reason. | Contributors and agents propose; approvers approve or reject. | Agents may propose; only people approve. |
+
+A **pinned** document is sent to every agent at the start of every task. Pin the few things nobody should ever miss, such as the error-handling convention or the deploy runbook.
+
+Every approved document has a **citation** like `projects/core/runbooks/deploy.md@9d51a7ac`. It names the file and the exact version, so you can always see what an agent was told.
+
+## Roles
+
+Each person has a role in each project. Each role includes the ones above it.
+
+| Role | Typical person | Can |
+|---|---|---|
+| reader | anyone who needs the knowledge | read documents, notes and proposals |
+| contributor | developers | also add notes and propose changes |
+| approver | tech leads, owners of an area | also approve and reject proposals |
+| admin | whoever manages the project | also manage the project's members |
+
+An **org admin** can do everything in every project, and adds people to the org.
+
+There are two kinds of token:
+
+- A **human token** is yours. You use it with the `dolphin` command. Only human tokens can approve proposals, dismiss other people's notes or issue tokens.
+- An **agent token** is for one AI agent on one machine. It acts as you, with your role, but it can never approve anything. Give each agent its own token, so you can revoke one without touching the others.
+
+## Getting started (developers)
+
+1. **Get a human token.** Ask an org admin; they run `dolphin token issue --kind human ...` for you (see [For admins](#for-admins)). Treat it like a password.
+
+2. **Install the CLI.** Build it from a checkout of the repository with Go 1.27 or newer, and put it on your `PATH`:
+
+   ```sh
+   task build                 # or: go build -o bin/dolphin ./cmd/dolphin
+   cp bin/dolphin ~/.local/bin/
+   ```
+
+   Your admin may hand out ready-built binaries instead: `GOOS=darwin GOARCH=arm64 go build -o dolphin-macos ./cmd/dolphin` builds one for Apple silicon Macs.
+
+3. **Point it at the hub.** Put these in your shell profile:
+
+   ```sh
+   export DOLPHIN_URL=https://hub.acme.internal    # ask your admin
+   export DOLPHIN_TOKEN=dph_...                    # your human token
+   export DOLPHIN_PROJECT=core                     # the project you work in most
+   ```
+
+   Check it: `dolphin whoami` and `dolphin projects`.
+
+4. **Give your agent its own token.**
+
+   ```sh
+   dolphin token issue --kind agent --label "alice laptop codex" --project core --days 90
+   ```
+
+   The secret is shown once. Store it in an environment variable such as `DOLPHIN_TOKEN_AGENT`.
+
+5. **Connect your agent.** [agents.md](agents.md) has the exact settings for Claude Code, Codex, Cursor and Antigravity.
+
+6. **Tell the agent to use it.** Add the snippet from [agents.md](agents.md#3-tell-the-agent-to-use-it) to your repository's `AGENTS.md` or `CLAUDE.md`. Without it, agents often forget to ask for context.
+
+## Your daily workflow
+
+**Starting a task.** Just ask your agent to do the work. Its instructions tell it to call `get_context` first. It receives the pinned documents, the approved sections that match the task, and any matching notes, all with citations. To see what it saw:
+
+```sh
+dolphin search "retry policy for webhooks" --notes
+```
+
+**You or your agent learned something.** If the rest of the team's agents should know it, share it as a note:
+
+```sh
+dolphin note "The payments sandbox rejects amounts above 10000 cents" --tags payments
+```
+
+Agents do this themselves with `add_note`. Codex and some other clients ask you to confirm first; that is expected. A note reaches every agent at once, marked unverified.
+
+**A document is wrong or missing.** Propose a change. You can ask your agent ("propose an update to the error-handling convention that adds the 422 rule"), or do it yourself:
+
+```sh
+dolphin doc errors.md --body > errors.md   # the current text; edit the file
+dolphin push errors.md --id <document-id> --rationale "Agreed in API review on 2 Dec"
+
+dolphin push deploy.md --title "Deploying" --type runbook --tags deploy --pin   # a new document
+dolphin rm <document-id> --rationale "Replaced by runbooks/deploy.md"         # a deletion
+```
+
+Nothing changes until an approver approves. Follow your proposals with `dolphin proposals --status all`, and withdraw one with `dolphin withdraw <id>`.
+
+**A note is wrong or stale.** Dismiss it so agents stop seeing it: `dolphin dismiss <note-id> --reason "fixed in v2"`. You can dismiss your own notes; approvers can dismiss anyone's.
+
+**Turning a good note into a document.** Propose a document from it: an agent's `propose_change` with `from_note`, or ask your agent to do it. When the proposal is approved, the note is marked promoted and agents see only the approved document.
+
+## For approvers
+
+Your job is to keep the approved knowledge correct. Check the queue regularly:
+
+```sh
+dolphin proposals                        # pending ones in your project
+dolphin review <proposal-id>             # who proposed it, why, and the diff
+dolphin approve <proposal-id> --note "Matches what we agreed"
+dolphin reject <proposal-id> --reason "We decided against this; see decisions/0007"
+```
+
+Things to know:
+
+- **You cannot approve your own proposal** unless the project allows it (for projects with a single maintainer). Another approver must review it. This includes proposals your own agents made.
+- **Agents can never approve.** Approving needs your human token.
+- **A rejection needs a reason.** The proposer and their agent read it.
+- **Stale proposals are refused.** An update records the document version it was based on. If someone changed the document since, approval fails with a conflict instead of silently undoing their change. Ask the proposer to propose again from the current version.
+- **What to approve.** Good knowledge is specific, current, and written so that an agent can act on it: "return 422 for validation errors" beats "use proper status codes". Prefer one document per topic, and pin only what every task needs.
+
+Approving commits the change to the knowledge repository, with the proposer as author and you as committer. The full history is kept: `dolphin doc <path> --revision <commit>` shows any earlier version.
+
+## For admins
+
+**Add a person.**
+
+```sh
+dolphin users add --email alice@acme.com --name "Alice"                       # prints her user id
+dolphin project add-member <user-id> --role contributor -p core
+dolphin token issue --kind human --label "alice laptop" --user <user-id> --days 90
+```
+
+Send Alice her token privately, together with the hub's URL and this guide.
+
+**Create a project.** `dolphin project create web --name "Web app"`. Add `--allow-self-approval` only if one person maintains it alone. For team-wide conventions shared by all projects, create a shared project (for example `eng`) and add everyone as a reader.
+
+**Change or remove access.** `dolphin project add-member <user-id> --role approver` changes a role; `dolphin project remove-member <user-id>` removes it.
+
+**When someone leaves.** Remove them from every project: from that moment none of their tokens, human or agent, can read or change anything. Then revoke the tokens themselves. A person sees their own with `dolphin token list` and revokes them with `dolphin token revoke <token-id>`; an org admin can revoke anyone's token by its id, which appears in the audit log next to everything the token did.
+
+**Audit.** Every read by an agent, every proposal and every decision is in the audit log: `GET /v1/audit` with an org admin token.
+
+## What not to put in the hub
+
+- **No secrets.** No passwords, API keys, tokens or private keys in notes or documents. Write "the key is in Vault at `payments/sandbox`", not the key.
+- **No customer data.**
+- **Remember where text goes.** The hub runs on your infrastructure. But whatever it sends to an agent goes to that agent's model provider, and with Mem0 turned on, note text also goes to the configured embedding service ([mem0.md](mem0.md)). Keep each project's members to the people and agents that need it.
+
+## Troubleshooting
+
+| You see | It means | Do this |
+|---|---|---|
+| `DOLPHIN_TOKEN is not set` | The CLI has no token. | Export `DOLPHIN_TOKEN`, or pass `--token`. |
+| `unauthenticated` | The token is wrong, revoked or expired. | Ask for a new one, or issue one with your human token. |
+| `this needs the approver role in project "core"` | Your role is too low for that. | Ask a project admin. |
+| `this needs a human token; agent tokens cannot do it` | An agent tried to approve, or to issue a token. | Do it yourself with the CLI. |
+| `you proposed this change; another approver must review it` | Self-approval is off. | Ask another approver. |
+| `document ... has changed since that version` | Someone changed the document after you read it. | Read it again and redo the change on top. |
+| `give --project or set DOLPHIN_PROJECT` | The command needs to know the project. | Pass `-p core` or export `DOLPHIN_PROJECT`. |
+| `too many requests` | You hit the rate limit. | Wait a second; tell your admin if it keeps happening. |
+| The agent never calls the dolphin tools | Its instructions don't mention them. | Add the `AGENTS.md` snippet from [agents.md](agents.md). |
+| Codex says the tool call "requires approval" | Codex asks before tools that write. | Run Codex interactively and approve the call. |
+
+## Command cheat sheet
+
+```text
+dolphin whoami | projects
+dolphin docs [--type T] [--tag X]              dolphin doc <id|path> [--revision R] [--body]
+dolphin search <words> [--notes]               dolphin push <file.md> [--id ID] ...
+dolphin rm <id|path> [--rationale R]
+dolphin proposals [--status S]                 dolphin review | approve | reject | withdraw <id>
+dolphin notes [--status S]                     dolphin note <text> [--tags a,b]
+dolphin dismiss <note-id> [--reason R]
+dolphin token issue | list | revoke
+dolphin users [add]                            dolphin project create | members | add-member | remove-member
+```
+
+Every command has `--help`. Shell completion: `dolphin completion zsh` (or bash, fish, powershell).

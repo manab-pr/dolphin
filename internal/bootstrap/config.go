@@ -7,12 +7,16 @@ package bootstrap
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 // Config is the hub's runtime configuration, read from the environment.
@@ -29,6 +33,11 @@ type Config struct {
 	// RateLimit is the sustained requests per second allowed per token,
 	// with bursts of twice that. Zero turns limiting off.
 	RateLimit float64
+	// Mem0URL, when set, is a Mem0 server that holds copies of notes so
+	// that agents find them by meaning. Empty turns it off.
+	Mem0URL string
+	// Mem0APIKey is sent to the Mem0 server as X-API-Key.
+	Mem0APIKey string
 }
 
 // KnowledgeDir is where the org knowledge repositories live.
@@ -44,31 +53,42 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		LogFormat:   cmp.Or(strings.ToLower(getenv("DOLPHIN_LOG_FORMAT")), "json"),
 		DataDir:     cmp.Or(getenv("DOLPHIN_DATA_DIR"), "./data"),
 		RateLimit:   20,
+		Mem0URL:     strings.TrimRight(getenv("DOLPHIN_MEM0_URL"), "/"),
+		Mem0APIKey:  getenv("DOLPHIN_MEM0_API_KEY"),
 	}
 	if raw := getenv("DOLPHIN_RATE_LIMIT"); raw != "" {
 		v, err := strconv.ParseFloat(raw, 64)
 		if err != nil || v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
-			return Config{}, fmt.Errorf("DOLPHIN_RATE_LIMIT must be a number of requests per second, 0 or more, got %q", raw)
+			return Config{}, fmt.Errorf(errmsg.RateLimitInvalid, raw)
 		}
 		cfg.RateLimit = v
 	}
 	if cfg.DatabaseURL == "" {
-		return Config{}, fmt.Errorf("DOLPHIN_DATABASE_URL is required")
+		return Config{}, errors.New(errmsg.DatabaseURLRequired)
 	}
 	if raw := getenv("DOLPHIN_AUTO_MIGRATE"); raw != "" {
 		v, err := strconv.ParseBool(raw)
 		if err != nil {
-			return Config{}, fmt.Errorf("DOLPHIN_AUTO_MIGRATE must be true or false, got %q", raw)
+			return Config{}, fmt.Errorf(errmsg.AutoMigrateInvalid, raw)
 		}
 		cfg.AutoMigrate = v
 	}
 	if raw := getenv("DOLPHIN_LOG_LEVEL"); raw != "" {
 		if err := cfg.LogLevel.UnmarshalText([]byte(raw)); err != nil {
-			return Config{}, fmt.Errorf("DOLPHIN_LOG_LEVEL must be debug, info, warn or error, got %q", raw)
+			return Config{}, fmt.Errorf(errmsg.LogLevelInvalid, raw)
 		}
 	}
 	if cfg.LogFormat != "json" && cfg.LogFormat != "text" {
-		return Config{}, fmt.Errorf("DOLPHIN_LOG_FORMAT must be json or text, got %q", cfg.LogFormat)
+		return Config{}, fmt.Errorf(errmsg.LogFormatInvalid, cfg.LogFormat)
+	}
+	if cfg.Mem0URL != "" {
+		u, err := url.Parse(cfg.Mem0URL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return Config{}, fmt.Errorf(errmsg.Mem0URLInvalid, cfg.Mem0URL)
+		}
+		if cfg.Mem0APIKey == "" {
+			return Config{}, errors.New(errmsg.Mem0KeyRequired)
+		}
 	}
 	return cfg, nil
 }

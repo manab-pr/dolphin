@@ -6,12 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 // Deps are the ports the assembly use cases need.
@@ -20,6 +22,10 @@ type Deps struct {
 	Index  port.SearchIndex
 	Notes  port.NoteStore
 	Users  port.UserRepo
+	// Memory, when set, finds notes by meaning as well as by words. Nil
+	// turns it off.
+	Memory port.NoteMemory
+	Logger *slog.Logger
 }
 
 // Service implements the assembly use cases.
@@ -28,7 +34,12 @@ type Service struct {
 }
 
 // NewService returns the assembly use cases wired to their ports.
-func NewService(d Deps) *Service { return &Service{d: d} }
+func NewService(d Deps) *Service {
+	if d.Logger == nil {
+		d.Logger = slog.New(slog.DiscardHandler)
+	}
+	return &Service{d: d}
+}
 
 // NoteView is a note with the name of whoever wrote it. Notes are always
 // unverified.
@@ -59,10 +70,10 @@ func (s *Service) Search(ctx context.Context, p domain.Principal, projectSlug, q
 		return SearchResult{}, err
 	}
 	if strings.TrimSpace(query) == "" {
-		return SearchResult{}, domain.Invalidf("query must not be empty")
+		return SearchResult{}, domain.Invalidf(errmsg.QueryEmpty)
 	}
 	if limit < 0 {
-		return SearchResult{}, domain.Invalidf("limit must not be negative")
+		return SearchResult{}, domain.Invalidf(errmsg.LimitNegative)
 	}
 	if limit == 0 {
 		limit = defaultSearchLimit
@@ -77,9 +88,9 @@ func (s *Service) Search(ctx context.Context, p domain.Principal, projectSlug, q
 		return SearchResult{}, fmt.Errorf("search documents: %w", err)
 	}
 	if includeNotes {
-		hits, err := s.d.Notes.SearchNotes(ctx, project.ID, query, limit)
+		hits, err := s.findNotes(ctx, project.ID, query, limit)
 		if err != nil {
-			return SearchResult{}, fmt.Errorf("search notes: %w", err)
+			return SearchResult{}, err
 		}
 		if res.Notes, err = s.noteViews(ctx, hits); err != nil {
 			return SearchResult{}, err
@@ -152,7 +163,7 @@ func (s *Service) Context(ctx context.Context, p domain.Principal, in ContextInp
 		in.MaxTokens = DefaultContextTokens
 	}
 	if in.MaxTokens < MinContextTokens || in.MaxTokens > MaxContextTokens {
-		return Bundle{}, domain.Invalidf("max_tokens must be between %d and %d", MinContextTokens, MaxContextTokens)
+		return Bundle{}, domain.Invalidf(errmsg.MaxTokensRange, MinContextTokens, MaxContextTokens)
 	}
 	b := Bundle{Project: project.Slug}
 	if b.Revision, err = s.d.Index.IndexedRevision(ctx, p.OrgID); err != nil {
@@ -210,7 +221,7 @@ func (s *Service) Context(ctx context.Context, p domain.Principal, in ContextInp
 	// 3. Notes: matching ones for a task, otherwise the most recent.
 	var hits []port.NoteHit
 	if task != "" {
-		hits, err = s.d.Notes.SearchNotes(ctx, project.ID, task, maxNotes)
+		hits, err = s.findNotes(ctx, project.ID, task, maxNotes)
 	} else {
 		var notes []domain.Note
 		notes, err = s.d.Notes.ListNotes(ctx, project.ID, domain.NoteFilter{Status: domain.NoteActive, Limit: maxNotes})
@@ -242,6 +253,52 @@ func (s *Service) Context(ctx context.Context, p domain.Principal, in ContextInp
 		return Bundle{}, err
 	}
 	return b, nil
+}
+
+// findNotes returns a project's active notes that best match a query. With
+// a NoteMemory, notes that match by meaning come first, then notes that
+// match by words; without one, only the latter. Every match from the memory
+// is checked against the note store, so a stale copy is never shown. If the
+// memory fails, the words alone are used.
+func (s *Service) findNotes(ctx context.Context, projectID domain.ID, query string, limit int) ([]port.NoteHit, error) {
+	byWords, err := s.d.Notes.SearchNotes(ctx, projectID, query, limit)
+	if err != nil {
+		return nil, fmt.Errorf("search notes: %w", err)
+	}
+	if s.d.Memory == nil {
+		return byWords, nil
+	}
+	matches, err := s.d.Memory.Recall(ctx, projectID, query, limit)
+	if err != nil {
+		s.d.Logger.WarnContext(ctx, "note memory recall failed; using keyword search only", "error", err)
+		return byWords, nil
+	}
+	hits := make([]port.NoteHit, 0, limit)
+	seen := map[domain.ID]bool{}
+	for _, m := range matches {
+		if seen[m.NoteID] {
+			continue
+		}
+		n, err := s.d.Notes.NoteByID(ctx, m.NoteID)
+		if errors.Is(err, domain.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read recalled note: %w", err)
+		}
+		if n.ProjectID != projectID || n.Status != domain.NoteActive {
+			continue
+		}
+		seen[n.ID] = true
+		hits = append(hits, port.NoteHit{Note: n, Score: m.Score})
+	}
+	for _, h := range byWords {
+		if !seen[h.Note.ID] {
+			seen[h.Note.ID] = true
+			hits = append(hits, h)
+		}
+	}
+	return hits[:min(len(hits), limit)], nil
 }
 
 // noteViews adds each note's author.

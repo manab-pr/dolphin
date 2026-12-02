@@ -12,11 +12,13 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/assembly"
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/app/note"
 	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 // Deps are what the HTTP adapter needs.
@@ -115,16 +117,16 @@ func (s *server) authed(next authedHandler) http.HandlerFunc {
 }
 
 func (s *server) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	s.writeJSON(w, http.StatusOK, statusBody{Status: "ok"})
+	s.writeJSON(w, http.StatusOK, dto.Status{Status: "ok"})
 }
 
 func (s *server) handleReady(w http.ResponseWriter, r *http.Request) {
 	if err := s.ready(r.Context()); err != nil {
 		s.log.WarnContext(r.Context(), "not ready", "error", err)
-		s.writeJSON(w, http.StatusServiceUnavailable, statusBody{Status: "unavailable"})
+		s.writeJSON(w, http.StatusServiceUnavailable, dto.Status{Status: "unavailable"})
 		return
 	}
-	s.writeJSON(w, http.StatusOK, statusBody{Status: "ok"})
+	s.writeJSON(w, http.StatusOK, dto.Status{Status: "ok"})
 }
 
 // maxBodyBytes bounds every request body.
@@ -135,9 +137,9 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
 	body := http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	if err := json.UnmarshalRead(body, v, json.RejectUnknownMembers(true)); err != nil {
 		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-			return domain.Invalidf("request body is larger than %d bytes", maxBodyBytes)
+			return domain.Invalidf(errmsg.BodyTooLarge, maxBodyBytes)
 		}
-		return domain.Invalidf("request body is not valid JSON for this endpoint: %v", err)
+		return domain.Invalidf(errmsg.BodyNotJSON, err)
 	}
 	return nil
 }
@@ -146,7 +148,7 @@ func (s *server) writeJSON(w http.ResponseWriter, status int, v any) {
 	body, err := json.Marshal(v)
 	if err != nil {
 		s.log.Error("encode response", "error", err)
-		http.Error(w, `{"error":{"code":"internal","message":"internal error"}}`, http.StatusInternalServerError)
+		http.Error(w, `{"error":{"code":"`+dto.CodeInternal+`","message":"`+errmsg.Internal+`"}}`, http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -157,24 +159,24 @@ func (s *server) writeJSON(w http.ResponseWriter, status int, v any) {
 // writeError maps a use-case error onto a status code. Domain errors carry
 // messages written for the caller. Anything else is logged and hidden.
 func (s *server) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	status, code := http.StatusInternalServerError, "internal"
+	status, code := http.StatusInternalServerError, dto.CodeInternal
 	switch {
 	case errors.Is(err, domain.ErrInvalid):
-		status, code = http.StatusBadRequest, "invalid"
+		status, code = http.StatusBadRequest, dto.CodeInvalid
 	case errors.Is(err, domain.ErrUnauthenticated):
-		status, code = http.StatusUnauthorized, "unauthenticated"
+		status, code = http.StatusUnauthorized, dto.CodeUnauthenticated
 		w.Header().Set("WWW-Authenticate", `Bearer realm="dolphin"`)
 	case errors.Is(err, domain.ErrForbidden):
-		status, code = http.StatusForbidden, "forbidden"
+		status, code = http.StatusForbidden, dto.CodeForbidden
 	case errors.Is(err, domain.ErrNotFound):
-		status, code = http.StatusNotFound, "not_found"
+		status, code = http.StatusNotFound, dto.CodeNotFound
 	case errors.Is(err, domain.ErrConflict):
-		status, code = http.StatusConflict, "conflict"
+		status, code = http.StatusConflict, dto.CodeConflict
 	}
 	message := err.Error()
 	if status == http.StatusInternalServerError {
 		s.log.ErrorContext(r.Context(), "request failed", "error", err, "method", r.Method, "path", r.URL.Path)
-		message = "internal error"
+		message = errmsg.Internal
 	}
-	s.writeJSON(w, status, errorBody{Error: errorDetail{Code: code, Message: message}})
+	s.writeJSON(w, status, dto.Error{Error: dto.ErrorDetail{Code: code, Message: message}})
 }

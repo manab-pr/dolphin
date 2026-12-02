@@ -1,0 +1,135 @@
+package dto
+
+import "time"
+
+// Document is approved knowledge. Body is left out of listings.
+type Document struct {
+	ID      string   `json:"id"`
+	Project string   `json:"project"`
+	Path    string   `json:"path"`
+	Title   string   `json:"title"`
+	Type    string   `json:"type"`
+	Owner   string   `json:"owner,omitempty"`
+	Tags    []string `json:"tags"`
+	Pinned  bool     `json:"pinned"`
+	Version string   `json:"version,omitempty"`
+	Body    string   `json:"body,omitempty"`
+}
+
+// DocumentView is a document at a revision, with how to cite it.
+type DocumentView struct {
+	Document Document `json:"document"`
+	Revision string   `json:"revision"`
+	Citation string   `json:"citation"`
+}
+
+// DocumentList lists a project's documents at the indexed revision.
+type DocumentList struct {
+	Items    []Document `json:"items"`
+	Revision string     `json:"revision"`
+}
+
+// Proposal is a proposed change to approved knowledge.
+type Proposal struct {
+	ID          string     `json:"id"`
+	Project     string     `json:"project"`
+	Action      string     `json:"action"`
+	Status      string     `json:"status"`
+	Document    Document   `json:"document"`
+	BaseVersion string     `json:"base_version,omitempty"`
+	BasePath    string     `json:"base_path,omitempty"`
+	Rationale   string     `json:"rationale,omitempty"`
+	FromNote    string     `json:"from_note,omitempty"`
+	ProposedBy  string     `json:"proposed_by"`
+	ProposedVia string     `json:"proposed_via"`
+	CreatedAt   time.Time  `json:"created_at"`
+	ReviewedBy  string     `json:"reviewed_by,omitempty"`
+	ReviewNote  string     `json:"review_note,omitempty"`
+	Commit      string     `json:"commit,omitempty"`
+	DecidedAt   *time.Time `json:"decided_at,omitzero"`
+}
+
+// ProposalView is a proposal prepared for review.
+type ProposalView struct {
+	Proposal
+	Proposer Person  `json:"proposer"`
+	Reviewer *Person `json:"reviewer,omitzero"`
+	// Diff shows the change against the current document, as a unified
+	// diff of the document's fields and body.
+	Diff string `json:"diff"`
+}
+
+// ProposeRequest proposes a create, update or delete. For an update or a
+// delete, DocumentID and BaseVersion name the version the change was made
+// against. In an update, empty fields keep their current value.
+type ProposeRequest struct {
+	Action      string   `json:"action"`
+	DocumentID  string   `json:"document_id,omitempty"`
+	BaseVersion string   `json:"base_version,omitempty"`
+	Path        string   `json:"path,omitempty"`
+	Title       string   `json:"title,omitempty"`
+	Type        string   `json:"type,omitempty"`
+	Owner       string   `json:"owner,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	Pinned      *bool    `json:"pinned,omitempty"`
+	Body        string   `json:"body,omitempty"`
+	Rationale   string   `json:"rationale,omitempty"`
+	FromNote    string   `json:"from_note,omitempty"`
+}
+
+// ApproveRequest approves a proposal.
+type ApproveRequest struct {
+	Note string `json:"note,omitempty"`
+}
+
+// RejectRequest rejects a proposal. Reason is required.
+type RejectRequest struct {
+	Reason string `json:"reason"`
+}
+
+// Section is a heading-sized part of a document that matched a search.
+type Section struct {
+	Document Document `json:"document"`
+	Heading  string   `json:"heading,omitempty"`
+	Text     string   `json:"text"`
+	Citation string   `json:"citation"`
+	Score    float64  `json:"score"`
+}
+
+// SearchResult holds the matches for a query.
+type SearchResult struct {
+	Revision string    `json:"revision"`
+	Sections []Section `json:"sections"`
+	Notes    []Note    `json:"notes,omitempty"`
+}
+
+// ContextRequest asks for the context an agent needs for a task.
+type ContextRequest struct {
+	Task      string `json:"task,omitempty"`
+	MaxTokens int    `json:"max_tokens,omitzero"`
+}
+
+// Pinned is a pinned document, in full.
+type Pinned struct {
+	Document Document `json:"document"`
+	Citation string   `json:"citation"`
+}
+
+// Omitted names something that matched but did not fit the budget.
+type Omitted struct {
+	Kind  string `json:"kind"`
+	ID    string `json:"id"`
+	Path  string `json:"path,omitempty"`
+	Title string `json:"title,omitempty"`
+}
+
+// Context is the knowledge assembled for a task.
+type Context struct {
+	Project         string    `json:"project"`
+	Revision        string    `json:"revision"`
+	Pinned          []Pinned  `json:"pinned"`
+	Sections        []Section `json:"sections"`
+	Notes           []Note    `json:"notes"`
+	Omitted         []Omitted `json:"omitted"`
+	EstimatedTokens int       `json:"estimated_tokens"`
+}

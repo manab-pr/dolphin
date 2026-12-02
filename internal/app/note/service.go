@@ -6,11 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 // Deps are the ports the note use cases need.
@@ -19,15 +21,28 @@ type Deps struct {
 	Access *access.Service
 	Notes  port.NoteStore
 	Clock  port.Clock
+	// Memory, when set, holds copies of active notes so that they can be
+	// found by meaning. Nil turns it off.
+	Memory port.NoteMemory
+	// Locker serialises memory syncs. Required when Memory is set.
+	Locker port.Locker
+	Logger *slog.Logger
 }
 
 // Service implements the note use cases.
 type Service struct {
 	d Deps
+	// kick asks the memory sync loop to run now.
+	kick chan struct{}
 }
 
 // NewService returns the note use cases wired to their ports.
-func NewService(d Deps) *Service { return &Service{d: d} }
+func NewService(d Deps) *Service {
+	if d.Logger == nil {
+		d.Logger = slog.New(slog.DiscardHandler)
+	}
+	return &Service{d: d, kick: make(chan struct{}, 1)}
+}
 
 // Add records a note in a project. It needs the contributor role.
 func (s *Service) Add(ctx context.Context, p domain.Principal, projectSlug, text string, tags []string) (domain.Note, error) {
@@ -57,6 +72,7 @@ func (s *Service) Add(ctx context.Context, p domain.Principal, projectSlug, text
 	if err != nil {
 		return domain.Note{}, err
 	}
+	s.kickMemorySync()
 	return n, nil
 }
 
@@ -72,7 +88,7 @@ func (s *Service) List(ctx context.Context, p domain.Principal, projectSlug stri
 		return nil, err
 	}
 	if filter.Limit < 0 {
-		return nil, domain.Invalidf("limit must not be negative")
+		return nil, domain.Invalidf(errmsg.LimitNegative)
 	}
 	if filter.Limit == 0 {
 		filter.Limit = defaultListLimit
@@ -92,7 +108,7 @@ func (s *Service) Dismiss(ctx context.Context, p domain.Principal, projectSlug s
 	}
 	n, err := s.d.Notes.NoteByID(ctx, id)
 	if errors.Is(err, domain.ErrNotFound) || (err == nil && n.ProjectID != project.ID) {
-		return domain.Note{}, domain.NotFoundf("note %s in project %q", id, project.Slug)
+		return domain.Note{}, domain.NotFoundf(errmsg.NoteNotFound, id, project.Slug)
 	}
 	if err != nil {
 		return domain.Note{}, fmt.Errorf("read note: %w", err)
@@ -106,7 +122,7 @@ func (s *Service) Dismiss(ctx context.Context, p domain.Principal, projectSlug s
 		}
 	}
 	if len(reason) > domain.MaxRationaleLen {
-		return domain.Note{}, domain.Invalidf("reason must be at most %d bytes", domain.MaxRationaleLen)
+		return domain.Note{}, domain.Invalidf(errmsg.ReasonTooLong, domain.MaxRationaleLen)
 	}
 	now := s.d.Clock.Now()
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
@@ -119,5 +135,6 @@ func (s *Service) Dismiss(ctx context.Context, p domain.Principal, projectSlug s
 		return domain.Note{}, err
 	}
 	n.Status, n.StatusChangedBy, n.StatusChangedAt = domain.NoteDismissed, &p.UserID, &now
+	s.kickMemorySync()
 	return n, nil
 }

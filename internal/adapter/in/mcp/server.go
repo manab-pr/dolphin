@@ -18,11 +18,13 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/manab-pr/dolphin/internal/adapter/in/mcp/dto"
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/assembly"
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/app/note"
 	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 // Deps are what the MCP adapter needs.
@@ -107,7 +109,7 @@ func safeError(ctx context.Context, log *slog.Logger, err error) error {
 		}
 	}
 	log.ErrorContext(ctx, "mcp tool failed", "error", err)
-	return errors.New("internal error; the hub's logs have the details")
+	return errors.New(errmsg.MCPInternal)
 }
 
 func newServer(d Deps, p domain.Principal) *sdk.Server {
@@ -119,7 +121,7 @@ func newServer(d Deps, p domain.Principal) *sdk.Server {
 		Name:        "get_context",
 		Description: "Get the approved knowledge and notes relevant to a task: pinned documents in full, the best-matching sections of other approved documents, then matching unverified notes, within a size budget. Call this before starting work.",
 		Annotations: readOnly,
-	}, tool(d, p, func(ctx context.Context, p domain.Principal, in getContextInput) (string, error) {
+	}, tool(d, p, func(ctx context.Context, p domain.Principal, in dto.GetContextInput) (string, error) {
 		project, err := resolveProject(ctx, d, p, in.Project)
 		if err != nil {
 			return "", err
@@ -135,7 +137,7 @@ func newServer(d Deps, p domain.Principal) *sdk.Server {
 		Name:        "search_context",
 		Description: "Search the project's approved documents, and optionally its unverified notes. Matches any of the query's words and ranks by relevance.",
 		Annotations: readOnly,
-	}, tool(d, p, func(ctx context.Context, p domain.Principal, in searchInput) (string, error) {
+	}, tool(d, p, func(ctx context.Context, p domain.Principal, in dto.SearchInput) (string, error) {
 		project, err := resolveProject(ctx, d, p, in.Project)
 		if err != nil {
 			return "", err
@@ -151,7 +153,7 @@ func newServer(d Deps, p domain.Principal) *sdk.Server {
 		Name:        "get_document",
 		Description: "Read one approved document in full, by id or by path. Returns its version, which propose_change needs for an update or delete.",
 		Annotations: readOnly,
-	}, tool(d, p, func(ctx context.Context, p domain.Principal, in getDocumentInput) (string, error) {
+	}, tool(d, p, func(ctx context.Context, p domain.Principal, in dto.GetDocumentInput) (string, error) {
 		project, err := resolveProject(ctx, d, p, in.Project)
 		if err != nil {
 			return "", err
@@ -175,7 +177,7 @@ func newServer(d Deps, p domain.Principal) *sdk.Server {
 		Name:        "list_documents",
 		Description: "List the project's approved documents, optionally filtered by type or tag.",
 		Annotations: readOnly,
-	}, tool(d, p, func(ctx context.Context, p domain.Principal, in listDocumentsInput) (string, error) {
+	}, tool(d, p, func(ctx context.Context, p domain.Principal, in dto.ListDocumentsInput) (string, error) {
 		project, err := resolveProject(ctx, d, p, in.Project)
 		if err != nil {
 			return "", err
@@ -215,7 +217,7 @@ func newServer(d Deps, p domain.Principal) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{
 		Name:        "add_note",
 		Description: "Share one unverified fact with every developer's agents at once, for example a gotcha you hit or something decided in conversation. Keep it short and self-contained. Notes are shown as unverified until a human promotes them.",
-	}, tool(d, p, func(ctx context.Context, p domain.Principal, in addNoteInput) (string, error) {
+	}, tool(d, p, func(ctx context.Context, p domain.Principal, in dto.AddNoteInput) (string, error) {
 		project, err := resolveProject(ctx, d, p, in.Project)
 		if err != nil {
 			return "", err
@@ -230,7 +232,7 @@ func newServer(d Deps, p domain.Principal) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{
 		Name:        "propose_change",
 		Description: "Propose creating, updating or deleting an approved document. A human reviews it; nothing changes until they approve. For update and delete, pass document_id and the base_version you read with get_document. For an update, fields you leave out keep their current value.",
-	}, tool(d, p, func(ctx context.Context, p domain.Principal, in proposeInput) (string, error) {
+	}, tool(d, p, func(ctx context.Context, p domain.Principal, in dto.ProposeInput) (string, error) {
 		project, err := resolveProject(ctx, d, p, in.Project)
 		if err != nil {
 			return "", err
@@ -269,7 +271,7 @@ func newServer(d Deps, p domain.Principal) *sdk.Server {
 		Name:        "list_proposals",
 		Description: "List the project's proposals and their review status, newest first.",
 		Annotations: readOnly,
-	}, tool(d, p, func(ctx context.Context, p domain.Principal, in listProposalsInput) (string, error) {
+	}, tool(d, p, func(ctx context.Context, p domain.Principal, in dto.ListProposalsInput) (string, error) {
 		project, err := resolveProject(ctx, d, p, in.Project)
 		if err != nil {
 			return "", err
@@ -300,59 +302,6 @@ func newServer(d Deps, p domain.Principal) *sdk.Server {
 	return s
 }
 
-type getContextInput struct {
-	Project   string `json:"project,omitempty" jsonschema:"Project slug. Optional when the token is limited to one project or the user has only one."`
-	Task      string `json:"task,omitempty" jsonschema:"What you are about to do, in a sentence. Leave empty for just the pinned documents and recent notes."`
-	MaxTokens int    `json:"max_tokens,omitempty" jsonschema:"Size budget for the result, 500 to 32000. Default 4000."`
-}
-
-type searchInput struct {
-	Project      string `json:"project,omitempty" jsonschema:"Project slug. Optional when there is only one."`
-	Query        string `json:"query" jsonschema:"What to look for."`
-	Limit        int    `json:"limit,omitempty" jsonschema:"Maximum results, up to 50. Default 10."`
-	IncludeNotes bool   `json:"include_notes,omitempty" jsonschema:"Also search unverified notes."`
-}
-
-type getDocumentInput struct {
-	Project  string `json:"project,omitempty" jsonschema:"Project slug. Optional when there is only one."`
-	ID       string `json:"id,omitempty" jsonschema:"Document id. Give this or path."`
-	Path     string `json:"path,omitempty" jsonschema:"Document path within the project, for example architecture/overview.md. Give this or id."`
-	Revision string `json:"revision,omitempty" jsonschema:"Read the document as it was at this revision. Default: current."`
-}
-
-type listDocumentsInput struct {
-	Project string `json:"project,omitempty" jsonschema:"Project slug. Optional when there is only one."`
-	Type    string `json:"type,omitempty" jsonschema:"Only documents of this type: architecture, decision, convention, runbook or reference."`
-	Tag     string `json:"tag,omitempty" jsonschema:"Only documents with this tag."`
-}
-
-type addNoteInput struct {
-	Project string   `json:"project,omitempty" jsonschema:"Project slug. Optional when there is only one."`
-	Text    string   `json:"text" jsonschema:"One self-contained fact, written so it makes sense without this conversation."`
-	Tags    []string `json:"tags,omitempty" jsonschema:"Optional lower-case tags."`
-}
-
-type proposeInput struct {
-	Project     string   `json:"project,omitempty" jsonschema:"Project slug. Optional when there is only one."`
-	Action      string   `json:"action" jsonschema:"create, update or delete."`
-	DocumentID  string   `json:"document_id,omitempty" jsonschema:"The document to update or delete."`
-	BaseVersion string   `json:"base_version,omitempty" jsonschema:"For update and delete: the version you read with get_document."`
-	Path        string   `json:"path,omitempty" jsonschema:"For create, or to move a document: lower-case path ending in .md, for example decisions/0007-queues.md."`
-	Title       string   `json:"title,omitempty" jsonschema:"Document title. Required for create."`
-	Type        string   `json:"type,omitempty" jsonschema:"architecture, decision, convention, runbook or reference. Required for create."`
-	Owner       string   `json:"owner,omitempty" jsonschema:"Who is accountable for the document. Defaults to you."`
-	Tags        []string `json:"tags,omitempty" jsonschema:"Lower-case tags."`
-	Pinned      *bool    `json:"pinned,omitempty" jsonschema:"Pinned documents are always included in get_context."`
-	Body        string   `json:"body,omitempty" jsonschema:"The full Markdown body. Required for create. For an update, the complete new body, not a diff."`
-	Rationale   string   `json:"rationale,omitempty" jsonschema:"Why this change is right. Reviewers read this."`
-	FromNote    string   `json:"from_note,omitempty" jsonschema:"Id of a note this proposal makes canonical."`
-}
-
-type listProposalsInput struct {
-	Project string `json:"project,omitempty" jsonschema:"Project slug. Optional when there is only one."`
-	Status  string `json:"status,omitempty" jsonschema:"pending, approved, rejected or withdrawn. Default: all."`
-}
-
 // resolveProject fills in the project when the caller can only mean one.
 func resolveProject(ctx context.Context, d Deps, p domain.Principal, slug string) (string, error) {
 	if slug != "" {
@@ -366,14 +315,14 @@ func resolveProject(ctx context.Context, d Deps, p domain.Principal, slug string
 		return projects[0].Slug, nil
 	}
 	if len(projects) == 0 {
-		return "", domain.NotFoundf("this token has no projects")
+		return "", domain.NotFoundf(errmsg.TokenNoProjects)
 	}
 	slugs := make([]string, 0, len(projects))
 	for _, pr := range projects {
 		slugs = append(slugs, pr.Slug)
 	}
 	slices.Sort(slugs)
-	return "", domain.Invalidf("project is required; choose one of: %s", strings.Join(slugs, ", "))
+	return "", domain.Invalidf(errmsg.ProjectRequired, strings.Join(slugs, ", "))
 }
 
 func optionalID(raw string) (*domain.ID, error) {

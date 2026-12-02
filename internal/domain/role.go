@@ -1,5 +1,7 @@
 package domain
 
+import "github.com/manab-pr/dolphin/internal/errmsg"
+
 // Role is what a user may do within one project. Roles are ordered: each
 // role includes everything the roles before it allow.
 type Role string
@@ -22,7 +24,7 @@ var roleRank = map[Role]int{
 func ParseRole(s string) (Role, error) {
 	r := Role(s)
 	if _, ok := roleRank[r]; !ok {
-		return "", Invalidf("role must be one of reader, contributor, approver, admin")
+		return "", Invalidf(errmsg.InvalidRole)
 	}
 	return r, nil
 }

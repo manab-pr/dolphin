@@ -62,6 +62,7 @@ type env struct {
 	// approver and lead are humans with the approver role in "core"; dev
 	// is a contributor using an agent token.
 	approver, lead, dev domain.Principal
+	clock               *clock
 }
 
 func newEnv(t *testing.T) *env {
@@ -78,7 +79,7 @@ func newEnv(t *testing.T) *env {
 	})
 	proposals := &flakyProposals{ProposalRepo: store}
 	e := &env{
-		t: t, store: store, git: git, proposals: proposals, access: acc,
+		t: t, store: store, git: git, proposals: proposals, access: acc, clock: clk,
 		knowledge: knowledge.NewService(knowledge.Deps{
 			Tx: store, Access: acc, Orgs: store, Users: store, Projects: store, Store: git, Index: store,
 			Proposals: proposals, Notes: store, Locker: locallock.New(), Clock: clk, Logger: slog.New(slog.DiscardHandler),
