@@ -97,9 +97,24 @@ type proposal struct {
 	ProposedBy  string    `json:"proposed_by"`
 	ProposedVia string    `json:"proposed_via"`
 	CreatedAt   time.Time `json:"created_at"`
+	Proposer    person    `json:"proposer"`
+	Reviewer    *person   `json:"reviewer"`
+	DecidedAt   time.Time `json:"decided_at"`
 	ReviewNote  string    `json:"review_note"`
 	Commit      string    `json:"commit"`
 	Diff        string    `json:"diff"`
+}
+
+type person struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
+func (p person) String() string {
+	if p.Email == "" {
+		return "unknown"
+	}
+	return fmt.Sprintf("%s <%s>", p.Name, p.Email)
 }
 
 type note struct {
@@ -484,8 +499,11 @@ func (cl *cli) review(ctx context.Context, args []string) error {
 	if err := cl.c.do(ctx, "GET", "/v1/proposals/"+url.PathEscape(args[0]), nil, nil, &pr); err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(cl.out, "Proposal %s: %s %s in %s\nstatus: %s\nproposed by: user %s via %s token, %s\n",
-		pr.ID, pr.Action, pr.Document.Path, pr.Project, pr.Status, pr.ProposedBy, pr.ProposedVia, pr.CreatedAt.Local().Format(time.DateTime))
+	_, _ = fmt.Fprintf(cl.out, "Proposal %s: %s %s in %s\nstatus: %s\nproposed by: %s via %s token, %s\n",
+		pr.ID, pr.Action, pr.Document.Path, pr.Project, pr.Status, pr.Proposer, pr.ProposedVia, pr.CreatedAt.Local().Format(time.DateTime))
+	if pr.Reviewer != nil {
+		_, _ = fmt.Fprintf(cl.out, "%s by: %s, %s\n", pr.Status, *pr.Reviewer, pr.DecidedAt.Local().Format(time.DateTime))
+	}
 	if pr.Rationale != "" {
 		_, _ = fmt.Fprintf(cl.out, "rationale: %s\n", pr.Rationale)
 	}

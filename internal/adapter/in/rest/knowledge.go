@@ -98,9 +98,16 @@ func toProposalSummary(p domain.Proposal) proposalBody {
 
 type proposalViewBody struct {
 	proposalBody
+	Proposer personBody  `json:"proposer"`
+	Reviewer *personBody `json:"reviewer,omitzero"`
 	// Diff shows the change against the current document, as a unified
 	// diff of the document's fields and body.
 	Diff string `json:"diff"`
+}
+
+type personBody struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
 }
 
 type proposeRequest struct {
@@ -455,7 +462,15 @@ func (s *server) handleGetProposal(w http.ResponseWriter, r *http.Request, p dom
 	if err != nil {
 		return err
 	}
-	s.writeJSON(w, http.StatusOK, proposalViewBody{proposalBody: toProposalBody(view.Proposal), Diff: proposalDiff(view)})
+	body := proposalViewBody{
+		proposalBody: toProposalBody(view.Proposal),
+		Proposer:     personBody(view.Proposer),
+		Diff:         proposalDiff(view),
+	}
+	if view.Reviewer != nil {
+		body.Reviewer = new(personBody(*view.Reviewer))
+	}
+	s.writeJSON(w, http.StatusOK, body)
 	return nil
 }
 

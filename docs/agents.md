@@ -55,6 +55,8 @@ bearer_token_env_var = "DOLPHIN_TOKEN_AGENT"
 
 Or: `codex mcp add dolphin --url https://hub.example.internal/mcp --bearer-token-env-var DOLPHIN_TOKEN_AGENT`.
 
+`DOLPHIN_TOKEN_AGENT` must be set in the environment Codex starts in. The read tools are marked read-only, so Codex runs them without asking. It asks you before `add_note` and `propose_change`; in `codex exec`, where it cannot ask, those two calls are refused.
+
 ### Cursor
 
 In `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global):

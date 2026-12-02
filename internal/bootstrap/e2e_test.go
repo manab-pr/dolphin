@@ -183,18 +183,28 @@ func TestTwoAgentsShareGovernedContext(t *testing.T) {
 	h.rest("POST", "/v1/proposals/"+proposalID+"/approve", newUser("sneaky@acme.test", "approver", "agent"), `{}`, http.StatusForbidden, nil)
 
 	// The lead reviews the diff and approves.
+	type person struct {
+		Email string `json:"email"`
+	}
 	var review struct {
-		Diff   string `json:"diff"`
-		Status string `json:"status"`
+		Diff     string  `json:"diff"`
+		Status   string  `json:"status"`
+		Proposer person  `json:"proposer"`
+		Reviewer *person `json:"reviewer"`
 	}
 	h.rest("GET", "/v1/proposals/"+proposalID, lead, "", http.StatusOK, &review)
-	if review.Status != "pending" || !strings.Contains(review.Diff, "+The sandbox rejects amounts above 10000 cents.") {
+	if review.Status != "pending" || !strings.Contains(review.Diff, "+The sandbox rejects amounts above 10000 cents.") ||
+		review.Proposer.Email != "bob@acme.test" || review.Reviewer != nil {
 		t.Fatalf("review = %+v", review)
 	}
 	var approved struct {
 		Commit string `json:"commit"`
 	}
 	h.rest("POST", "/v1/proposals/"+proposalID+"/approve", lead, `{"note":"Good catch."}`, http.StatusOK, &approved)
+	h.rest("GET", "/v1/proposals/"+proposalID, lead, "", http.StatusOK, &review)
+	if review.Reviewer == nil || review.Reviewer.Email != "lead@acme.test" {
+		t.Fatalf("after approval, reviewer = %+v", review.Reviewer)
+	}
 
 	// Now both agents get it as canonical, pinned, with a citation, and the
 	// note is gone from the unverified list because it was promoted.

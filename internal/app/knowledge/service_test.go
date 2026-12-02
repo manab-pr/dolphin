@@ -185,6 +185,16 @@ func TestProposeApproveRead(t *testing.T) {
 		t.Errorf("view = %+v, want the approved document at the approval commit", view)
 	}
 
+	// The review shows who proposed and who approved, by name and email.
+	pv, err := e.knowledge.GetProposal(ctx, e.lead, prop.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pv.Proposer != (domain.Person{Name: "dev", Email: "dev@acme.test"}) ||
+		pv.Reviewer == nil || *pv.Reviewer != (domain.Person{Name: "approver", Email: "approver@acme.test"}) {
+		t.Errorf("proposer %+v, reviewer %+v", pv.Proposer, pv.Reviewer)
+	}
+
 	// The Git history records who proposed and who approved.
 	log, err := e.git.Log(ctx, e.admin.OrgID, "")
 	if err != nil || len(log) != 1 {

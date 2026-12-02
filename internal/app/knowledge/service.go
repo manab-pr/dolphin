@@ -339,6 +339,10 @@ type ProposalView struct {
 	// Current is the document as it is now, or nil for a create or a
 	// document that no longer exists.
 	Current *domain.Document
+	// Proposer is who proposed the change. Reviewer is who approved or
+	// rejected it, or nil while it is pending or after a withdrawal.
+	Proposer domain.Person
+	Reviewer *domain.Person
 }
 
 // GetProposal returns a proposal for review.
@@ -348,6 +352,16 @@ func (s *Service) GetProposal(ctx context.Context, p domain.Principal, id domain
 		return ProposalView{}, err
 	}
 	view := ProposalView{Proposal: prop}
+	if view.Proposer, err = s.person(ctx, prop.ProposedBy); err != nil {
+		return ProposalView{}, err
+	}
+	if prop.ReviewedBy != nil {
+		reviewer, err := s.person(ctx, *prop.ReviewedBy)
+		if err != nil {
+			return ProposalView{}, err
+		}
+		view.Reviewer = &reviewer
+	}
 	if prop.Kind != domain.ProposeCreate || prop.Status == domain.ProposalApproved {
 		doc, err := s.d.Index.DocumentByID(ctx, project.ID, prop.Document.ID)
 		switch {
@@ -358,6 +372,15 @@ func (s *Service) GetProposal(ctx context.Context, p domain.Principal, id domain
 		}
 	}
 	return view, nil
+}
+
+// person returns a user's name and email.
+func (s *Service) person(ctx context.Context, id domain.ID) (domain.Person, error) {
+	u, err := s.d.Users.UserByID(ctx, id)
+	if err != nil {
+		return domain.Person{}, fmt.Errorf("look up user %s: %w", id, err)
+	}
+	return domain.Person{Name: u.Name, Email: u.Email}, nil
 }
 
 const (
