@@ -104,3 +104,52 @@ type IssueTokenRequest struct {
 	// ExpiresInDays is the token's lifetime. Omit it or send 0 for no expiry.
 	ExpiresInDays int `json:"expires_in_days,omitzero"`
 }
+
+// Invite lets one person join the org, or sign in again, with a code. Code
+// is set only in the response that creates the invite.
+type Invite struct {
+	ID       string `json:"id"`
+	Email    string `json:"email"`
+	Name     string `json:"name"`
+	OrgAdmin bool   `json:"org_admin"`
+	// Project and Role, when set, are the membership the invite gives.
+	Project   string     `json:"project,omitempty"`
+	Role      string     `json:"role,omitempty"`
+	State     string     `json:"state"` // pending, used, revoked or expired
+	CreatedBy string     `json:"created_by"`
+	CreatedAt time.Time  `json:"created_at"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	UsedAt    *time.Time `json:"used_at,omitzero"`
+	UsedBy    string     `json:"used_by,omitempty"`
+	RevokedAt *time.Time `json:"revoked_at,omitzero"`
+	Code      string     `json:"code,omitempty"`
+}
+
+// CreateInviteRequest invites a person.
+type CreateInviteRequest struct {
+	Email string `json:"email"`
+	// Name is needed only when the person is not a user yet.
+	Name     string `json:"name,omitempty"`
+	OrgAdmin bool   `json:"org_admin,omitzero"`
+	// Project and Role make the person a member of a project.
+	Project string `json:"project,omitempty"`
+	Role    string `json:"role,omitempty"`
+	// ExpiresInDays is how long the code works. Omit it for 7 days.
+	ExpiresInDays int `json:"expires_in_days,omitzero"`
+}
+
+// LoginRequest trades an invite code for a human token.
+type LoginRequest struct {
+	Code string `json:"code"`
+	// Label names the machine the token is for, such as "alice-mbp cli".
+	Label string `json:"label"`
+	// ExpiresInDays is the token's lifetime. Omit it for 90 days.
+	ExpiresInDays int `json:"expires_in_days,omitzero"`
+}
+
+// Login is the result of a login: who you are and your new token, whose
+// secret is shown once.
+type Login struct {
+	User  User  `json:"user"`
+	Token Token `json:"token"`
+}

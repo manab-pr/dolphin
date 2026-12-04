@@ -32,12 +32,18 @@ dolphin hub init --domain hub.acme.com --acme-email ops@acme.com
 
 It asks for your org and the first admin, writes a deployment directory with generated secrets, pulls the published images, starts PostgreSQL, the hub and HTTPS, and prints the admin's token. See [operations.md](docs/operations.md#run-it).
 
+The admin invites each developer, which prints a one-time code to send them:
+
+```sh
+dolphin invites add alice@acme.com --name "Alice" -p core
+```
+
 On each developer's machine:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | sh
-export DOLPHIN_URL=https://hub.example.internal DOLPHIN_TOKEN=dph_...   # their human token
-dolphin connect    # adds the hub to Claude Code, Codex, Cursor and Antigravity
+dolphin login https://hub.acme.com    # asks for the invite code
+dolphin connect                       # adds the hub to Claude Code, Codex, Cursor and Antigravity
 ```
 
 Then:

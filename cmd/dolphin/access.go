@@ -22,8 +22,12 @@ func (a *app) whoamiCmd() *cobra.Command {
 			if err := a.client.do(cmd.Context(), "GET", "/v1/me", nil, nil, &me); err != nil {
 				return err
 			}
-			return a.printf("%s <%s> (user %s)\norg admin: %t\ntoken: %s %q\n",
-				me.User.Name, me.User.Email, me.User.ID, me.User.OrgAdmin, me.Token.Kind, me.Token.Label)
+			hub := "this machine (local mode)"
+			if a.local == nil {
+				hub = a.client.base
+			}
+			return a.printf("%s <%s> (user %s)\norg admin: %t\ntoken: %s %q\nhub: %s\n",
+				me.User.Name, me.User.Email, me.User.ID, me.User.OrgAdmin, me.Token.Kind, me.Token.Label, hub)
 		},
 	}
 }

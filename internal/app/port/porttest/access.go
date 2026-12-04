@@ -22,6 +22,7 @@ type AccessStore interface {
 	port.ProjectRepo
 	port.MembershipRepo
 	port.TokenRepo
+	port.InviteRepo
 	port.AuditLog
 }
 
@@ -89,6 +90,12 @@ func RunAccessStore(t *testing.T, newStore func(t *testing.T) AccessStore) {
 		}
 
 		_, err = s.UserByID(ctx, domain.NewID())
+		wantErr(t, err, domain.ErrNotFound)
+
+		got, err = s.UserByEmail(ctx, f.org.ID, f.user.Email)
+		must(t, err)
+		equal(t, "user by email", got.ID, f.user.ID)
+		_, err = s.UserByEmail(ctx, other.org.ID, f.user.Email)
 		wantErr(t, err, domain.ErrNotFound)
 
 		// The same email is a conflict within an org but fine across orgs.
@@ -253,6 +260,97 @@ func RunAccessStore(t *testing.T, newStore func(t *testing.T) AccessStore) {
 			t.Fatalf("last_used_at = %v, revoked_at = %v, want both set", got.LastUsedAt, got.RevokedAt)
 		}
 		sameTime(t, "last_used_at", *got.LastUsedAt, used)
+		sameTime(t, "revoked_at", *got.RevokedAt, revoked)
+	})
+
+	t.Run("invites", func(t *testing.T) {
+		s, ctx := newStore(t), t.Context()
+		f := seed(t, s, "acme")
+		other := seed(t, s, "other")
+
+		member := domain.Invite{
+			ID: domain.NewID(), OrgID: f.org.ID, Email: "new@acme.test", Name: "New",
+			ProjectID: &f.project.ID, Role: domain.RoleContributor, Hash: domain.HashTokenSecret("invite-one"),
+			CreatedBy: f.user.ID, CreatedAt: baseTime, ExpiresAt: baseTime.Add(7 * 24 * time.Hour),
+		}
+		must(t, s.CreateInvite(ctx, member))
+		admin := domain.Invite{
+			ID: domain.NewID(), OrgID: f.org.ID, Email: "boss@acme.test", Name: "Boss", OrgAdmin: true,
+			Hash: domain.HashTokenSecret("invite-two"), CreatedBy: f.user.ID, CreatedAt: baseTime,
+			ExpiresAt: baseTime.Add(time.Hour),
+		}
+		must(t, s.CreateInvite(ctx, admin))
+
+		got, err := s.InviteByHash(ctx, member.Hash)
+		must(t, err)
+		equal(t, "invite id", got.ID, member.ID)
+		equal(t, "invite email", got.Email, member.Email)
+		equal(t, "invite name", got.Name, member.Name)
+		equal(t, "invite role", got.Role, domain.RoleContributor)
+		equal(t, "invite hash", got.Hash, member.Hash)
+		equal(t, "invite created_by", got.CreatedBy, f.user.ID)
+		if got.ProjectID == nil || *got.ProjectID != f.project.ID {
+			t.Errorf("project_id = %v, want %v", got.ProjectID, f.project.ID)
+		}
+		sameTime(t, "invite created_at", got.CreatedAt, baseTime)
+		sameTime(t, "invite expires_at", got.ExpiresAt, member.ExpiresAt)
+		if got.UsedAt != nil || got.UsedBy != nil || got.RevokedAt != nil {
+			t.Errorf("used_at = %v, used_by = %v, revoked_at = %v, want all nil", got.UsedAt, got.UsedBy, got.RevokedAt)
+		}
+
+		got, err = s.InviteByID(ctx, admin.ID)
+		must(t, err)
+		equal(t, "invite org_admin", got.OrgAdmin, true)
+		equal(t, "invite without project role", got.Role, domain.Role(""))
+		if got.ProjectID != nil {
+			t.Errorf("project_id = %v, want nil", got.ProjectID)
+		}
+
+		_, err = s.InviteByHash(ctx, domain.HashTokenSecret("unknown"))
+		wantErr(t, err, domain.ErrNotFound)
+		_, err = s.InviteByID(ctx, domain.NewID())
+		wantErr(t, err, domain.ErrNotFound)
+
+		dup := admin
+		dup.ID = domain.NewID()
+		wantErr(t, s.CreateInvite(ctx, dup), domain.ErrConflict)
+		orphan := admin
+		orphan.ID, orphan.Hash, orphan.OrgID = domain.NewID(), domain.HashTokenSecret("invite-three"), domain.NewID()
+		wantErr(t, s.CreateInvite(ctx, orphan), domain.ErrNotFound)
+
+		invites, err := s.InvitesByOrg(ctx, f.org.ID)
+		must(t, err)
+		equal(t, "invite count", len(invites), 2)
+		equal(t, "newest invite first", invites[0].ID, admin.ID)
+		invites, err = s.InvitesByOrg(ctx, other.org.ID)
+		must(t, err)
+		equal(t, "other org's invite count", len(invites), 0)
+
+		// An invite works once.
+		used := baseTime.Add(time.Minute)
+		must(t, s.UseInvite(ctx, member.ID, f.user.ID, used))
+		wantErr(t, s.UseInvite(ctx, member.ID, f.user.ID, used), domain.ErrConflict)
+		wantErr(t, s.UseInvite(ctx, domain.NewID(), f.user.ID, used), domain.ErrNotFound)
+		got, err = s.InviteByID(ctx, member.ID)
+		must(t, err)
+		if got.UsedAt == nil || got.UsedBy == nil || *got.UsedBy != f.user.ID {
+			t.Fatalf("used_at = %v, used_by = %v, want both set", got.UsedAt, got.UsedBy)
+		}
+		sameTime(t, "used_at", *got.UsedAt, used)
+		// A used invite cannot be revoked.
+		wantErr(t, s.RevokeInvite(ctx, member.ID, used), domain.ErrConflict)
+
+		// A revoked invite cannot be used.
+		revoked := baseTime.Add(2 * time.Minute)
+		must(t, s.RevokeInvite(ctx, admin.ID, revoked))
+		must(t, s.RevokeInvite(ctx, admin.ID, revoked.Add(time.Hour))) // keeps the first time
+		wantErr(t, s.RevokeInvite(ctx, domain.NewID(), revoked), domain.ErrNotFound)
+		wantErr(t, s.UseInvite(ctx, admin.ID, f.user.ID, revoked), domain.ErrConflict)
+		got, err = s.InviteByID(ctx, admin.ID)
+		must(t, err)
+		if got.RevokedAt == nil || got.UsedAt != nil {
+			t.Fatalf("revoked_at = %v, used_at = %v, want revoked and unused", got.RevokedAt, got.UsedAt)
+		}
 		sameTime(t, "revoked_at", *got.RevokedAt, revoked)
 	})
 

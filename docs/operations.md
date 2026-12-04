@@ -63,16 +63,23 @@ Install `dolphin-root.crt` in each developer's system trust store, or point `NOD
 
 ## Onboard people
 
-As an org admin, with `DOLPHIN_URL` and `DOLPHIN_TOKEN` set:
+As an org admin, logged in with `dolphin login <hub-url>` (paste the admin token that `hub init` or `hub bootstrap` printed):
 
 ```sh
 dolphin project create core --name "Core"
-dolphin users add --email alice@acme.com --name "Alice"          # prints her user id
-dolphin project add-member <user-id> --role contributor -p core
-dolphin token issue --kind human --label "alice laptop" --user <user-id> --days 90
+dolphin invites add alice@acme.com --name "Alice" -p core --role contributor
 ```
 
-Give Alice her human token, the hub's URL and the [user guide](user-guide.md). She installs the CLI and runs `dolphin connect`, which gives each of her agents its own agent token (see [agents.md](agents.md)).
+`invites add` prints a code. Send it to Alice with the hub's URL and the [user guide](user-guide.md). She installs the CLI, runs `dolphin login <hub-url>` and enters the code, which creates her user, makes her a contributor in `core` and gives her machine a human token of its own. Then she runs `dolphin connect`, which gives each of her agents its own agent token (see [agents.md](agents.md)).
+
+About invite codes:
+
+- A code works once, for 7 days unless `--days` says otherwise (at most 30). Only its SHA-256 is stored; it is shown once.
+- The token a login issues lasts 90 days (`dolphin login --days`). When it expires, or on a new machine, invite the person again: an invite for an existing user needs no `--name`, and its role never lowers the one they have.
+- `dolphin invites` lists invites and their state (pending, used, revoked or expired); `dolphin invites revoke <id>` stops an unused one. Creating, revoking and redeeming an invite are all in the audit log.
+- The code is the only credential `POST /v1/login` needs, like a password reset link. Send it privately. The hub's rate limit applies to it per client address.
+
+Without invites, an admin can still add a user and issue their first token by hand: `dolphin users add`, `dolphin project add-member` and `dolphin token issue --kind human --user <user-id>`.
 
 Roles, per project, each including the ones before it:
 

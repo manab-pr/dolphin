@@ -37,7 +37,7 @@ func mustRun(t *testing.T, m *fakeMachine, args ...string) string {
 func TestLocalModeNeedsInit(t *testing.T) {
 	m := newFakeMachine(t)
 	_, err := runLocal(t, m, nil, "docs")
-	if err == nil || !strings.Contains(err.Error(), "run dolphin init") {
+	if err == nil || !strings.Contains(err.Error(), "dolphin init to use dolphin on your own") {
 		t.Fatalf("err = %v", err)
 	}
 }

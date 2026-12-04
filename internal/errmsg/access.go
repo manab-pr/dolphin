@@ -28,3 +28,23 @@ const (
 	// TokenLifetimeDays: the maximum.
 	TokenLifetimeDays = "expires_in_days must be between 0 and %d"
 )
+
+// Invites and login.
+const (
+	InviteInvalid = "this invite code is not valid, was already used or has expired; ask an admin for a new one"
+	// InviteNameRequired: the email.
+	InviteNameRequired = "%s is not a user yet, so the invite needs their name"
+	// InviteProjectWithoutRole: the project slug.
+	InviteProjectWithoutRole = "give the role the person gets in project %q"
+	InviteRoleWithoutProject = "a role needs a project to apply to"
+	// InviteCannotPromote: the email.
+	InviteCannotPromote = "%s is already a user and not an org admin; an invite cannot make them one"
+	// InviteLifetime: the maximum in days.
+	InviteLifetime = "an invite must expire within %d days"
+	// InviteNotFound: the invite id.
+	InviteNotFound = "invite %s"
+	// InviteUsed: the invite id.
+	InviteUsed = "invite %s was already used"
+	// InviteUserDisabled: the email.
+	InviteUserDisabled = "%s is disabled"
+)

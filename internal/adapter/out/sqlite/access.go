@@ -59,6 +59,10 @@ func (s *AccessStore) UserByID(ctx context.Context, id domain.ID) (domain.User, 
 	return queryOne(ctx, s.db, scanUser, `select `+userColumns+` from users where id = ?`, idArg(id))
 }
 
+func (s *AccessStore) UserByEmail(ctx context.Context, orgID domain.ID, email string) (domain.User, error) {
+	return queryOne(ctx, s.db, scanUser, `select `+userColumns+` from users where org_id = ? and email = ?`, idArg(orgID), email)
+}
+
 func (s *AccessStore) UsersByOrg(ctx context.Context, orgID domain.ID) ([]domain.User, error) {
 	return queryAll(ctx, s.db, scanUser, `select `+userColumns+` from users where org_id = ? order by id`, idArg(orgID))
 }
@@ -195,6 +199,82 @@ func (s *AccessStore) TouchToken(ctx context.Context, id domain.ID, at time.Time
 		return domain.ErrNotFound
 	}
 	return nil
+}
+
+// --- invites ---
+
+const inviteColumns = `id, org_id, email, name, org_admin, project_id, role, hash, created_by, created_at, expires_at, used_at, used_by, revoked_at`
+
+func scanInvite(row scanner) (domain.Invite, error) {
+	var (
+		i    domain.Invite
+		role *string
+		hash []byte
+	)
+	err := row.Scan(idDest{&i.ID}, idDest{&i.OrgID}, &i.Email, &i.Name, &i.OrgAdmin, nullIDDest{&i.ProjectID}, &role, &hash,
+		idDest{&i.CreatedBy}, timeDest{&i.CreatedAt}, timeDest{&i.ExpiresAt}, nullTimeDest{&i.UsedAt}, nullIDDest{&i.UsedBy},
+		nullTimeDest{&i.RevokedAt})
+	if role != nil {
+		i.Role = domain.Role(*role)
+	}
+	copy(i.Hash[:], hash)
+	return i, err
+}
+
+func (s *AccessStore) CreateInvite(ctx context.Context, i domain.Invite) error {
+	var role any
+	if i.Role != "" {
+		role = string(i.Role)
+	}
+	_, err := s.db.exec(ctx, `insert into invites (`+inviteColumns+`) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		idArg(i.ID), idArg(i.OrgID), i.Email, i.Name, i.OrgAdmin, nullIDArg(i.ProjectID), role, i.Hash[:],
+		idArg(i.CreatedBy), timeArg(i.CreatedAt), timeArg(i.ExpiresAt), nullTimeArg(i.UsedAt), nullIDArg(i.UsedBy),
+		nullTimeArg(i.RevokedAt))
+	return err
+}
+
+func (s *AccessStore) InviteByID(ctx context.Context, id domain.ID) (domain.Invite, error) {
+	return queryOne(ctx, s.db, scanInvite, `select `+inviteColumns+` from invites where id = ?`, idArg(id))
+}
+
+func (s *AccessStore) InviteByHash(ctx context.Context, hash domain.TokenHash) (domain.Invite, error) {
+	return queryOne(ctx, s.db, scanInvite, `select `+inviteColumns+` from invites where hash = ?`, hash[:])
+}
+
+func (s *AccessStore) InvitesByOrg(ctx context.Context, orgID domain.ID) ([]domain.Invite, error) {
+	return queryAll(ctx, s.db, scanInvite, `select `+inviteColumns+` from invites where org_id = ? order by id desc`, idArg(orgID))
+}
+
+func (s *AccessStore) UseInvite(ctx context.Context, id, userID domain.ID, at time.Time) error {
+	n, err := s.db.exec(ctx, `update invites set used_at = ?, used_by = ? where id = ? and used_at is null and revoked_at is null`,
+		timeArg(at), idArg(userID), idArg(id))
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return s.inviteMissingOrDone(ctx, id)
+	}
+	return nil
+}
+
+func (s *AccessStore) RevokeInvite(ctx context.Context, id domain.ID, at time.Time) error {
+	n, err := s.db.exec(ctx, `update invites set revoked_at = coalesce(revoked_at, ?) where id = ? and used_at is null`,
+		timeArg(at), idArg(id))
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return s.inviteMissingOrDone(ctx, id)
+	}
+	return nil
+}
+
+// inviteMissingOrDone explains why an update matched no invite.
+func (s *AccessStore) inviteMissingOrDone(ctx context.Context, id domain.ID) error {
+	if _, err := s.InviteByID(ctx, id); err != nil {
+		return err
+	}
+	return domain.ErrConflict
 }
 
 // --- audit ---

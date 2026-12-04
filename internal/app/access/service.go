@@ -24,6 +24,7 @@ type Deps struct {
 	Projects port.ProjectRepo
 	Members  port.MembershipRepo
 	Tokens   port.TokenRepo
+	Invites  port.InviteRepo
 	Audit    port.AuditLog
 	Clock    port.Clock
 }

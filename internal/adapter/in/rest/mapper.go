@@ -2,6 +2,7 @@ package rest
 
 import (
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
+	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/assembly"
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/app/port"
@@ -64,6 +65,14 @@ func toToken(t domain.Token) dto.Token {
 	return dto.Token{
 		ID: t.ID.String(), UserID: t.UserID.String(), Kind: string(t.Kind), Label: t.Label, ProjectID: idString(t.ProjectID),
 		CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, RevokedAt: t.RevokedAt, LastUsedAt: t.LastUsedAt,
+	}
+}
+
+func toInvite(v access.InviteView) dto.Invite {
+	return dto.Invite{
+		ID: v.ID.String(), Email: v.Email, Name: v.Name, OrgAdmin: v.OrgAdmin, Project: v.Project, Role: string(v.Role),
+		State: string(v.State), CreatedBy: v.CreatedBy.String(), CreatedAt: v.CreatedAt, ExpiresAt: v.ExpiresAt,
+		UsedAt: v.UsedAt, UsedBy: idString(v.UsedBy), RevokedAt: v.RevokedAt,
 	}
 }
 

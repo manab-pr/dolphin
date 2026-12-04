@@ -331,13 +331,12 @@ Admin token for %s, shown once; store it now:
 
 On your own machine:
 
-  export DOLPHIN_URL=%s
-  export DOLPHIN_TOKEN=%s
+  dolphin login %s       # paste the admin token when asked
   dolphin connect                  # connect your agents
   dolphin project create core --name "Core"
-  dolphin users add --email alice@example.com --name "Alice"
+  dolphin invites add alice@example.com --name "Alice" -p core
 
-`, url, s.adminEmail, token, url, token)
+`, url, s.adminEmail, token, url)
 	switch {
 	case s.domain == "":
 		fmt.Fprintf(&b, "The hub answers on this machine only. Give --domain to serve other machines over HTTPS.\n")

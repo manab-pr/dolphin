@@ -185,3 +185,74 @@ func (s *server) handleListAudit(w http.ResponseWriter, r *http.Request, p domai
 	s.writeJSON(w, http.StatusOK, toList(events, toAuditEvent))
 	return nil
 }
+
+// maxInviteLifetimeDays matches access.MaxInviteTTL.
+const maxInviteLifetimeDays = int(access.MaxInviteTTL / (24 * time.Hour))
+
+func (s *server) handleCreateInvite(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
+	var req dto.CreateInviteRequest
+	if err := readJSON(w, r, &req); err != nil {
+		return err
+	}
+	if req.ExpiresInDays < 0 || req.ExpiresInDays > maxInviteLifetimeDays {
+		return domain.Invalidf(errmsg.InviteLifetime, maxInviteLifetimeDays)
+	}
+	view, code, err := s.access.CreateInvite(r.Context(), p, access.CreateInviteInput{
+		Email: req.Email, Name: req.Name, OrgAdmin: req.OrgAdmin, ProjectSlug: req.Project, Role: domain.Role(req.Role),
+		TTL: time.Duration(req.ExpiresInDays) * 24 * time.Hour,
+	})
+	if err != nil {
+		return err
+	}
+	body := toInvite(view)
+	body.Code = code
+	w.Header().Set("Cache-Control", "no-store")
+	s.writeJSON(w, http.StatusCreated, body)
+	return nil
+}
+
+func (s *server) handleListInvites(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
+	invites, err := s.access.ListInvites(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, toList(invites, toInvite))
+	return nil
+}
+
+func (s *server) handleRevokeInvite(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
+	id, err := domain.ParseID(r.PathValue("invite"))
+	if err != nil {
+		return err
+	}
+	if err := s.access.RevokeInvite(r.Context(), p, id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// handleLogin trades an invite code for a human token. It needs no bearer
+// token: the code is the credential.
+func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var req dto.LoginRequest
+	if err := readJSON(w, r, &req); err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+	if req.ExpiresInDays < 0 || req.ExpiresInDays > maxTokenLifetimeDays {
+		s.writeError(w, r, domain.Invalidf(errmsg.TokenLifetimeDays, maxTokenLifetimeDays))
+		return
+	}
+	res, err := s.access.RedeemInvite(r.Context(), access.RedeemInviteInput{
+		Code: req.Code, Label: req.Label, TTL: time.Duration(req.ExpiresInDays) * 24 * time.Hour,
+	})
+	if err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+	body := dto.Login{User: toUser(res.User), Token: toToken(res.Token)}
+	body.Token.Secret = res.Secret
+	w.Header().Set("Cache-Control", "no-store")
+	s.writeJSON(w, http.StatusCreated, body)
+}

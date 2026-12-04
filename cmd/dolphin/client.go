@@ -28,13 +28,22 @@ func newClient(base, token string) (*client, error) {
 	if token == "" {
 		return nil, errors.New(errmsg.TokenNotSet)
 	}
-	base = strings.TrimRight(base, "/")
+	return newAnonymousClient(base, token)
+}
+
+// newAnonymousClient is a client that may have no token, for logging in.
+func newAnonymousClient(base, token string) (*client, error) {
+	base = hubBase(base)
 	u, err := url.Parse(base)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
 		return nil, fmt.Errorf(errmsg.HubURLInvalid, base)
 	}
 	return &client{base: base, token: token, http: &http.Client{Timeout: 60 * time.Second}}, nil
 }
+
+// hubBase is a hub address in the form the client keeps, so that two
+// spellings of one address compare equal.
+func hubBase(raw string) string { return strings.TrimRight(strings.TrimSpace(raw), "/") }
 
 // do sends a request with an optional JSON body and decodes a JSON
 // response into out when out is not nil.
@@ -55,7 +64,9 @@ func (c *client) do(ctx context.Context, method, path string, query url.Values, 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -69,11 +80,12 @@ func (c *client) do(ctx context.Context, method, path string, query url.Values, 
 		return fmt.Errorf("read response: %w", err)
 	}
 	if resp.StatusCode >= 300 {
-		var e dto.Error
-		if json.Unmarshal(raw, &e) == nil && e.Error.Message != "" {
-			return fmt.Errorf(errmsg.HubError, e.Error.Message, e.Error.Code)
+		e := &hubError{status: resp.StatusCode, statusText: resp.Status}
+		var body dto.Error
+		if json.Unmarshal(raw, &body) == nil && body.Error.Message != "" {
+			e.message, e.code = body.Error.Message, body.Error.Code
 		}
-		return fmt.Errorf(errmsg.HubAnswered, resp.Status)
+		return e
 	}
 	if out == nil || len(raw) == 0 {
 		return nil
@@ -86,4 +98,24 @@ func (c *client) do(ctx context.Context, method, path string, query url.Values, 
 
 func projectPath(project, rest string) string {
 	return "/v1/projects/" + url.PathEscape(project) + rest
+}
+
+// hubError is a refusal from the hub.
+type hubError struct {
+	status        int
+	statusText    string
+	message, code string
+}
+
+func (e *hubError) Error() string {
+	if e.message == "" {
+		return fmt.Sprintf(errmsg.HubAnswered, e.statusText)
+	}
+	return fmt.Sprintf(errmsg.HubError, e.message, e.code)
+}
+
+// isUnauthenticated reports whether the hub refused the token itself.
+func isUnauthenticated(err error) bool {
+	e, ok := errors.AsType[*hubError](err)
+	return ok && e.status == http.StatusUnauthorized
 }
