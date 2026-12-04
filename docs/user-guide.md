@@ -170,7 +170,7 @@ Send Alice her token privately, together with the hub's URL and this guide.
 
 - **No secrets.** No passwords, API keys, tokens or private keys in notes or documents. Write "the key is in Vault at `payments/sandbox`", not the key.
 - **No customer data.**
-- **Remember where text goes.** The hub runs on your infrastructure. But whatever it sends to an agent goes to that agent's model provider, and with Mem0 turned on, note text also goes to the configured embedding service ([mem0.md](mem0.md)). Keep each project's members to the people and agents that need it.
+- **Remember where text goes.** The hub runs on your infrastructure. But whatever it sends to an agent goes to that agent's model provider. Keep each project's members to the people and agents that need it.
 
 ## Troubleshooting
 

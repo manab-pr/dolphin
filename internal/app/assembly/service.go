@@ -22,9 +22,6 @@ type Deps struct {
 	Index  port.SearchIndex
 	Notes  port.NoteStore
 	Users  port.UserRepo
-	// Memory, when set, finds notes by meaning as well as by words. Nil
-	// turns it off.
-	Memory port.NoteMemory
 	Logger *slog.Logger
 }
 
@@ -255,50 +252,13 @@ func (s *Service) Context(ctx context.Context, p domain.Principal, in ContextInp
 	return b, nil
 }
 
-// findNotes returns a project's active notes that best match a query. With
-// a NoteMemory, notes that match by meaning come first, then notes that
-// match by words; without one, only the latter. Every match from the memory
-// is checked against the note store, so a stale copy is never shown. If the
-// memory fails, the words alone are used.
+// findNotes returns a project's active notes that best match a query.
 func (s *Service) findNotes(ctx context.Context, projectID domain.ID, query string, limit int) ([]port.NoteHit, error) {
-	byWords, err := s.d.Notes.SearchNotes(ctx, projectID, query, limit)
+	hits, err := s.d.Notes.SearchNotes(ctx, projectID, query, limit)
 	if err != nil {
 		return nil, fmt.Errorf("search notes: %w", err)
 	}
-	if s.d.Memory == nil {
-		return byWords, nil
-	}
-	matches, err := s.d.Memory.Recall(ctx, projectID, query, limit)
-	if err != nil {
-		s.d.Logger.WarnContext(ctx, "note memory recall failed; using keyword search only", "error", err)
-		return byWords, nil
-	}
-	hits := make([]port.NoteHit, 0, limit)
-	seen := map[domain.ID]bool{}
-	for _, m := range matches {
-		if seen[m.NoteID] {
-			continue
-		}
-		n, err := s.d.Notes.NoteByID(ctx, m.NoteID)
-		if errors.Is(err, domain.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read recalled note: %w", err)
-		}
-		if n.ProjectID != projectID || n.Status != domain.NoteActive {
-			continue
-		}
-		seen[n.ID] = true
-		hits = append(hits, port.NoteHit{Note: n, Score: m.Score})
-	}
-	for _, h := range byWords {
-		if !seen[h.Note.ID] {
-			seen[h.Note.ID] = true
-			hits = append(hits, h)
-		}
-	}
-	return hits[:min(len(hits), limit)], nil
+	return hits, nil
 }
 
 // noteViews adds each note's author.

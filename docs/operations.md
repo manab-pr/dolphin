@@ -22,7 +22,6 @@ No copy of the repository is needed. Running `hub init` again in the same direct
 | `--domain` | none | DNS name served over HTTPS by Caddy. Without it, the hub answers on `127.0.0.1` only. |
 | `--acme-email` | none | Get a Let's Encrypt certificate. The name must resolve to the server, and the HTTPS port must be reachable. Without it, Caddy uses its own certificate authority (below). |
 | `--port`, `--https-port` | 8080, 443 | Ports on the server |
-| `--mem0`, `--embeddings-key`, `--embeddings-url` | off | Also run [Mem0](mem0.md) |
 | `--project-name`, `--dir` | `dolphin`, `./dolphin-hub` | Give each hub on one server its own, with its own ports, for example one per org |
 | `--version` | the CLI's version | Image version |
 | `--no-start` | | Only write the files |
@@ -42,7 +41,6 @@ Optional parts are Compose profiles, chosen with `COMPOSE_PROFILES` in `.env`; `
 | Profile | Adds |
 |---|---|
 | `tls` | Caddy in front of the hub, so other machines can reach it over HTTPS |
-| `mem0` | Mem0, so agents find notes by meaning; see [mem0.md](mem0.md) |
 
 ### From the repository
 
@@ -112,8 +110,6 @@ Back up both parts together. PostgreSQL holds people, tokens, proposals, notes, 
 
 Test a restore before you need one.
 
-Mem0's data is not backed up: it is a copy of the notes in the database. After restoring, or if Mem0's volumes are lost, run `docker compose run --rm hub memory resync` in the deployment directory (`task memory:resync` from the repository).
-
 ## Consistency and recovery
 
 Every approval commits to the org's repository first, then records the approval and updates the index in one database transaction. If the hub stops between the two, the commit names its proposal, and the hub records the approval the next time it reconciles: at startup, every minute, and before every approval. You can lose the whole search index and the hub rebuilds it from the repositories.
@@ -131,8 +127,6 @@ Run one hub instance. The repositories are on its local disk and writes are seri
 | `DOLPHIN_RATE_LIMIT` | `20` | Requests per second per token, bursts of twice that; `0` turns it off |
 | `DOLPHIN_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `DOLPHIN_LOG_FORMAT` | `json` | `json` or `text` |
-| `DOLPHIN_MEM0_URL` | empty (off) | Mem0 server for finding notes by meaning; see [mem0.md](mem0.md) |
-| `DOLPHIN_MEM0_API_KEY` | required with `DOLPHIN_MEM0_URL` | Sent to Mem0 as `X-API-Key` |
 
 ## Commands
 
@@ -143,5 +137,3 @@ The hub's binary has these commands. In Compose, run them as `docker compose -f 
 | `hub serve` | `task up` | Run the server (the image's default) |
 | `hub migrate` | | Apply schema migrations and exit |
 | `hub bootstrap` | `task bootstrap` | Create the first org and admin |
-| `hub memory sync` | `task memory:sync` | Copy new notes to Mem0 and remove stale ones now |
-| `hub memory resync` | `task memory:resync` | Copy every active note to Mem0 again |

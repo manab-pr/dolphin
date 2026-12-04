@@ -21,7 +21,7 @@ migrations                     SQL schema, embedded in the binary
 
 **DTOs.** Nothing outside a `dto` package is sent or received as JSON. Handlers decode a DTO, map it to a use-case input, and map the result back (`rest/mapper.go`). DTOs hold only standard-library types, with IDs as strings, so the wire format changes only when a DTO does.
 
-**Error messages.** Every message a person or agent can see lives in `internal/errmsg`, one file per area: domain validation, access, knowledge, notes, context, HTTP, MCP, memory, configuration and the CLIs. Code refers to the constant, for example `domain.Forbiddenf(errmsg.SelfApproval)`. The short context added when an error is passed up, as in `fmt.Errorf("read document: %w", err)`, stays next to the code it describes.
+**Error messages.** Every message a person or agent can see lives in `internal/errmsg`, one file per area: domain validation, access, knowledge, notes, context, HTTP, MCP, configuration and the CLIs. Code refers to the constant, for example `domain.Forbiddenf(errmsg.SelfApproval)`. The short context added when an error is passed up, as in `fmt.Errorf("read document: %w", err)`, stays next to the code it describes.
 
 ## Ports and adapters
 
@@ -31,7 +31,6 @@ migrations                     SQL schema, embedded in the binary
 | `SearchIndex` | `postgres`: full-text search over heading-sized chunks | `sqlite`: FTS5 with the Porter stemmer | `porttest.RunRecordStore` |
 | `ProposalRepo`, `NoteStore` | `postgres` | `sqlite` | `porttest.RunRecordStore` |
 | `OrgRepo`, `UserRepo`, `ProjectRepo`, `MembershipRepo`, `TokenRepo`, `AuditLog`, `Transactor` | `postgres` | `sqlite` | `porttest.RunAccessStore` |
-| `NoteMemory` | `mem0`: a self-hosted Mem0 server; optional | off | `porttest.RunNoteMemory`, against a fake server and, when configured, a real one |
 | `Locker` | `locallock`: in process | `filelock`: lock files, across processes | each adapter's tests |
 | all storage ports | `memory`: for use-case tests | | same contracts |
 
@@ -57,7 +56,6 @@ migrations                     SQL schema, embedded in the binary
 Examples of planned swaps:
 
 - **Semantic search.** Add an `Embedder` port and a `pgvector` (or other) `SearchIndex` that ranks by vectors and keywords. The use cases already call `SearchChunks`.
-- **Another semantic store.** Implement `NoteMemory` on pgvector or another vector database, in place of Mem0.
 - **Hosted Git.** Implement `KnowledgeStore` on a remote, or mirror the local repositories with a push after each commit.
 - **Several hub instances.** Replace `locallock` with a PostgreSQL advisory lock and move the repositories to shared storage.
 - **Another embedded database.** Local mode's `sqlite` adapter shows the size of the job: about 950 lines of Go and one schema file, passing the same contracts as `postgres`.
@@ -73,8 +71,7 @@ Examples of planned swaps:
 ## Note flow
 
 1. **Add.** A note is stored in the database and is visible to every agent in the project at once, marked unverified.
-2. **Copy (with Mem0).** The note service copies active notes into `NoteMemory` and removes notes that were dismissed or promoted. It runs right after a note changes and every minute; each note records the reference of its copy, so a failed run is finished by the next.
-3. **Find.** `get_context` and search take `NoteMemory`'s matches first, then keyword matches from the database. Every match is checked against the database, so only active notes of the caller's project are shown. If `NoteMemory` fails, keyword matches alone are used.
+2. **Find.** `get_context` and search find active notes of the caller's project by keyword.
 
 ## Repository format
 

@@ -8,5 +8,5 @@ import "embed"
 // Files are the deployment's files, by their path in the deployment
 // directory.
 //
-//go:embed docker-compose.yml Caddyfile backup.sh restore.sh mem0/init-db.sh
+//go:embed docker-compose.yml Caddyfile backup.sh restore.sh
 var Files embed.FS

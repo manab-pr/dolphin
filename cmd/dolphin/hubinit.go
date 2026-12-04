@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -35,8 +34,6 @@ type hubSetup struct {
 	domain, acmeEmail     string
 	port, httpsPort       int
 	version               string
-	mem0                  bool
-	embedKey, embedURL    string
 	org, orgName          string
 	adminEmail, adminName string
 	noStart               bool
@@ -86,9 +83,6 @@ create a second admin.`,
 	f.IntVar(&s.port, "port", 8080, "port on 127.0.0.1 for the hub itself")
 	f.IntVar(&s.httpsPort, "https-port", 443, "HTTPS port, with --domain")
 	f.StringVar(&s.version, "version", "", "image version; default: this dolphin's version, or latest for a development build")
-	f.BoolVar(&s.mem0, "mem0", false, "also run Mem0, so agents find notes by meaning (needs an embedding endpoint)")
-	f.StringVar(&s.embedKey, "embeddings-key", "", "with --mem0: API key of the embedding endpoint (default OpenAI)")
-	f.StringVar(&s.embedURL, "embeddings-url", "", "with --mem0: an OpenAI-compatible embedding endpoint you run, instead of OpenAI")
 	f.StringVar(&s.org, "org", "", "short name of the first org, such as acme")
 	f.StringVar(&s.orgName, "org-name", "", "display name of the org")
 	f.StringVar(&s.adminEmail, "email", "", "email of the first admin")
@@ -133,11 +127,6 @@ func (a *app) askHubSetup(cmd *cobra.Command, s *hubSetup) error {
 	}
 	for _, q := range questions {
 		if err := ask(q.v, q.flag, q.q, q.required); err != nil {
-			return err
-		}
-	}
-	if s.mem0 && s.embedKey == "" && s.embedURL == "" {
-		if err := ask(&s.embedKey, "embeddings-key", "OpenAI API key for Mem0's embeddings", true); err != nil {
 			return err
 		}
 	}
@@ -195,11 +184,6 @@ func (s *hubSetup) validate() error {
 	}
 	if !versionPattern.MatchString(s.version) {
 		return fmt.Errorf(errmsg.HubInitBadValue, "--version", s.version)
-	}
-	for flag, v := range map[string]string{"--embeddings-key": s.embedKey, "--embeddings-url": s.embedURL} {
-		if strings.ContainsAny(v, " \t\r\n\"'$`\\#") {
-			return fmt.Errorf(errmsg.HubInitBadValue, flag, "(hidden)")
-		}
 	}
 	return nil
 }
@@ -387,28 +371,7 @@ DOLPHIN_TLS=%s
 DOLPHIN_HTTPS_PORT=%d
 `, s.domain, tls, s.httpsPort)
 	}
-	if s.mem0 {
-		profiles = append(profiles, "mem0")
-		key, err := secret()
-		if err != nil {
-			return nil, err
-		}
-		jwt, err := secret()
-		if err != nil {
-			return nil, err
-		}
-		fmt.Fprintf(&b, `
-# Mem0, so agents find notes by meaning; see docs/mem0.md. Note text goes to
-# the embedding endpoint: OpenAI unless MEM0_OPENAI_BASE_URL says otherwise.
-DOLPHIN_MEM0_URL=http://mem0:8000
-MEM0_API_KEY=%s
-MEM0_JWT_SECRET=%s
-MEM0_OPENAI_API_KEY=%s
-MEM0_OPENAI_BASE_URL=%s
-MEM0_EMBEDDER_MODEL=text-embedding-3-small
-`, key, jwt, cmp.Or(s.embedKey, "unused"), s.embedURL)
-	}
-	fmt.Fprintf(&b, "\n# Optional parts: tls, mem0.\nCOMPOSE_PROFILES=%s\n", strings.Join(profiles, ","))
+	fmt.Fprintf(&b, "\n# Optional parts: tls.\nCOMPOSE_PROFILES=%s\n", strings.Join(profiles, ","))
 	return b.Bytes(), nil
 }
 

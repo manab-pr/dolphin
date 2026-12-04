@@ -77,7 +77,7 @@ tasks:
 
   # --- run with Docker Compose ---
   # Optional parts are Compose profiles. Set COMPOSE_PROFILES in .env, for
-  # example COMPOSE_PROFILES=mem0,tls, and every task below includes them.
+  # example COMPOSE_PROFILES=tls, and every task below includes them.
 
   up:
     desc: Build and start the stack (with the profiles in COMPOSE_PROFILES)
@@ -108,16 +108,6 @@ tasks:
       vars: [ORG, ORG_NAME, EMAIL, NAME]
     cmds:
       - "{{.COMPOSE}} run --rm hub bootstrap --org-slug {{shellQuote .ORG}} --org-name {{shellQuote .ORG_NAME}} --email {{shellQuote .EMAIL}} --name {{shellQuote .NAME}}"
-
-  memory:sync:
-    desc: Copy new notes to Mem0 and remove stale ones now
-    cmds:
-      - "{{.COMPOSE}} run --rm hub memory sync"
-
-  memory:resync:
-    desc: Copy every active note to Mem0 again, for example after replacing Mem0
-    cmds:
-      - "{{.COMPOSE}} run --rm hub memory resync"
 
   backup:
     desc: Back up the database and the knowledge repositories into backups/

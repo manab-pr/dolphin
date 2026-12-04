@@ -154,5 +154,3 @@ Approval is deliberately absent. A human approves with `dolphin approve` or the 
 ## Keep in mind
 
 Whatever the hub returns goes into the agent's model, which for Claude Code, Codex and Cursor runs at that vendor. Only give agents access to projects whose content may leave your infrastructure that way.
-
-With [Mem0](mem0.md) turned on, the text of every note and every note search also goes to Mem0's embedding endpoint: OpenAI by default, or a server you run.

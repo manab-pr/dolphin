@@ -11,9 +11,6 @@ const (
 	LogLevelInvalid = "DOLPHIN_LOG_LEVEL must be debug, info, warn or error, got %q"
 	// LogFormatInvalid: the raw value.
 	LogFormatInvalid = "DOLPHIN_LOG_FORMAT must be json or text, got %q"
-	// Mem0URLInvalid: the raw value.
-	Mem0URLInvalid  = "DOLPHIN_MEM0_URL must be an http(s) URL, got %q"
-	Mem0KeyRequired = "DOLPHIN_MEM0_API_KEY is required when DOLPHIN_MEM0_URL is set"
 )
 
 // Local mode.

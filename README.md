@@ -7,7 +7,7 @@ A self-hosted context hub that keeps every developer's AI agents in sync: shared
 - **Context assembly** gives an agent the pinned documents, the best-matching approved sections and the relevant notes for its task, with citations, within a size budget.
 - **Access control and audit**: org, project and role permissions, separate agent and human tokens, and an audit log of every change and every read.
 
-Everything runs on your infrastructure: for a team, one Go binary and PostgreSQL; for one person, the `dolphin` binary alone. No model is needed. Optionally, [Mem0](docs/mem0.md) lets agents find notes by meaning.
+Everything runs on your infrastructure: for a team, one Go binary and PostgreSQL; for one person, the `dolphin` binary alone. No model is needed.
 
 ## On your own
 
@@ -45,7 +45,6 @@ Then:
 - [User guide: how developers, approvers and admins use it](docs/user-guide.md)
 - [Connect your agents](docs/agents.md)
 - [Run, onboard, review, back up](docs/operations.md)
-- [Mem0: find notes by meaning](docs/mem0.md)
 - [Architecture and how to replace a provider](docs/architecture.md)
 
 ## Development
@@ -61,9 +60,9 @@ task release:snapshot   # every release archive into dist/, without publishing
 Pushing a tag `v*` makes a release:
 
 - binaries for macOS, Linux and Windows on GitHub Releases, which `install.sh` downloads;
-- the images `ghcr.io/manab-pr/dolphin` (tagged `0.3.0`, `0.3` and `latest`) and `ghcr.io/manab-pr/dolphin-mem0`, for amd64 and arm64, which `dolphin hub init` deploys. GitHub creates packages as private: make both public once, after the first release;
+- the images `ghcr.io/manab-pr/dolphin` (tagged `0.3.0`, `0.3` and `latest`), for amd64 and arm64, which `dolphin hub init` deploys. GitHub creates packages as private: make it public once, after the first release;
 - with the `HOMEBREW_TAP_TOKEN` secret set, a Homebrew cask in `manab-pr/homebrew-tap`.
 
 `task up` builds the images from source (`deploy/docker-compose.build.yml`); deployments pull the published ones (`deploy/docker-compose.yml`).
 
-`task test` runs without Docker; tests that need PostgreSQL are then skipped unless `DOLPHIN_TEST_DATABASE_URL` is set. They create and drop their own databases on that server. The Mem0 adapter's contract also runs against a real Mem0 server when `DOLPHIN_TEST_MEM0_URL` and `DOLPHIN_TEST_MEM0_API_KEY` are set.
+`task test` runs without Docker; tests that need PostgreSQL are then skipped unless `DOLPHIN_TEST_DATABASE_URL` is set. They create and drop their own databases on that server.

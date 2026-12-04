@@ -318,35 +318,3 @@ func (s *KnowledgeStore) SetNoteStatus(ctx context.Context, id domain.ID, status
 	}
 	return domain.Conflictf(errmsg.NoteClosed, id)
 }
-
-func (s *KnowledgeStore) NotesToRemember(ctx context.Context, limit int) ([]domain.Note, error) {
-	return queryAll(ctx, s.db, scanNote,
-		`select `+noteColumns+` from notes where status = 'active' and memory_ref is null order by id limit $1`, limit)
-}
-
-func (s *KnowledgeStore) NotesToForget(ctx context.Context, limit int) ([]port.NoteMemoryRef, error) {
-	return queryAll(ctx, s.db, func(row pgx.CollectableRow) (port.NoteMemoryRef, error) {
-		var r port.NoteMemoryRef
-		err := row.Scan(&r.NoteID, &r.Ref)
-		return r, err
-	}, `select id, memory_ref from notes where status <> 'active' and memory_ref is not null order by id limit $1`, limit)
-}
-
-func (s *KnowledgeStore) SetNoteMemoryRef(ctx context.Context, id domain.ID, ref string) error {
-	tag, err := s.db.q(ctx).Exec(ctx, `update notes set memory_ref = nullif($2, '') where id = $1`, id, ref)
-	if err != nil {
-		return translate(err)
-	}
-	if tag.RowsAffected() == 0 {
-		return domain.ErrNotFound
-	}
-	return nil
-}
-
-func (s *KnowledgeStore) ClearNoteMemoryRefs(ctx context.Context) (int, error) {
-	tag, err := s.db.q(ctx).Exec(ctx, `update notes set memory_ref = null where memory_ref is not null`)
-	if err != nil {
-		return 0, translate(err)
-	}
-	return int(tag.RowsAffected()), nil
-}

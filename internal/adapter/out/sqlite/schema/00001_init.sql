@@ -117,8 +117,7 @@ create table notes (
     status            text not null check (status in ('active', 'dismissed', 'promoted')),
     created_at        integer not null,
     status_changed_at integer,
-    status_changed_by text references users (id),
-    memory_ref        text
+    status_changed_by text references users (id)
 );
 create index notes_project_idx on notes (project_id, status, id);
 

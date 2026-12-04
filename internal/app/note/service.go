@@ -21,19 +21,12 @@ type Deps struct {
 	Access *access.Service
 	Notes  port.NoteStore
 	Clock  port.Clock
-	// Memory, when set, holds copies of active notes so that they can be
-	// found by meaning. Nil turns it off.
-	Memory port.NoteMemory
-	// Locker serialises memory syncs. Required when Memory is set.
-	Locker port.Locker
 	Logger *slog.Logger
 }
 
 // Service implements the note use cases.
 type Service struct {
 	d Deps
-	// kick asks the memory sync loop to run now.
-	kick chan struct{}
 }
 
 // NewService returns the note use cases wired to their ports.
@@ -41,7 +34,7 @@ func NewService(d Deps) *Service {
 	if d.Logger == nil {
 		d.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Service{d: d, kick: make(chan struct{}, 1)}
+	return &Service{d: d}
 }
 
 // Add records a note in a project. It needs the contributor role.
@@ -72,7 +65,6 @@ func (s *Service) Add(ctx context.Context, p domain.Principal, projectSlug, text
 	if err != nil {
 		return domain.Note{}, err
 	}
-	s.kickMemorySync()
 	return n, nil
 }
 
@@ -135,6 +127,5 @@ func (s *Service) Dismiss(ctx context.Context, p domain.Principal, projectSlug s
 		return domain.Note{}, err
 	}
 	n.Status, n.StatusChangedBy, n.StatusChangedAt = domain.NoteDismissed, &p.UserID, &now
-	s.kickMemorySync()
 	return n, nil
 }

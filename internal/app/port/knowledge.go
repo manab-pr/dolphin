@@ -111,51 +111,6 @@ type NoteStore interface {
 	// SetNoteStatus moves an active note to another status. It returns
 	// domain.ErrConflict if the note is no longer active.
 	SetNoteStatus(ctx context.Context, id domain.ID, status domain.NoteStatus, by domain.ID, at time.Time) error
-
-	// The methods below keep NoteMemory in step with the store. Each note
-	// records the reference of its copy in NoteMemory, if it has one.
-
-	// NotesToRemember returns active notes that have no copy in NoteMemory
-	// yet, oldest first, across all orgs.
-	NotesToRemember(ctx context.Context, limit int) ([]domain.Note, error)
-	// NotesToForget returns notes that are no longer active but still have
-	// a copy in NoteMemory, oldest first, across all orgs.
-	NotesToForget(ctx context.Context, limit int) ([]NoteMemoryRef, error)
-	// SetNoteMemoryRef records the reference of a note's copy; an empty ref
-	// records that it has none. It returns domain.ErrNotFound for an
-	// unknown note.
-	SetNoteMemoryRef(ctx context.Context, id domain.ID, ref string) error
-	// ClearNoteMemoryRefs records that no note has a copy, so that every
-	// active note is copied again. It returns how many references it
-	// cleared.
-	ClearNoteMemoryRefs(ctx context.Context) (int, error)
-}
-
-// NoteMemoryRef is the reference of a note's copy in NoteMemory.
-type NoteMemoryRef struct {
-	NoteID domain.ID
-	Ref    string
-}
-
-// NoteMemory finds notes by meaning rather than by words, for example with
-// Mem0. It holds copies of active notes; NoteStore stays the source of
-// truth, and callers check every match against it.
-type NoteMemory interface {
-	// Remember stores a copy of a note and returns its reference.
-	Remember(ctx context.Context, n domain.Note) (ref string, err error)
-	// Forget removes a copy. Forgetting a copy that is already gone is not
-	// an error.
-	Forget(ctx context.Context, ref string) error
-	// Recall returns the notes of a project that best match a query, best
-	// first. It never returns notes of other projects.
-	Recall(ctx context.Context, projectID domain.ID, query string, limit int) ([]MemoryMatch, error)
-}
-
-// MemoryMatch is a note found by NoteMemory. Score is the provider's own
-// relevance score; higher is better.
-type MemoryMatch struct {
-	NoteID domain.ID
-	Score  float64
 }
 
 // Locker serialises work on a key, such as all writes to one org's
