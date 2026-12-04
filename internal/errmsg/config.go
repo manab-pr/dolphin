@@ -17,7 +17,11 @@ const (
 	EmbeddingsURLInvalid    = "the embeddings URL must be an http(s) URL, got %q"
 	EmbeddingsModelRequired = "the embeddings URL is set but the model is not; set DOLPHIN_EMBEDDINGS_MODEL (or --model)"
 	// EmbeddingsKeyRequired: the URL.
-	EmbeddingsKeyRequired = "%s needs an API key; set DOLPHIN_EMBEDDINGS_API_KEY"
+	EmbeddingsKeyRequired  = "%s needs an API key; set DOLPHIN_EMBEDDINGS_API_KEY"
+	NotifyURLInvalid       = "DOLPHIN_NOTIFY_WEBHOOK_URL must be an http(s) URL"
+	NotifyFormatWithoutURL = "DOLPHIN_NOTIFY_WEBHOOK_FORMAT is set but DOLPHIN_NOTIFY_WEBHOOK_URL is not"
+	// NotifyFormatInvalid: the raw value.
+	NotifyFormatInvalid = "DOLPHIN_NOTIFY_WEBHOOK_FORMAT must be slack, discord, teams or json, got %q"
 	// EmbeddingsModelInvalid: the raw value.
 	EmbeddingsModelInvalid = "the embeddings model %q is not a valid model name"
 )

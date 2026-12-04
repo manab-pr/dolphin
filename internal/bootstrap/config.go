@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/manab-pr/dolphin/internal/adapter/out/webhook"
 	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
@@ -37,6 +38,42 @@ type Config struct {
 	// Embeddings configures finding knowledge by meaning. Its zero value
 	// turns that off.
 	Embeddings EmbeddingsConfig
+	// Notify configures notices about proposals. Its zero value turns
+	// them off.
+	Notify NotifyConfig
+}
+
+// NotifyConfig locates the webhook that is told about proposals.
+type NotifyConfig struct {
+	// WebhookURL turns notices on when set. It usually holds a secret.
+	WebhookURL string
+	// Format is the body the webhook takes: slack, discord, teams or json.
+	Format webhook.Format
+}
+
+// Enabled reports whether notices are on.
+func (n NotifyConfig) Enabled() bool { return n.WebhookURL != "" }
+
+// loadNotify reads and checks the notice settings.
+func loadNotify(getenv func(string) string) (NotifyConfig, error) {
+	raw := strings.TrimSpace(getenv("DOLPHIN_NOTIFY_WEBHOOK_URL"))
+	format := strings.ToLower(strings.TrimSpace(getenv("DOLPHIN_NOTIFY_WEBHOOK_FORMAT")))
+	if raw == "" {
+		if format != "" {
+			return NotifyConfig{}, errors.New(errmsg.NotifyFormatWithoutURL)
+		}
+		return NotifyConfig{}, nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		// The URL usually holds a secret, so the message does not repeat it.
+		return NotifyConfig{}, errors.New(errmsg.NotifyURLInvalid)
+	}
+	f, ok := webhook.ParseFormat(cmp.Or(format, string(webhook.FormatSlack)))
+	if !ok {
+		return NotifyConfig{}, fmt.Errorf(errmsg.NotifyFormatInvalid, format)
+	}
+	return NotifyConfig{WebhookURL: raw, Format: f}, nil
 }
 
 // EmbeddingsConfig locates an OpenAI-compatible embeddings API.
@@ -132,5 +169,8 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	cfg.Embeddings = emb
+	if cfg.Notify, err = loadNotify(getenv); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }

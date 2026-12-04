@@ -35,6 +35,8 @@ type Deps struct {
 	// that what depends on it, such as embeddings, can catch up. It must
 	// not block.
 	Changed func()
+	// Notifier, when set, is told when a proposal is made or decided.
+	Notifier port.Notifier
 }
 
 // Service implements the knowledge use cases.
@@ -275,7 +277,31 @@ func (s *Service) Propose(ctx context.Context, p domain.Principal, in ProposeInp
 		return domain.Proposal{}, err
 	}
 	prop.Document.Project = project.Slug
+	s.notify(port.ProposalProposed, project, prop, domain.Person{Name: proposer.Name, Email: proposer.Email})
 	return prop, nil
+}
+
+// notify tells the notifier, if there is one, what happened to a proposal.
+func (s *Service) notify(kind port.ProposalEventKind, project domain.Project, prop domain.Proposal, actor domain.Person) {
+	if s.d.Notifier == nil {
+		return
+	}
+	prop.Document.Project = project.Slug
+	s.d.Notifier.Notify(port.ProposalEvent{Kind: kind, Project: project.Slug, Proposal: prop, Actor: actor})
+}
+
+// notifyDecision is notify for the caller's decision. Looking the caller up
+// can fail; the decision stands, so that only skips the notice.
+func (s *Service) notifyDecision(ctx context.Context, kind port.ProposalEventKind, p domain.Principal, project domain.Project, prop domain.Proposal) {
+	if s.d.Notifier == nil {
+		return
+	}
+	actor, err := s.person(ctx, p.UserID)
+	if err != nil {
+		s.d.Logger.WarnContext(ctx, "no notice sent for a proposal decision", "proposal", prop.ID, "error", err)
+		return
+	}
+	s.notify(kind, project, prop, actor)
 }
 
 func cmpOr(a, b string) string {
@@ -513,6 +539,7 @@ func (s *Service) Approve(ctx context.Context, p domain.Principal, id domain.ID,
 	}
 	s.d.Changed()
 	prop.Status, prop.ReviewedBy, prop.ReviewNote, prop.CommitRevision, prop.DecidedAt = decision.Status, decision.ReviewedBy, note, rev, &decision.At
+	s.notifyDecision(ctx, port.ProposalApproved, p, project, prop)
 	return prop, nil
 }
 
@@ -652,6 +679,11 @@ func (s *Service) close(ctx context.Context, p domain.Principal, prop domain.Pro
 		return domain.Proposal{}, err
 	}
 	prop.Status, prop.ReviewedBy, prop.ReviewNote, prop.DecidedAt = status, d.ReviewedBy, note, &d.At
+	kind := port.ProposalRejected
+	if status == domain.ProposalWithdrawn {
+		kind = port.ProposalWithdrawn
+	}
+	s.notifyDecision(ctx, kind, p, project, prop)
 	return prop, nil
 }
 

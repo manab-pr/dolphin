@@ -412,6 +412,13 @@ DOLPHIN_EMBEDDINGS_URL=%s
 DOLPHIN_EMBEDDINGS_API_KEY=%s
 `, s.embeddings.Model, s.embeddings.URL, s.embeddings.APIKey)
 	}
+	fmt.Fprintf(&b, `
+# Post a notice to a chat channel when a proposal waits for review or is
+# decided. Format: slack (also Mattermost, Google Chat), discord, teams or
+# json. Then: docker compose up -d
+# DOLPHIN_NOTIFY_WEBHOOK_URL=
+# DOLPHIN_NOTIFY_WEBHOOK_FORMAT=slack
+`)
 	fmt.Fprintf(&b, "\n# Optional parts: tls.\nCOMPOSE_PROFILES=%s\n", strings.Join(profiles, ","))
 	return b.Bytes(), nil
 }

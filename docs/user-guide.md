@@ -133,7 +133,7 @@ Nothing changes until an approver approves. Follow your proposals with `dolphin 
 
 ## For approvers
 
-Your job is to keep the approved knowledge correct. Check the queue regularly:
+Your job is to keep the approved knowledge correct. If your admin set up [chat notices](operations.md#tell-approvers-in-a-chat-channel), new proposals appear in your team's channel. Either way, check the queue regularly:
 
 ```sh
 dolphin proposals                        # pending ones in your project

@@ -17,6 +17,7 @@ import (
 	"github.com/manab-pr/dolphin/internal/adapter/out/gitstore"
 	"github.com/manab-pr/dolphin/internal/adapter/out/locallock"
 	"github.com/manab-pr/dolphin/internal/adapter/out/postgres"
+	"github.com/manab-pr/dolphin/internal/adapter/out/webhook"
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/assembly"
 	"github.com/manab-pr/dolphin/internal/app/embedding"
@@ -53,6 +54,8 @@ type App struct {
 	home    string
 	locker  port.Locker
 	closeDB func()
+	// notifier is nil when notices are off.
+	notifier *webhook.Notifier
 	// changed records that this process changed what is embedded.
 	changed    atomic.Bool
 	Access     *access.Service
@@ -96,6 +99,8 @@ type storage struct {
 	locker    port.Locker
 	// embedder is nil when embeddings are off.
 	embedder port.Embedder
+	// notifier is nil when notices are off.
+	notifier *webhook.Notifier
 	close    func()
 }
 
@@ -120,8 +125,18 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*App, error) {
 		knowledge: repos,
 		locker:    locallock.New(),
 		embedder:  newEmbedder(cfg.Embeddings),
+		notifier:  newNotifier(cfg.Notify, log),
 		close:     db.Close,
 	}), nil
+}
+
+// newNotifier starts the webhook notifier the settings name, or returns nil
+// when they turn notices off.
+func newNotifier(cfg NotifyConfig, log *slog.Logger) *webhook.Notifier {
+	if !cfg.Enabled() {
+		return nil
+	}
+	return webhook.New(webhook.Config{URL: cfg.WebhookURL, Format: cfg.Format}, log)
 }
 
 // newEmbedder returns the embedder the settings name, or nil when they
@@ -147,7 +162,12 @@ func wire(cfg Config, log *slog.Logger, st storage) *App {
 		Audit:    st.audit,
 		Clock:    clock,
 	})
-	a := &App{cfg: cfg, log: log, db: st.db, locker: st.locker, closeDB: st.close, Access: acc}
+	a := &App{cfg: cfg, log: log, db: st.db, locker: st.locker, closeDB: st.close, notifier: st.notifier, Access: acc}
+	// The interface must stay nil, not a nil *webhook.Notifier.
+	var notifier port.Notifier
+	if st.notifier != nil {
+		notifier = st.notifier
+	}
 	a.Embeddings = embedding.NewService(embedding.Deps{
 		Vectors: st.records, Embedder: st.embedder, Locker: st.locker, Logger: log,
 	})
@@ -169,6 +189,7 @@ func wire(cfg Config, log *slog.Logger, st storage) *App {
 		Clock:     clock,
 		Logger:    log,
 		Changed:   changed,
+		Notifier:  notifier,
 	})
 	a.Notes = note.NewService(note.Deps{
 		Tx: st.db, Access: acc, Notes: st.records, Clock: clock, Logger: log, Changed: changed,
@@ -192,8 +213,16 @@ func (a *App) Close() {
 		}
 		cancel()
 	}
+	if a.notifier != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), closeNotifyTimeout)
+		a.notifier.Close(ctx)
+		cancel()
+	}
 	a.closeDB()
 }
+
+// closeNotifyTimeout bounds how long Close waits for queued notices.
+const closeNotifyTimeout = 10 * time.Second
 
 // closeSyncTimeout bounds the embedding Close does in local mode.
 const closeSyncTimeout = 30 * time.Second
@@ -244,6 +273,9 @@ func (a *App) Serve(ctx context.Context) error {
 	if a.Embeddings.Enabled() {
 		a.checkEmbedder(ctx)
 		go a.Embeddings.Run(ctx, embeddingSyncInterval)
+	}
+	if a.cfg.Notify.Enabled() {
+		a.log.InfoContext(ctx, "notices about proposals go to a webhook", "format", a.cfg.Notify.Format)
 	}
 	srv := &http.Server{
 		Handler:           a.Handler(),

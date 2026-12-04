@@ -103,6 +103,26 @@ dolphin reject <proposal-id> --reason "..."
 
 An update records the document version it was based on. If the document changed since, approval fails with a conflict rather than silently undoing the other change; the proposer reads the current version and proposes again.
 
+### Tell approvers in a chat channel
+
+The hub can post to a chat channel when a proposal waits for review, and again when it is approved, rejected or withdrawn. Create an incoming webhook for the channel, then set it in `.env` and run `docker compose up -d`:
+
+```sh
+DOLPHIN_NOTIFY_WEBHOOK_URL=https://hooks.slack.com/services/...
+DOLPHIN_NOTIFY_WEBHOOK_FORMAT=slack
+```
+
+| Format | For |
+|---|---|
+| `slack` (default) | Slack incoming webhooks; also Mattermost, Rocket.Chat and Google Chat, which take the same `{"text": ...}` |
+| `discord` | A Discord channel webhook. Mentions such as `@everyone` are turned off. |
+| `teams` | A Microsoft Teams workflow that posts webhook requests to a channel (an Adaptive Card) |
+| `json` | Your own service: the event, with the proposal's id, kind, path, title, status, rationale, review note and the person's name and email |
+
+A notice names the person, the document, the project and the reason, quoted up to 300 characters, and ends with `dolphin review <id>`. The chat messages carry no email address and no document text; the `json` format carries email addresses. Treat the webhook URL as a secret: anyone with it can post to the channel. The hub never logs it, only its host.
+
+Notices are best effort. The hub sends them in the background and retries a failure up to three times over about half a minute. It drops a notice if the service still fails, if more than 256 are waiting, or if the hub stops before sending it. The action itself never fails because of a notice. `dolphin proposals` stays the complete list. One webhook serves the whole hub: every org and project posts to it.
+
 ## Search by meaning
 
 By default, search and `get_context` match words. With an embedding model, the hub also finds sections and notes by meaning, so "how do we ship?" finds the deploy runbook, and merges both rankings. Any OpenAI-compatible embeddings API works:
@@ -154,6 +174,8 @@ Run one hub instance. The repositories are on its local disk and writes are seri
 | `DOLPHIN_EMBEDDINGS_MODEL` | empty (off) | Embedding model; turns on [search by meaning](#search-by-meaning) |
 | `DOLPHIN_EMBEDDINGS_URL` | `https://api.openai.com/v1` | OpenAI-compatible embeddings API |
 | `DOLPHIN_EMBEDDINGS_API_KEY` | empty | Sent as a bearer token; required for OpenAI |
+| `DOLPHIN_NOTIFY_WEBHOOK_URL` | empty (off) | Chat webhook to [tell approvers](#tell-approvers-in-a-chat-channel) about proposals |
+| `DOLPHIN_NOTIFY_WEBHOOK_FORMAT` | `slack` | `slack`, `discord`, `teams` or `json` |
 
 ## Commands
 

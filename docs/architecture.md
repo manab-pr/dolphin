@@ -35,6 +35,7 @@ migrations                     SQL schema, embedded in the binary
 | `Embedder` | `embedhttp`: any OpenAI-compatible embeddings API; optional | `embedhttp`; optional | `embedhttp`'s tests, against a fake server |
 | `ProposalRepo`, `NoteStore` | `postgres` | `sqlite` | `porttest.RunRecordStore` |
 | `OrgRepo`, `UserRepo`, `ProjectRepo`, `MembershipRepo`, `TokenRepo`, `InviteRepo`, `AuditLog`, `Transactor` | `postgres` | `sqlite` | `porttest.RunAccessStore` |
+| `Notifier` | `webhook`: posts to a chat webhook in the background; optional | none | `webhook`'s tests, against a fake server |
 | `Locker` | `locallock`: in process | `filelock`: lock files, across processes | each adapter's tests |
 | all storage ports | `memory`: for use-case tests | | same contracts |
 
@@ -67,7 +68,7 @@ Examples of planned swaps:
 ## Knowledge flow
 
 1. **Propose.** Contributors and agents propose a create, update or delete. Updates name the version they were based on.
-2. **Review.** A human approver reads the diff. Agent tokens cannot approve, and by default nobody approves their own proposal.
+2. **Review.** With a webhook configured, the hub posts a notice to the team's chat channel after the proposal is saved, and again after each decision. A notice never holds up or fails the action. A human approver reads the diff. Agent tokens cannot approve, and by default nobody approves their own proposal.
 3. **Commit.** Approval checks the base version against the repository, commits with the proposer as author, the approver as committer and a `Proposal-ID` trailer, then moves `main` with a compare-and-swap.
 4. **Record.** In one database transaction: the proposal is marked approved, a promoted note is marked promoted, the audit event is written, and the search index is rebuilt at the new revision.
 5. **Reconcile.** At startup, every minute and before each approval, any commit whose proposal is still pending is recorded, and the index is rebuilt if it lags the repository.
