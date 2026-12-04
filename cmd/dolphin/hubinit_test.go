@@ -49,7 +49,7 @@ func TestHubInitDeploysAndCreatesTheFirstAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hub init: %v\n%s", err, out)
 	}
-	for _, want := range []string{"https://hub.acme.com", "dph_ABCDEF234567", "export DOLPHIN_URL=https://hub.acme.com", "Let's Encrypt"} {
+	for _, want := range []string{"https://hub.acme.com", "dph_ABCDEF234567", "dolphin login https://hub.acme.com", "Let's Encrypt"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}

@@ -31,7 +31,7 @@ What to know:
   ```
 
   For OpenAI, run `DOLPHIN_EMBEDDINGS_API_KEY=sk-... dolphin embeddings set --model text-embedding-3-small`; the text of your documents, notes and searches then goes to OpenAI. `set` tries the API before saving it, embeds everything, and keeps the settings in `~/.dolphin/embeddings.json` (mode 0600). After that, new notes and documents are embedded as they arrive. `dolphin embeddings status` shows what is in use, and `dolphin embeddings off` goes back to keywords.
-- **Moving to a team hub later.** Set `DOLPHIN_URL` and `DOLPHIN_TOKEN`, then run `dolphin connect` again. Local mode's data stays where it is. There is no import yet; push the documents you want to keep as proposals.
+- **Moving to a team hub later.** Run `dolphin login <hub-url>` with an invite code, then `dolphin connect` again. Local mode's data stays where it is. There is no import yet; push the documents you want to keep as proposals.
 
 The rest of this guide describes a team hub. Everything in it also works in local mode, except managing people and tokens, which you do not need.
 
@@ -67,7 +67,7 @@ There are two kinds of token:
 
 ## Getting started (developers)
 
-1. **Get a human token.** Ask an org admin; they run `dolphin token issue --kind human ...` for you (see [For admins](#for-admins)). Treat it like a password.
+1. **Get an invite.** Ask an org admin for an invite code and the hub's address (see [For admins](#for-admins)). The code works once, within a few days.
 
 2. **Install the CLI** (macOS or Linux):
 
@@ -77,15 +77,15 @@ There are two kinds of token:
 
    It installs to `~/.local/bin` after checking the download's checksum. On Windows, download `dolphin_windows_amd64.zip` from the project's GitHub releases. Or build it with Go 1.27 or newer: `go build -o ~/.local/bin/dolphin ./cmd/dolphin`.
 
-3. **Point it at the hub.** Put these in your shell profile:
+3. **Log in.**
 
    ```sh
-   export DOLPHIN_URL=https://hub.acme.internal    # ask your admin
-   export DOLPHIN_TOKEN=dph_...                    # your human token
-   export DOLPHIN_PROJECT=core                     # the project you work in most
+   dolphin login https://hub.acme.internal    # asks for the invite code
    ```
 
-   Check it: `dolphin whoami` and `dolphin projects`.
+   This gives your machine a human token of its own and saves it, with the hub's address, in `~/.dolphin/login.json`, readable only by you. Every command then uses that hub. Check it: `dolphin whoami` and `dolphin projects`. Optionally, put `export DOLPHIN_PROJECT=core` in your shell profile for the project you work in most.
+
+   The token lasts 90 days. When it expires, or on another machine, ask for a new invite and log in again; the old token is revoked. `dolphin logout` revokes it and forgets the hub. `DOLPHIN_URL` and `DOLPHIN_TOKEN`, if set, take precedence over the login, and the saved token is only ever sent to the hub it came from.
 
 4. **Connect your agents.**
 
@@ -157,12 +157,12 @@ Approving commits the change to the knowledge repository, with the proposer as a
 **Add a person.**
 
 ```sh
-dolphin users add --email alice@acme.com --name "Alice"                       # prints her user id
-dolphin project add-member <user-id> --role contributor -p core
-dolphin token issue --kind human --label "alice laptop" --user <user-id> --days 90
+dolphin invites add alice@acme.com --name "Alice" -p core --role contributor
 ```
 
-Send Alice her token privately, together with the hub's URL and this guide.
+It prints a one-time code. Send it to Alice privately, with the hub's URL and this guide; she runs `dolphin login <hub-url>` and enters it. The code works for 7 days (`--days`, at most 30). `dolphin invites` shows which codes were used, and `dolphin invites revoke <id>` stops one.
+
+**Someone needs to log in again** (a new machine, or their token expired): `dolphin invites add alice@acme.com`. No name is needed for an existing user, and the role, if you give one, never lowers theirs.
 
 **Create a project.** `dolphin project create web --name "Web app"`. Add `--allow-self-approval` only if one person maintains it alone. For team-wide conventions shared by all projects, create a shared project (for example `eng`) and add everyone as a reader.
 
@@ -184,9 +184,10 @@ Send Alice her token privately, together with the hub's URL and this guide.
 
 | You see | It means | Do this |
 |---|---|---|
-| `no hub given and dolphin is not set up on this machine` | Neither `DOLPHIN_URL` nor local mode is set up. | Set `DOLPHIN_URL` for your team's hub, or run `dolphin init` to use dolphin on your own. |
-| `DOLPHIN_TOKEN is not set` | The CLI has no token. | Export `DOLPHIN_TOKEN`, or pass `--token`. |
-| `unauthenticated` | The token is wrong, revoked or expired. | Ask for a new one, or issue one with your human token. |
+| `no hub given and dolphin is not set up on this machine` | You are not logged in to a hub, and local mode is not set up. | Run `dolphin login <hub-url>` for your team's hub, or `dolphin init` to use dolphin on your own. |
+| `no token for this hub` | `DOLPHIN_URL` names a hub you have no token for. | Run `dolphin login`, or set `DOLPHIN_TOKEN`. |
+| `this invite code is not valid, was already used or has expired` | The code was mistyped, used, revoked or too old. | Ask an admin for a new invite. |
+| `unauthenticated` | The token is wrong, revoked or expired. | Ask an admin for an invite and run `dolphin login` again. |
 | `this needs the approver role in project "core"` | Your role is too low for that. | Ask a project admin. |
 | `this needs a human token; agent tokens cannot do it` | An agent tried to approve, or to issue a token. | Do it yourself with the CLI. |
 | `you proposed this change; another approver must review it` | Self-approval is off. | Ask another approver. |
@@ -206,9 +207,10 @@ dolphin rm <id|path> [--rationale R]
 dolphin proposals [--status S]                 dolphin review | approve | reject | withdraw <id>
 dolphin notes [--status S]                     dolphin note <text> [--tags a,b]
 dolphin dismiss <note-id> [--reason R]
-dolphin init                                    dolphin connect | disconnect [agent...]
-dolphin token issue | list | revoke
-dolphin users [add]                            dolphin project create | members | add-member | remove-member
+dolphin login [hub-url] | logout               dolphin init
+dolphin connect | disconnect [agent...]        dolphin token issue | list | revoke
+dolphin invites [add | revoke]                 dolphin users [add]
+dolphin project create | members | add-member | remove-member
 ```
 
 Every command has `--help`. Shell completion: `dolphin completion zsh` (or bash, fish, powershell).

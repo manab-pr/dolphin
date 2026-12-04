@@ -48,7 +48,7 @@ func newEnv(t *testing.T) *env {
 
 func newService(store *memory.Store, audit port.AuditLog, clock port.Clock) *access.Service {
 	return access.NewService(access.Deps{
-		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store,
+		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store, Invites: store,
 		Audit: audit, Clock: clock,
 	})
 }

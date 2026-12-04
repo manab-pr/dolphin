@@ -110,3 +110,26 @@ func TestPrincipalOrgWide(t *testing.T) {
 		}
 	}
 }
+
+func TestInviteState(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	later := now.Add(time.Hour)
+	tests := []struct {
+		name   string
+		invite domain.Invite
+		want   domain.InviteState
+	}{
+		{"pending", domain.Invite{ExpiresAt: later}, domain.InvitePending},
+		{"expired at the instant", domain.Invite{ExpiresAt: now}, domain.InviteExpired},
+		{"revoked", domain.Invite{ExpiresAt: later, RevokedAt: &now}, domain.InviteRevoked},
+		{"used beats expired", domain.Invite{ExpiresAt: now, UsedAt: &now}, domain.InviteUsed},
+	}
+	for _, tt := range tests {
+		if got := tt.invite.State(now); got != tt.want {
+			t.Errorf("%s: state = %s, want %s", tt.name, got, tt.want)
+		}
+	}
+	if a, b := domain.NewInviteCode(), domain.NewInviteCode(); a == b || !strings.HasPrefix(a, domain.InvitePrefix) || len(a) < 30 {
+		t.Errorf("invite codes %q, %q", a, b)
+	}
+}

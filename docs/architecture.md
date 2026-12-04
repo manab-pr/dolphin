@@ -34,7 +34,7 @@ migrations                     SQL schema, embedded in the binary
 | `VectorIndex` | `postgres`: pgvector, exact cosine search | `sqlite`: vectors as blobs, compared in Go | `porttest.RunRecordStore` |
 | `Embedder` | `embedhttp`: any OpenAI-compatible embeddings API; optional | `embedhttp`; optional | `embedhttp`'s tests, against a fake server |
 | `ProposalRepo`, `NoteStore` | `postgres` | `sqlite` | `porttest.RunRecordStore` |
-| `OrgRepo`, `UserRepo`, `ProjectRepo`, `MembershipRepo`, `TokenRepo`, `AuditLog`, `Transactor` | `postgres` | `sqlite` | `porttest.RunAccessStore` |
+| `OrgRepo`, `UserRepo`, `ProjectRepo`, `MembershipRepo`, `TokenRepo`, `InviteRepo`, `AuditLog`, `Transactor` | `postgres` | `sqlite` | `porttest.RunAccessStore` |
 | `Locker` | `locallock`: in process | `filelock`: lock files, across processes | each adapter's tests |
 | all storage ports | `memory`: for use-case tests | | same contracts |
 

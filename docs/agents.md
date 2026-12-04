@@ -6,7 +6,7 @@ Every developer's agent connects to the same hub over MCP. The hub is the shared
 
 **On your own**, after `dolphin init` and without `DOLPHIN_URL`, `dolphin connect` adds a command, `dolphin mcp --agent <name>`, to each agent. The agent starts it over standard input and output; there is no URL and no token to handle. See [local mode](user-guide.md#on-your-own-local-mode).
 
-**With a team hub**, set `DOLPHIN_URL` and your human `DOLPHIN_TOKEN`:
+**With a team hub**, log in first with `dolphin login <hub-url>` (or set `DOLPHIN_URL` and your human `DOLPHIN_TOKEN`):
 
 ```sh
 dolphin connect                  # every supported agent found on this machine
@@ -43,8 +43,7 @@ The rest of this page does the same by hand.
 Each developer needs an **agent** token of their own, so the audit log shows whose agent did what. Agent tokens can read, add notes and propose changes. They can never approve.
 
 ```sh
-export DOLPHIN_URL=https://hub.example.internal
-export DOLPHIN_TOKEN=<your human token>
+dolphin login https://hub.example.internal    # once, with an invite code
 dolphin token issue --kind agent --label "alice laptop claude-code" --project core --days 90
 ```
 

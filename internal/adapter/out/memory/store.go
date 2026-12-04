@@ -29,6 +29,7 @@ type state struct {
 	projects    map[domain.ID]domain.Project
 	memberships map[membershipKey]domain.Membership
 	tokens      map[domain.ID]domain.Token
+	invites     map[domain.ID]domain.Invite
 	audit       []domain.AuditEvent
 	indexState  map[domain.ID]string
 	documents   map[domain.ID]indexedDoc
@@ -44,6 +45,7 @@ func (s state) clone() state {
 		projects:    maps.Clone(s.projects),
 		memberships: maps.Clone(s.memberships),
 		tokens:      maps.Clone(s.tokens),
+		invites:     maps.Clone(s.invites),
 		audit:       slices.Clone(s.audit),
 		indexState:  maps.Clone(s.indexState),
 		documents:   maps.Clone(s.documents),
@@ -69,6 +71,7 @@ func NewStore() *Store {
 		projects:    map[domain.ID]domain.Project{},
 		memberships: map[membershipKey]domain.Membership{},
 		tokens:      map[domain.ID]domain.Token{},
+		invites:     map[domain.ID]domain.Invite{},
 		indexState:  map[domain.ID]string{},
 		documents:   map[domain.ID]indexedDoc{},
 		proposals:   map[domain.ID]domain.Proposal{},
@@ -159,6 +162,17 @@ func (s *Store) UserByID(_ context.Context, id domain.ID) (domain.User, error) {
 		return domain.User{}, domain.ErrNotFound
 	}
 	return u, nil
+}
+
+func (s *Store) UserByEmail(_ context.Context, orgID domain.ID, email string) (domain.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, u := range s.st.users {
+		if u.OrgID == orgID && u.Email == email {
+			return u, nil
+		}
+	}
+	return domain.User{}, domain.ErrNotFound
 }
 
 func (s *Store) UsersByOrg(_ context.Context, orgID domain.ID) ([]domain.User, error) {
@@ -377,6 +391,103 @@ func (s *Store) TouchToken(_ context.Context, id domain.ID, at time.Time) error 
 	}
 	t.LastUsedAt = new(at)
 	s.st.tokens[id] = t
+	return nil
+}
+
+// --- invites ---
+
+func (s *Store) CreateInvite(_ context.Context, invite domain.Invite) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.st.orgs[invite.OrgID]; !ok {
+		return domain.ErrNotFound
+	}
+	if _, ok := s.st.users[invite.CreatedBy]; !ok {
+		return domain.ErrNotFound
+	}
+	if invite.ProjectID != nil {
+		if _, ok := s.st.projects[*invite.ProjectID]; !ok {
+			return domain.ErrNotFound
+		}
+	}
+	if (invite.ProjectID == nil) != (invite.Role == "") {
+		return domain.ErrInvalid
+	}
+	for _, i := range s.st.invites {
+		if i.ID == invite.ID || i.Hash == invite.Hash {
+			return domain.ErrConflict
+		}
+	}
+	s.st.invites[invite.ID] = invite
+	return nil
+}
+
+func (s *Store) InviteByID(_ context.Context, id domain.ID) (domain.Invite, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i, ok := s.st.invites[id]
+	if !ok {
+		return domain.Invite{}, domain.ErrNotFound
+	}
+	return i, nil
+}
+
+func (s *Store) InviteByHash(_ context.Context, hash domain.TokenHash) (domain.Invite, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, i := range s.st.invites {
+		if i.Hash == hash {
+			return i, nil
+		}
+	}
+	return domain.Invite{}, domain.ErrNotFound
+}
+
+func (s *Store) InvitesByOrg(_ context.Context, orgID domain.ID) ([]domain.Invite, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []domain.Invite
+	for _, i := range s.st.invites {
+		if i.OrgID == orgID {
+			out = append(out, i)
+		}
+	}
+	slices.SortFunc(out, func(a, b domain.Invite) int { return b.ID.Compare(a.ID) })
+	return out, nil
+}
+
+func (s *Store) UseInvite(_ context.Context, id, userID domain.ID, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i, ok := s.st.invites[id]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	if _, ok := s.st.users[userID]; !ok {
+		return domain.ErrNotFound
+	}
+	if i.UsedAt != nil || i.RevokedAt != nil {
+		return domain.ErrConflict
+	}
+	i.UsedAt, i.UsedBy = new(at), new(userID)
+	s.st.invites[id] = i
+	return nil
+}
+
+func (s *Store) RevokeInvite(_ context.Context, id domain.ID, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i, ok := s.st.invites[id]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	if i.UsedAt != nil {
+		return domain.ErrConflict
+	}
+	if i.RevokedAt == nil {
+		i.RevokedAt = new(at)
+		s.st.invites[id] = i
+	}
 	return nil
 }
 

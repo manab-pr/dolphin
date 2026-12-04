@@ -54,11 +54,12 @@ func newRoot(getenv func(string) string, sys *system) (*cobra.Command, *app) {
 		Long: `dolphin reads and proposes changes to approved knowledge, reviews
 proposals, and shares notes, for you and your AI agents.
 
-With a team hub: set DOLPHIN_URL and DOLPHIN_TOKEN (and DOLPHIN_PROJECT,
-or pass the flags).
+With a team hub: run ` + "`dolphin login <hub-url>`" + ` once with the invite code
+an admin gave you, then ` + "`dolphin connect`" + `. DOLPHIN_URL and DOLPHIN_TOKEN,
+or the flags, take precedence over the login.
 
-On your own: run ` + "`dolphin init`" + ` once, then ` + "`dolphin connect`" + `. Without
-DOLPHIN_URL, every command works on this machine's local store.`,
+On your own: run ` + "`dolphin init`" + ` once, then ` + "`dolphin connect`" + `. Without a
+hub, every command works on this machine's local store.`,
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -69,15 +70,24 @@ DOLPHIN_URL, every command works on this machine's local store.`,
 			}
 			// Environment values are read here, not used as flag defaults,
 			// so that help never prints a token.
-			a.url = cmp.Or(a.url, getenv("DOLPHIN_URL"))
-			a.flagToken = a.token
-			a.token = cmp.Or(a.token, getenv("DOLPHIN_TOKEN"))
-			a.project = cmp.Or(a.project, getenv("DOLPHIN_PROJECT"))
 			home, err := filepath.Abs(cmp.Or(a.home, getenv("DOLPHIN_HOME"), a.sys.defaultHome()))
 			if err != nil {
 				return err
 			}
 			a.home = home
+			a.flagToken = a.token
+			a.url = cmp.Or(a.url, getenv("DOLPHIN_URL"))
+			a.token = cmp.Or(a.token, getenv("DOLPHIN_TOKEN"))
+			a.project = cmp.Or(a.project, getenv("DOLPHIN_PROJECT"))
+			// login and logout read the saved login themselves, and
+			// replace or remove it even if it is broken. Local mode's
+			// commands, such as the server agents start, never fail
+			// because of it.
+			if cmd.Name() != "login" && cmd.Name() != "logout" {
+				if err := a.useLogin(); err != nil && !localOnly(cmd) {
+					return err
+				}
+			}
 			if localOnly(cmd) {
 				return nil
 			}
@@ -98,9 +108,9 @@ DOLPHIN_URL, every command works on this machine's local store.`,
 		},
 	}
 	pf := root.PersistentFlags()
-	pf.StringVar(&a.url, "url", "", "the team hub's address (env DOLPHIN_URL); without it, dolphin uses the local store")
+	pf.StringVar(&a.url, "url", "", "the team hub's address (env DOLPHIN_URL; default: the hub you logged in to); without a hub, dolphin uses the local store")
 	pf.StringVar(&a.home, "home", "", "the local store's directory (env DOLPHIN_HOME; default ~/.dolphin)")
-	pf.StringVar(&a.token, "token", "", "your token (env DOLPHIN_TOKEN; prefer the variable, flags show in the process list)")
+	pf.StringVar(&a.token, "token", "", "your token (env DOLPHIN_TOKEN; default: from dolphin login; flags show in the process list)")
 	pf.StringVarP(&a.project, "project", "p", "", "project slug (env DOLPHIN_PROJECT)")
 
 	root.AddGroup(
@@ -116,20 +126,24 @@ DOLPHIN_URL, every command works on this machine's local store.`,
 		a.proposalsCmd(), a.reviewCmd(), a.approveCmd(), a.rejectCmd(), a.withdrawCmd(),
 		a.notesCmd(), a.noteCmd(), a.dismissCmd(),
 		a.whoamiCmd(), a.projectsCmd(), a.tokenCmd(),
-		a.usersCmd(), a.projectCmd(),
-		a.initCmd(), a.connectCmd(), a.disconnectCmd(), a.mcpCmd(), a.embeddingsCmd(), a.hubCmd(),
+		a.usersCmd(), a.invitesCmd(), a.projectCmd(),
+		a.loginCmd(), a.logoutCmd(), a.initCmd(), a.connectCmd(), a.disconnectCmd(), a.mcpCmd(), a.embeddingsCmd(), a.hubCmd(),
 	)
 	return root, a
 }
 
 // localOnly reports whether a command needs no hub client: local mode's
-// init, mcp and embeddings open the local store themselves, and hub init
-// sets up a hub.
+// init, mcp and embeddings open the local store themselves, hub init sets
+// up a hub, and login and logout make their own.
 func localOnly(cmd *cobra.Command) bool {
 	if p := cmd.Parent(); p != nil && p.Name() == "embeddings" {
 		return true
 	}
-	return cmd.Name() == "init" || cmd.Name() == "mcp"
+	switch cmd.Name() {
+	case "init", "mcp", "login", "logout":
+		return true
+	}
+	return false
 }
 
 // offline reports whether a command works without the hub, such as shell

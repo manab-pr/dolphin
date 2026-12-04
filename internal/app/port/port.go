@@ -40,6 +40,8 @@ type OrgRepo interface {
 type UserRepo interface {
 	CreateUser(ctx context.Context, user domain.User) error
 	UserByID(ctx context.Context, id domain.ID) (domain.User, error)
+	// UserByEmail finds a user of an org by their lower-cased email.
+	UserByEmail(ctx context.Context, orgID domain.ID, email string) (domain.User, error)
 	// UsersByOrg lists an org's users, oldest first.
 	UsersByOrg(ctx context.Context, orgID domain.ID) ([]domain.User, error)
 }
@@ -76,6 +78,22 @@ type TokenRepo interface {
 	RevokeToken(ctx context.Context, id domain.ID, at time.Time) error
 	// TouchToken records that the token was used.
 	TouchToken(ctx context.Context, id domain.ID, at time.Time) error
+}
+
+// InviteRepo stores invites. It never sees an invite code.
+type InviteRepo interface {
+	CreateInvite(ctx context.Context, invite domain.Invite) error
+	InviteByID(ctx context.Context, id domain.ID) (domain.Invite, error)
+	InviteByHash(ctx context.Context, hash domain.TokenHash) (domain.Invite, error)
+	// InvitesByOrg lists an org's invites, newest first.
+	InvitesByOrg(ctx context.Context, orgID domain.ID) ([]domain.Invite, error)
+	// UseInvite records that a user redeemed the invite. It returns
+	// domain.ErrConflict if the invite was already used or revoked, so
+	// that two redemptions racing each other cannot both succeed.
+	UseInvite(ctx context.Context, id, userID domain.ID, at time.Time) error
+	// RevokeInvite marks the invite revoked. Revoking twice keeps the first
+	// time. It returns domain.ErrConflict if the invite was already used.
+	RevokeInvite(ctx context.Context, id domain.ID, at time.Time) error
 }
 
 // AuditLog is the append-only record of actions.

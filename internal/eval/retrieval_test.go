@@ -69,7 +69,7 @@ func TestRetrieval(t *testing.T) {
 	}
 	users, store := sqlite.NewAccessStore(db), sqlite.NewKnowledgeStore(db)
 	acc := access.NewService(access.Deps{
-		Tx: db, Orgs: users, Users: users, Projects: users, Members: users, Tokens: users, Audit: sqlite.NewAuditLog(db),
+		Tx: db, Orgs: users, Users: users, Projects: users, Members: users, Tokens: users, Invites: users, Audit: sqlite.NewAuditLog(db),
 		Clock: clock{},
 	})
 	res, err := acc.Bootstrap(ctx, access.BootstrapInput{OrgSlug: "eval", OrgName: "Eval", Email: "e@eval.test", Name: "E"})

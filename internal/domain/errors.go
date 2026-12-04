@@ -44,3 +44,9 @@ func Conflictf(format string, args ...any) error {
 func NotFoundf(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrNotFound, fmt.Sprintf(format, args...))
 }
+
+// Unauthenticatedf returns an ErrUnauthenticated carrying a message that is
+// safe to show to the caller.
+func Unauthenticatedf(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrUnauthenticated, fmt.Sprintf(format, args...))
+}

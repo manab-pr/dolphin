@@ -76,6 +76,7 @@ type accessStore interface {
 	port.ProjectRepo
 	port.MembershipRepo
 	port.TokenRepo
+	port.InviteRepo
 }
 
 type recordStore interface {
@@ -142,6 +143,7 @@ func wire(cfg Config, log *slog.Logger, st storage) *App {
 		Projects: st.access,
 		Members:  st.access,
 		Tokens:   st.access,
+		Invites:  st.access,
 		Audit:    st.audit,
 		Clock:    clock,
 	})

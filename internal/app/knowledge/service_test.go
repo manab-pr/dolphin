@@ -77,7 +77,7 @@ func newEnv(t *testing.T) *env {
 	}
 	clk := &clock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 	acc := access.NewService(access.Deps{
-		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store, Audit: store, Clock: clk,
+		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store, Invites: store, Audit: store, Clock: clk,
 	})
 	proposals := &flakyProposals{ProposalRepo: store}
 	e := &env{

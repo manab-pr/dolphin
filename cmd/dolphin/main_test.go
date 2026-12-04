@@ -112,9 +112,14 @@ func runWith(t *testing.T, hub *fakeHub, env map[string]string, sys *system, arg
 	t.Helper()
 	srv := httptest.NewServer(hub)
 	t.Cleanup(srv.Close)
+	// Never the real ~/.dolphin: it may hold a login.
+	home := t.TempDir()
 	getenv := func(k string) string {
-		if k == "DOLPHIN_URL" {
+		switch {
+		case k == "DOLPHIN_URL":
 			return srv.URL
+		case k == "DOLPHIN_HOME" && env["DOLPHIN_HOME"] == "":
+			return home
 		}
 		return env[k]
 	}
@@ -175,7 +180,7 @@ func TestErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"no token", nil, []string{"docs", "-p", "core"}, "DOLPHIN_TOKEN is not set"},
+		{"no token", nil, []string{"docs", "-p", "core"}, "no token for this hub; run dolphin login"},
 		{"no project", map[string]string{"DOLPHIN_TOKEN": "tok"}, []string{"docs"}, "give --project or set DOLPHIN_PROJECT"},
 		{"bad status", map[string]string{"DOLPHIN_TOKEN": "tok"}, []string{"proposals", "-p", "core", "--status", "open"}, "--status must be one of"},
 		{"reject needs a reason", map[string]string{"DOLPHIN_TOKEN": "tok"}, []string{"reject", "p1"}, `"reason" not set`},

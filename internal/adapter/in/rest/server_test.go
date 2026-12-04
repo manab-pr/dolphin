@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest"
+	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
 	"github.com/manab-pr/dolphin/internal/adapter/out/memory"
 	"github.com/manab-pr/dolphin/internal/app/access"
 )
@@ -31,7 +32,7 @@ func newAPI(t *testing.T, ready func(context.Context) error) *api {
 	t.Helper()
 	store := memory.NewStore()
 	svc := access.NewService(access.Deps{
-		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store,
+		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store, Invites: store,
 		Audit: store, Clock: clock{},
 	})
 	res, err := svc.Bootstrap(t.Context(), access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "root@acme.test", Name: "Root"})
@@ -126,6 +127,9 @@ func TestEveryAPIRouteNeedsAValidToken(t *testing.T) {
 		{"POST", "/v1/tokens"},
 		{"DELETE", "/v1/tokens/0190a6a0-0000-7000-8000-000000000000"},
 		{"GET", "/v1/audit"},
+		{"GET", "/v1/invites"},
+		{"POST", "/v1/invites"},
+		{"DELETE", "/v1/invites/0190a6a0-0000-7000-8000-000000000000"},
 	}
 	for _, route := range routes {
 		for name, token := range map[string]string{"no token": "", "wrong token": "dph_WRONG"} {
@@ -336,4 +340,56 @@ func TestRequestID(t *testing.T) {
 	if got := send("bad id with spaces"); got == "bad id with spaces" || got == "" {
 		t.Errorf("X-Request-ID = %q, want an unsafe ID replaced", got)
 	}
+}
+
+func TestInviteAndLogin(t *testing.T) {
+	a := newAPI(t, nil)
+	a.wantStatus(a.call("POST", "/v1/projects", a.admin, `{"slug":"core","name":"Core"}`, nil), http.StatusCreated)
+
+	var invite dto.Invite
+	resp := a.call("POST", "/v1/invites", a.admin,
+		`{"email":"dev@acme.test","name":"Dev","project":"core","role":"contributor","expires_in_days":2}`, &invite)
+	a.wantStatus(resp, http.StatusCreated)
+	if invite.Email != "dev@acme.test" || invite.Project != "core" || invite.Role != "contributor" ||
+		invite.State != "pending" || !strings.HasPrefix(invite.Code, "dpi_") {
+		t.Fatalf("invite = %+v", invite)
+	}
+	if got := resp.header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store on a response carrying a code", got)
+	}
+	var bad errorResponse
+	a.wantStatus(a.call("POST", "/v1/invites", a.admin, `{"email":"x@acme.test","name":"X","expires_in_days":31}`, &bad), http.StatusBadRequest)
+
+	// Login needs no bearer token.
+	var login dto.Login
+	resp = a.call("POST", "/v1/login", "", `{"code":"`+invite.Code+`","label":"dev-mbp cli"}`, &login)
+	a.wantStatus(resp, http.StatusCreated)
+	if login.User.Email != "dev@acme.test" || login.Token.Kind != "human" || login.Token.Label != "dev-mbp cli" ||
+		!strings.HasPrefix(login.Token.Secret, "dph_") {
+		t.Fatalf("login = %+v", login)
+	}
+	if got := resp.header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store on a response carrying a secret", got)
+	}
+	var projects dto.List[dto.Project]
+	a.wantStatus(a.call("GET", "/v1/projects", login.Token.Secret, "", &projects), http.StatusOK)
+	if len(projects.Items) != 1 || projects.Items[0].Slug != "core" {
+		t.Errorf("projects = %+v, want core", projects)
+	}
+
+	// A code works once, and a wrong one says why without saying which.
+	var again errorResponse
+	a.wantStatus(a.call("POST", "/v1/login", "", `{"code":"`+invite.Code+`","label":"x"}`, &again), http.StatusUnauthorized)
+	if !strings.Contains(again.Error.Message, "already used") {
+		t.Errorf("message = %q", again.Error.Message)
+	}
+
+	var list dto.List[dto.Invite]
+	a.wantStatus(a.call("GET", "/v1/invites", a.admin, "", &list), http.StatusOK)
+	if len(list.Items) != 1 || list.Items[0].State != "used" || list.Items[0].UsedBy == "" {
+		t.Errorf("invites = %+v", list)
+	}
+	a.wantStatus(a.call("DELETE", "/v1/invites/"+invite.ID, a.admin, "", nil), http.StatusConflict)
+	// A developer cannot invite.
+	a.wantStatus(a.call("POST", "/v1/invites", login.Token.Secret, `{"email":"x@acme.test","name":"X"}`, nil), http.StatusForbidden)
 }

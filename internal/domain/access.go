@@ -158,3 +158,56 @@ func (p Principal) Human() bool { return p.TokenKind == TokenHuman }
 func (p Principal) OrgWide() bool {
 	return p.OrgAdmin && p.Human() && p.TokenProjectID == nil
 }
+
+// InvitePrefix marks invite codes, so that people and secret scanners can
+// tell them from tokens.
+const InvitePrefix = "dpi_"
+
+// NewInviteCode returns a new random invite code with at least 128 bits of
+// entropy. Like a token secret, it is shown once and only its hash is kept.
+func NewInviteCode() string { return InvitePrefix + rand.Text() }
+
+// Invite lets one person join an org, or sign in again, without an admin
+// handing them a token. Redeeming it creates the user if needed, gives them
+// the invite's project role and issues them a human token. It works once.
+type Invite struct {
+	ID       ID
+	OrgID    ID
+	Email    string
+	Name     string
+	OrgAdmin bool
+	// ProjectID and Role, when set, make the person a member of a project.
+	// Redeeming never lowers a role they already have.
+	ProjectID *ID
+	Role      Role
+	Hash      TokenHash
+	CreatedBy ID
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+	UsedBy    *ID
+	RevokedAt *time.Time
+}
+
+// InviteState is where an invite is in its life.
+type InviteState string
+
+const (
+	InvitePending InviteState = "pending"
+	InviteUsed    InviteState = "used"
+	InviteRevoked InviteState = "revoked"
+	InviteExpired InviteState = "expired"
+)
+
+// State reports the invite's state at the given time.
+func (i Invite) State(now time.Time) InviteState {
+	switch {
+	case i.UsedAt != nil:
+		return InviteUsed
+	case i.RevokedAt != nil:
+		return InviteRevoked
+	case !now.Before(i.ExpiresAt):
+		return InviteExpired
+	}
+	return InvitePending
+}

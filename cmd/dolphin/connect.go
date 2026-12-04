@@ -309,16 +309,22 @@ func (a *app) connectOne(ctx context.Context, k agentKind, srv mcpServer, projec
 // tokenLabel names the token connect issues for an agent on this machine.
 // connect finds the previous token by this label.
 func (a *app) tokenLabel(k agentKind, server string) string {
+	label := a.machine() + " " + k.id
+	if server != defaultServerName {
+		label += " " + server
+	}
+	return label
+}
+
+// machine names this machine in token labels: its host name, without a
+// domain.
+func (a *app) machine() string {
 	host, err := a.sys.hostname()
 	if err != nil || host == "" {
 		host = "unknown-host"
 	}
 	host, _, _ = strings.Cut(host, ".")
-	label := host + " " + k.id
-	if server != defaultServerName {
-		label += " " + server
-	}
-	return label
+	return host
 }
 
 func (a *app) requireHumanToken(ctx context.Context) error {

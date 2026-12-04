@@ -29,6 +29,8 @@ const (
 	LocalCredentialsLost = "%s is missing but %s already holds data; restore the file, or move the directory away and run dolphin init again"
 	// LocalCredentialsInvalid: the credentials file, the error.
 	LocalCredentialsInvalid = "%s is not valid; restore it from a backup: %v"
+	// LoginFileInvalid: the login file, the error.
+	LoginFileInvalid = "%s is not valid; run dolphin login again, or delete it: %v"
 	// LocalEmbeddingsInvalid: the settings file, the error.
 	LocalEmbeddingsInvalid = "%s is not valid; fix it, or run dolphin embeddings off: %v"
 )

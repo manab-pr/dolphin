@@ -2,9 +2,9 @@ package errmsg
 
 // The dolphin and hub command-line tools.
 const (
-	TokenNotSet     = "DOLPHIN_TOKEN is not set; give --token or ask an admin for a human token"
+	TokenNotSet     = "no token for this hub; run dolphin login, or set DOLPHIN_TOKEN"
 	LocalOneProject = "local mode has one project; -p applies only to a team hub"
-	NoHubOrLocal    = "no hub given and dolphin is not set up on this machine: set DOLPHIN_URL to use your team's hub, or run dolphin init to use dolphin on your own"
+	NoHubOrLocal    = "no hub given and dolphin is not set up on this machine: run dolphin login to use your team's hub, or dolphin init to use dolphin on your own"
 	// HubURLInvalid: the URL.
 	HubURLInvalid = "%q is not an http(s) URL; give --url or set DOLPHIN_URL"
 	ProjectNotSet = "give --project or set DOLPHIN_PROJECT"
@@ -25,7 +25,7 @@ const (
 	AgentUnknown = "unknown agent %q; use one of %s"
 	// AgentNotInstalled: the agent's name, its program.
 	AgentNotInstalled = "%s is not installed here: %q is not on your PATH"
-	ConnectNeedsHuman = "connect needs your human token in DOLPHIN_TOKEN, not an agent token"
+	ConnectNeedsHuman = "connect needs your human token, from dolphin login or DOLPHIN_TOKEN, not an agent token"
 	// TokenLeftActive: the token id, the error.
 	TokenLeftActive = "token %s could not be revoked and is still active; revoke it with dolphin token revoke: %v"
 	// InstructionsUnclosed: the begin marker, the end marker.
@@ -38,6 +38,16 @@ const (
 	HubInitNoDocker        = "this needs Docker with the Compose plugin; install it from https://docs.docker.com/engine/install/"
 	// HubInitStartFailed: the error, the directory.
 	HubInitStartFailed = "the stack did not start: %v\nSee: cd %s && docker compose ps && docker compose logs"
+)
+
+// dolphin login, logout and invites.
+const (
+	LoginNoHub = "give the hub's address: dolphin login https://hub.example.com"
+	// LoginSecretInvalid: the invite prefix, the token prefix.
+	LoginSecretInvalid = "that is neither an invite code (%s...) nor a token (%s...)"
+	LoginNeedsHuman    = "that is an agent token; log in with an invite code or your human token"
+	LoginNoSecret      = "no invite code or token given"
+	InvitesNeedHub     = "invites are for a team hub; local mode has one person"
 )
 
 // dolphin embeddings.
