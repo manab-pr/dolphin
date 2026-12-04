@@ -3,7 +3,8 @@
 //	hub serve       run the HTTP server
 //	hub migrate     apply pending schema migrations and exit
 //	hub bootstrap   create the first org, its admin and the admin's token
-//	hub memory      manage the copy of notes in Mem0
+//	hub embeddings  embed new knowledge and notes now
+//	hub healthcheck check that the hub in this container answers
 //
 // Configuration comes from DOLPHIN_* environment variables; see .env.example.
 package main
@@ -47,7 +48,7 @@ Configuration comes from DOLPHIN_* environment variables; see .env.example.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(serveCmd(), migrateCmd(), bootstrapCmd(), memoryCmd(), healthcheckCmd())
+	root.AddCommand(serveCmd(), migrateCmd(), bootstrapCmd(), embeddingsCmd(), healthcheckCmd())
 	return root
 }
 

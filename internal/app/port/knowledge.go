@@ -111,51 +111,54 @@ type NoteStore interface {
 	// SetNoteStatus moves an active note to another status. It returns
 	// domain.ErrConflict if the note is no longer active.
 	SetNoteStatus(ctx context.Context, id domain.ID, status domain.NoteStatus, by domain.ID, at time.Time) error
-
-	// The methods below keep NoteMemory in step with the store. Each note
-	// records the reference of its copy in NoteMemory, if it has one.
-
-	// NotesToRemember returns active notes that have no copy in NoteMemory
-	// yet, oldest first, across all orgs.
-	NotesToRemember(ctx context.Context, limit int) ([]domain.Note, error)
-	// NotesToForget returns notes that are no longer active but still have
-	// a copy in NoteMemory, oldest first, across all orgs.
-	NotesToForget(ctx context.Context, limit int) ([]NoteMemoryRef, error)
-	// SetNoteMemoryRef records the reference of a note's copy; an empty ref
-	// records that it has none. It returns domain.ErrNotFound for an
-	// unknown note.
-	SetNoteMemoryRef(ctx context.Context, id domain.ID, ref string) error
-	// ClearNoteMemoryRefs records that no note has a copy, so that every
-	// active note is copied again. It returns how many references it
-	// cleared.
-	ClearNoteMemoryRefs(ctx context.Context) (int, error)
 }
 
-// NoteMemoryRef is the reference of a note's copy in NoteMemory.
-type NoteMemoryRef struct {
-	NoteID domain.ID
-	Ref    string
+// Embedder turns texts into vectors that lie close together when the texts
+// mean similar things.
+type Embedder interface {
+	// Model names the model. Vectors from different models are never
+	// compared.
+	Model() string
+	// Embed returns one vector per text, in order. It returns an error
+	// wrapping domain.ErrInvalid when the provider refuses the input itself,
+	// for example because a text is too long, so that the caller can skip
+	// that text rather than retry it.
+	Embed(ctx context.Context, texts []string) ([][]float32, error)
 }
 
-// NoteMemory finds notes by meaning rather than by words, for example with
-// Mem0. It holds copies of active notes; NoteStore stays the source of
-// truth, and callers check every match against it.
-type NoteMemory interface {
-	// Remember stores a copy of a note and returns its reference.
-	Remember(ctx context.Context, n domain.Note) (ref string, err error)
-	// Forget removes a copy. Forgetting a copy that is already gone is not
-	// an error.
-	Forget(ctx context.Context, ref string) error
-	// Recall returns the notes of a project that best match a query, best
-	// first. It never returns notes of other projects.
-	Recall(ctx context.Context, projectID domain.ID, query string, limit int) ([]MemoryMatch, error)
+// TextToEmbed is a text the vector index needs a vector for. Key identifies
+// the text's content: equal texts share a key, and so a vector.
+type TextToEmbed struct {
+	Key  string
+	Text string
 }
 
-// MemoryMatch is a note found by NoteMemory. Score is the provider's own
-// relevance score; higher is better.
-type MemoryMatch struct {
-	NoteID domain.ID
-	Score  float64
+// EmbeddedText is the vector of the text with Key.
+type EmbeddedText struct {
+	Key    string
+	Vector []float32
+}
+
+// VectorIndex keeps a vector for each section of the search index and each
+// active note, per embedding model, and finds those nearest to a query.
+// Like the search index, it is rebuildable and never the source of truth.
+type VectorIndex interface {
+	// TextsToEmbed returns up to limit texts of sections and active notes,
+	// across all orgs, that have no vector for the model yet. A section's
+	// text is its domain.Chunk.EmbeddingText; a note's is its text.
+	TextsToEmbed(ctx context.Context, model string, limit int) ([]TextToEmbed, error)
+	// SaveVectors stores vectors for the model. Saving a key again
+	// replaces its vector.
+	SaveVectors(ctx context.Context, model string, vectors []EmbeddedText) error
+	// NearestChunks returns the sections of a project's documents whose
+	// vectors for the model are nearest to vector, nearest first, with
+	// Score the cosine similarity. Sections without a vector are left out.
+	NearestChunks(ctx context.Context, projectID domain.ID, model string, vector []float32, limit int) ([]ChunkHit, error)
+	// NearestNotes does the same for a project's active notes.
+	NearestNotes(ctx context.Context, projectID domain.ID, model string, vector []float32, limit int) ([]NoteHit, error)
+	// PruneVectors removes the vectors no section or active note needs,
+	// and every vector of another model. It returns how many it removed.
+	PruneVectors(ctx context.Context, model string) (int, error)
 }
 
 // Locker serialises work on a key, such as all writes to one org's

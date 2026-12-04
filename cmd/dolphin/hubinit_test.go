@@ -55,7 +55,7 @@ func TestHubInitDeploysAndCreatesTheFirstAdmin(t *testing.T) {
 		}
 	}
 
-	for _, f := range []string{"docker-compose.yml", "Caddyfile", "backup.sh", "restore.sh", "mem0/init-db.sh"} {
+	for _, f := range []string{"docker-compose.yml", "Caddyfile", "backup.sh", "restore.sh"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Errorf("%s: %v", f, err)
 		}
@@ -68,9 +68,6 @@ func TestHubInitDeploysAndCreatesTheFirstAdmin(t *testing.T) {
 	if len(env["POSTGRES_PASSWORD"]) != 48 || env["COMPOSE_PROFILES"] != "tls" || env["DOLPHIN_TLS"] != "ops@acme.com" ||
 		env["DOLPHIN_DOMAIN"] != "hub.acme.com" || env["DOLPHIN_VERSION"] != "0.3.0" || env["COMPOSE_PROJECT_NAME"] != "dolphin" {
 		t.Errorf(".env = %v", env)
-	}
-	if _, ok := env["DOLPHIN_MEM0_URL"]; ok {
-		t.Error("mem0 settings without --mem0")
 	}
 
 	compose := "docker compose --project-directory " + dir + " -f " + filepath.Join(dir, "docker-compose.yml") + " --env-file " + filepath.Join(dir, ".env")
@@ -104,7 +101,7 @@ func TestHubInitAsksForWhatIsMissing(t *testing.T) {
 	m := newFakeMachine(t, "docker")
 	dir := filepath.Join(t.TempDir(), "hub")
 	// Domain left empty: the hub serves this machine only.
-	out, err := runHubInit(t, m, "\nglobex\nGlobex Inc\nGina\ngina@globex.com\n", "--dir", dir, "--no-start", "--mem0", "--embeddings-url", "http://ollama:11434/v1")
+	out, err := runHubInit(t, m, "\nglobex\nGlobex Inc\nGina\ngina@globex.com\n", "--dir", dir, "--no-start")
 	if err != nil {
 		t.Fatalf("hub init: %v\n%s", err, out)
 	}
@@ -112,8 +109,7 @@ func TestHubInitAsksForWhatIsMissing(t *testing.T) {
 		t.Errorf("--no-start ran %v", m.commands)
 	}
 	env := envValues(t, filepath.Join(dir, ".env"))
-	if env["COMPOSE_PROFILES"] != "mem0" || env["DOLPHIN_MEM0_URL"] != "http://mem0:8000" || env["MEM0_OPENAI_BASE_URL"] != "http://ollama:11434/v1" ||
-		len(env["MEM0_API_KEY"]) != 48 || env["MEM0_API_KEY"] == env["MEM0_JWT_SECRET"] || env["DOLPHIN_VERSION"] != "latest" {
+	if env["COMPOSE_PROFILES"] != "" || env["DOLPHIN_VERSION"] != "latest" {
 		t.Errorf(".env = %v", env)
 	}
 	if _, ok := env["DOLPHIN_DOMAIN"]; ok {
@@ -168,5 +164,40 @@ func failing(run func(ctx context.Context, name string, args ...string) (string,
 			return out, errors.New("exit status 1")
 		}
 		return run(ctx, name, args...)
+	}
+}
+
+func TestHubInitEmbeddings(t *testing.T) {
+	m := newFakeMachine(t, "docker")
+	dir := filepath.Join(t.TempDir(), "hub")
+	base := []string{"--dir", dir, "--org", "acme", "--org-name", "Acme", "--email", "a@acme.com", "--name", "A", "--no-start"}
+	if _, err := runHubInit(t, m, "", append(base, "--embeddings-model", "text-embedding-3-small")...); err == nil ||
+		!strings.Contains(err.Error(), "needs an API key") {
+		t.Fatalf("OpenAI without a key: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".env")); !os.IsNotExist(err) {
+		t.Fatal("wrote files for a refused setup")
+	}
+	out, err := runHubInit(t, m, "", append(base, "--embeddings-model", "nomic-embed-text",
+		"--embeddings-url", "http://host.docker.internal:11434/v1/")...)
+	if err != nil {
+		t.Fatalf("hub init: %v\n%s", err, out)
+	}
+	env := envValues(t, filepath.Join(dir, ".env"))
+	if env["DOLPHIN_EMBEDDINGS_MODEL"] != "nomic-embed-text" || env["DOLPHIN_EMBEDDINGS_URL"] != "http://host.docker.internal:11434/v1" ||
+		env["DOLPHIN_EMBEDDINGS_API_KEY"] != "" {
+		t.Errorf(".env = %v", env)
+	}
+
+	// A second run keeps the .env, and says the flags were not applied.
+	out, err = runHubInit(t, m, "", append(base, "--embeddings-model", "other-model", "--embeddings-url", "http://ollama:11434/v1")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "not applied to the existing .env") {
+		t.Errorf("second run output:\n%s", out)
+	}
+	if envValues(t, filepath.Join(dir, ".env"))["DOLPHIN_EMBEDDINGS_MODEL"] != "nomic-embed-text" {
+		t.Error("the second run changed the .env")
 	}
 }

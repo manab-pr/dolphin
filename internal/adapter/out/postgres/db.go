@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,6 +19,7 @@ import (
 	"github.com/pressly/goose/v3"
 
 	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 	"github.com/manab-pr/dolphin/migrations"
 )
 
@@ -69,6 +71,9 @@ func (db *DB) Migrate(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("load migrations: %w", err)
 	}
 	results, err := provider.Up(ctx)
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && strings.Contains(pgErr.Message, `extension "vector"`) {
+		return len(results), fmt.Errorf(errmsg.PgvectorMissing, err)
+	}
 	if err != nil {
 		return len(results), fmt.Errorf("apply migrations: %w", err)
 	}

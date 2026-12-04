@@ -13,6 +13,7 @@ import (
 	"math"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -33,11 +34,54 @@ type Config struct {
 	// RateLimit is the sustained requests per second allowed per token,
 	// with bursts of twice that. Zero turns limiting off.
 	RateLimit float64
-	// Mem0URL, when set, is a Mem0 server that holds copies of notes so
-	// that agents find them by meaning. Empty turns it off.
-	Mem0URL string
-	// Mem0APIKey is sent to the Mem0 server as X-API-Key.
-	Mem0APIKey string
+	// Embeddings configures finding knowledge by meaning. Its zero value
+	// turns that off.
+	Embeddings EmbeddingsConfig
+}
+
+// EmbeddingsConfig locates an OpenAI-compatible embeddings API.
+type EmbeddingsConfig struct {
+	// URL is the API's base address. Empty means OpenAI's.
+	URL string `json:"url,omitzero"`
+	// Model turns embeddings on when set.
+	Model  string `json:"model,omitzero"`
+	APIKey string `json:"api_key,omitzero"`
+}
+
+// Enabled reports whether embeddings are on.
+func (e EmbeddingsConfig) Enabled() bool { return e.Model != "" }
+
+// OpenAIURL is the embeddings API used when no URL is given.
+const OpenAIURL = "https://api.openai.com/v1"
+
+// modelName accepts the names providers use, such as
+// text-embedding-3-small, nomic-embed-text:latest or BAAI/bge-m3.
+var modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$`)
+
+// Check validates the settings and fills in the default URL.
+func (e EmbeddingsConfig) Check() (EmbeddingsConfig, error) {
+	e.URL = strings.TrimRight(strings.TrimSpace(e.URL), "/")
+	e.Model = strings.TrimSpace(e.Model)
+	if e.Model == "" {
+		if e.URL != "" {
+			return e, errors.New(errmsg.EmbeddingsModelRequired)
+		}
+		return EmbeddingsConfig{}, nil
+	}
+	if !modelName.MatchString(e.Model) {
+		return e, fmt.Errorf(errmsg.EmbeddingsModelInvalid, e.Model)
+	}
+	if e.URL == "" {
+		e.URL = OpenAIURL
+	}
+	u, err := url.Parse(e.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return e, fmt.Errorf(errmsg.EmbeddingsURLInvalid, e.URL)
+	}
+	if u.Hostname() == "api.openai.com" && e.APIKey == "" {
+		return e, fmt.Errorf(errmsg.EmbeddingsKeyRequired, e.URL)
+	}
+	return e, nil
 }
 
 // KnowledgeDir is where the org knowledge repositories live.
@@ -53,8 +97,6 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		LogFormat:   cmp.Or(strings.ToLower(getenv("DOLPHIN_LOG_FORMAT")), "json"),
 		DataDir:     cmp.Or(getenv("DOLPHIN_DATA_DIR"), "./data"),
 		RateLimit:   20,
-		Mem0URL:     strings.TrimRight(getenv("DOLPHIN_MEM0_URL"), "/"),
-		Mem0APIKey:  getenv("DOLPHIN_MEM0_API_KEY"),
 	}
 	if raw := getenv("DOLPHIN_RATE_LIMIT"); raw != "" {
 		v, err := strconv.ParseFloat(raw, 64)
@@ -81,14 +123,14 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if cfg.LogFormat != "json" && cfg.LogFormat != "text" {
 		return Config{}, fmt.Errorf(errmsg.LogFormatInvalid, cfg.LogFormat)
 	}
-	if cfg.Mem0URL != "" {
-		u, err := url.Parse(cfg.Mem0URL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return Config{}, fmt.Errorf(errmsg.Mem0URLInvalid, cfg.Mem0URL)
-		}
-		if cfg.Mem0APIKey == "" {
-			return Config{}, errors.New(errmsg.Mem0KeyRequired)
-		}
+	emb, err := EmbeddingsConfig{
+		URL:    getenv("DOLPHIN_EMBEDDINGS_URL"),
+		Model:  getenv("DOLPHIN_EMBEDDINGS_MODEL"),
+		APIKey: getenv("DOLPHIN_EMBEDDINGS_API_KEY"),
+	}.Check()
+	if err != nil {
+		return Config{}, err
 	}
+	cfg.Embeddings = emb
 	return cfg, nil
 }

@@ -37,9 +37,14 @@ tasks:
     desc: Run every test against a throwaway PostgreSQL in Docker
     cmds:
       - defer: docker rm -f {{.TEST_PG_NAME}} >/dev/null 2>&1 || true
-      - docker run -d --rm --name {{.TEST_PG_NAME}} -e POSTGRES_PASSWORD=test -p 127.0.0.1:{{.TEST_PG_PORT}}:5432 postgres:17 >/dev/null
+      - docker run -d --rm --name {{.TEST_PG_NAME}} -e POSTGRES_PASSWORD=test -p 127.0.0.1:{{.TEST_PG_PORT}}:5432 pgvector/pgvector:pg17-trixie >/dev/null
       - for i in $(seq 30); do docker exec {{.TEST_PG_NAME}} pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1 && break; sleep 1; done
       - DOLPHIN_TEST_DATABASE_URL="postgres://postgres:test@127.0.0.1:{{.TEST_PG_PORT}}/postgres?sslmode=disable" go test -race -count=1 ./...
+
+  eval:
+    desc: 'Measure search quality; with DOLPHIN_EVAL_EMBEDDINGS_MODEL (and _URL, _API_KEY) set, also with that model'
+    cmds:
+      - go test -count=1 -run TestRetrieval -v ./internal/eval/
 
   lint:
     desc: Run the linters
@@ -77,7 +82,7 @@ tasks:
 
   # --- run with Docker Compose ---
   # Optional parts are Compose profiles. Set COMPOSE_PROFILES in .env, for
-  # example COMPOSE_PROFILES=mem0,tls, and every task below includes them.
+  # example COMPOSE_PROFILES=tls, and every task below includes them.
 
   up:
     desc: Build and start the stack (with the profiles in COMPOSE_PROFILES)
@@ -108,16 +113,6 @@ tasks:
       vars: [ORG, ORG_NAME, EMAIL, NAME]
     cmds:
       - "{{.COMPOSE}} run --rm hub bootstrap --org-slug {{shellQuote .ORG}} --org-name {{shellQuote .ORG_NAME}} --email {{shellQuote .EMAIL}} --name {{shellQuote .NAME}}"
-
-  memory:sync:
-    desc: Copy new notes to Mem0 and remove stale ones now
-    cmds:
-      - "{{.COMPOSE}} run --rm hub memory sync"
-
-  memory:resync:
-    desc: Copy every active note to Mem0 again, for example after replacing Mem0
-    cmds:
-      - "{{.COMPOSE}} run --rm hub memory resync"
 
   backup:
     desc: Back up the database and the knowledge repositories into backups/

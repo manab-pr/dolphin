@@ -308,6 +308,20 @@ type Chunk struct {
 	Text    string
 }
 
+// EmbeddingText is what is embedded for a section of a document titled
+// title: the title and heading give the section's text its context.
+func (c Chunk) EmbeddingText(title string) string {
+	var b strings.Builder
+	b.WriteString(title)
+	if c.Heading != "" && c.Heading != title {
+		b.WriteString("\n")
+		b.WriteString(c.Heading)
+	}
+	b.WriteString("\n\n")
+	b.WriteString(c.Text)
+	return b.String()
+}
+
 // maxChunkLen keeps each search result small enough to fit many in an
 // agent's context.
 const maxChunkLen = 2000

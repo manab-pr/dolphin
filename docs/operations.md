@@ -22,9 +22,9 @@ No copy of the repository is needed. Running `hub init` again in the same direct
 | `--domain` | none | DNS name served over HTTPS by Caddy. Without it, the hub answers on `127.0.0.1` only. |
 | `--acme-email` | none | Get a Let's Encrypt certificate. The name must resolve to the server, and the HTTPS port must be reachable. Without it, Caddy uses its own certificate authority (below). |
 | `--port`, `--https-port` | 8080, 443 | Ports on the server |
-| `--mem0`, `--embeddings-key`, `--embeddings-url` | off | Also run [Mem0](mem0.md) |
 | `--project-name`, `--dir` | `dolphin`, `./dolphin-hub` | Give each hub on one server its own, with its own ports, for example one per org |
 | `--version` | the CLI's version | Image version |
+| `--embeddings-model`, `--embeddings-url`, `--embeddings-key` | off | Find knowledge by meaning; see [Search by meaning](#search-by-meaning) |
 | `--no-start` | | Only write the files |
 
 Everyday commands, in the deployment directory:
@@ -42,7 +42,6 @@ Optional parts are Compose profiles, chosen with `COMPOSE_PROFILES` in `.env`; `
 | Profile | Adds |
 |---|---|
 | `tls` | Caddy in front of the hub, so other machines can reach it over HTTPS |
-| `mem0` | Mem0, so agents find notes by meaning; see [mem0.md](mem0.md) |
 
 ### From the repository
 
@@ -97,6 +96,22 @@ dolphin reject <proposal-id> --reason "..."
 
 An update records the document version it was based on. If the document changed since, approval fails with a conflict rather than silently undoing the other change; the proposer reads the current version and proposes again.
 
+## Search by meaning
+
+By default, search and `get_context` match words. With an embedding model, the hub also finds sections and notes by meaning, so "how do we ship?" finds the deploy runbook, and merges both rankings. Any OpenAI-compatible embeddings API works:
+
+| | `DOLPHIN_EMBEDDINGS_MODEL` | `DOLPHIN_EMBEDDINGS_URL` | Where text goes |
+|---|---|---|---|
+| OpenAI | `text-embedding-3-small` | empty (OpenAI's) | OpenAI; needs `DOLPHIN_EMBEDDINGS_API_KEY` |
+| Ollama on the server | `nomic-embed-text` | `http://host.docker.internal:11434/v1` | Nowhere: the server itself |
+| vLLM, LM Studio, llama.cpp, others | the model's name | the server's `/v1` address | That server |
+
+Set the variables in `.env` (or give `--embeddings-*` to `hub init`), then `docker compose up -d`. The hub logs whether the API answers, embeds every approved section and active note in the background, and from then on embeds new ones within seconds. Each text is embedded once per model: changing the model embeds everything again and removes the old vectors. Until a text is embedded, and whenever the API fails, search uses keywords alone; it never fails because of embeddings.
+
+Vectors are kept in PostgreSQL with [pgvector](https://github.com/pgvector/pgvector), which the hub needs from this version on, whether embeddings are on or not. The Compose file runs `pgvector/pgvector:pg17-trixie`. It is PostgreSQL 17 with pgvector, built on the same Debian release as `postgres:17`, so an existing data volume opens unchanged. With your own PostgreSQL, install pgvector, or have an administrator run `create extension vector;` in the hub's database before upgrading. Most managed services (RDS, Cloud SQL, Azure, Supabase, Neon) include it.
+
+`task eval` measures search quality on a fixed set of questions, with keywords alone and, when `DOLPHIN_EVAL_EMBEDDINGS_MODEL` (and `_URL`, `_API_KEY`) are set, with that model. Use it to compare models before you choose one.
+
 ## Back up and restore
 
 In the deployment directory:
@@ -108,11 +123,9 @@ In the deployment directory:
 
 From the repository, `task backup` and `task restore DB=... DATA=...` run the same scripts. Copy backups off the server, for example with a nightly cron job running `./backup.sh` and then `rsync`. Back up `.env` too, somewhere safe: it holds the database password.
 
-Back up both parts together. PostgreSQL holds people, tokens, proposals, notes, the audit log and the search index. The data volume holds the approved knowledge as Git repositories, which are the source of truth for documents. The backup dumps the database first and then copies the repositories, so on restore the repositories can only be ahead; the hub records any approval it finds in the history and rebuilds the search index from the repositories when it starts.
+Back up both parts together. PostgreSQL holds people, tokens, proposals, notes, the audit log, the search index and its vectors. The data volume holds the approved knowledge as Git repositories, which are the source of truth for documents. The backup dumps the database first and then copies the repositories, so on restore the repositories can only be ahead; the hub records any approval it finds in the history and rebuilds the search index from the repositories when it starts.
 
 Test a restore before you need one.
-
-Mem0's data is not backed up: it is a copy of the notes in the database. After restoring, or if Mem0's volumes are lost, run `docker compose run --rm hub memory resync` in the deployment directory (`task memory:resync` from the repository).
 
 ## Consistency and recovery
 
@@ -131,8 +144,9 @@ Run one hub instance. The repositories are on its local disk and writes are seri
 | `DOLPHIN_RATE_LIMIT` | `20` | Requests per second per token, bursts of twice that; `0` turns it off |
 | `DOLPHIN_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `DOLPHIN_LOG_FORMAT` | `json` | `json` or `text` |
-| `DOLPHIN_MEM0_URL` | empty (off) | Mem0 server for finding notes by meaning; see [mem0.md](mem0.md) |
-| `DOLPHIN_MEM0_API_KEY` | required with `DOLPHIN_MEM0_URL` | Sent to Mem0 as `X-API-Key` |
+| `DOLPHIN_EMBEDDINGS_MODEL` | empty (off) | Embedding model; turns on [search by meaning](#search-by-meaning) |
+| `DOLPHIN_EMBEDDINGS_URL` | `https://api.openai.com/v1` | OpenAI-compatible embeddings API |
+| `DOLPHIN_EMBEDDINGS_API_KEY` | empty | Sent as a bearer token; required for OpenAI |
 
 ## Commands
 
@@ -143,5 +157,4 @@ The hub's binary has these commands. In Compose, run them as `docker compose -f 
 | `hub serve` | `task up` | Run the server (the image's default) |
 | `hub migrate` | | Apply schema migrations and exit |
 | `hub bootstrap` | `task bootstrap` | Create the first org and admin |
-| `hub memory sync` | `task memory:sync` | Copy new notes to Mem0 and remove stale ones now |
-| `hub memory resync` | `task memory:resync` | Copy every active note to Mem0 again |
+| `hub embeddings sync` | | Embed new sections and notes now, and remove vectors no longer needed |

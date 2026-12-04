@@ -8,16 +8,18 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	mcpadapter "github.com/manab-pr/dolphin/internal/adapter/in/mcp"
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest"
+	"github.com/manab-pr/dolphin/internal/adapter/out/embedhttp"
 	"github.com/manab-pr/dolphin/internal/adapter/out/gitstore"
 	"github.com/manab-pr/dolphin/internal/adapter/out/locallock"
-	"github.com/manab-pr/dolphin/internal/adapter/out/mem0"
 	"github.com/manab-pr/dolphin/internal/adapter/out/postgres"
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/assembly"
+	"github.com/manab-pr/dolphin/internal/app/embedding"
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/app/note"
 	"github.com/manab-pr/dolphin/internal/app/port"
@@ -47,16 +49,17 @@ type App struct {
 	cfg Config
 	log *slog.Logger
 	db  database
-	// memory is nil when Mem0 is off.
-	memory port.NoteMemory
 	// home is the directory of a local-mode App, and empty for the hub.
-	home      string
-	locker    port.Locker
-	closeDB   func()
-	Access    *access.Service
-	Knowledge *knowledge.Service
-	Notes     *note.Service
-	Assembly  *assembly.Service
+	home    string
+	locker  port.Locker
+	closeDB func()
+	// changed records that this process changed what is embedded.
+	changed    atomic.Bool
+	Access     *access.Service
+	Knowledge  *knowledge.Service
+	Notes      *note.Service
+	Assembly   *assembly.Service
+	Embeddings *embedding.Service
 }
 
 // database is what the App needs from its database besides the ports.
@@ -79,6 +82,7 @@ type recordStore interface {
 	port.SearchIndex
 	port.ProposalRepo
 	port.NoteStore
+	port.VectorIndex
 }
 
 // storage is one choice of adapters for the App.
@@ -89,8 +93,9 @@ type storage struct {
 	records   recordStore
 	knowledge port.KnowledgeStore
 	locker    port.Locker
-	memory    port.NoteMemory // nil when off
-	close     func()
+	// embedder is nil when embeddings are off.
+	embedder port.Embedder
+	close    func()
 }
 
 // New connects to PostgreSQL and wires the hub's use cases. Call Close
@@ -105,11 +110,6 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*App, error) {
 		db.Close()
 		return nil, err
 	}
-	// The interface stays nil, not a nil *mem0.Client, when Mem0 is off.
-	var memory port.NoteMemory
-	if cfg.Mem0URL != "" {
-		memory = mem0.New(mem0.Config{URL: cfg.Mem0URL, APIKey: cfg.Mem0APIKey})
-	}
 	records := postgres.NewKnowledgeStore(db)
 	return wire(cfg, log, storage{
 		db:        db,
@@ -118,9 +118,18 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*App, error) {
 		records:   records,
 		knowledge: repos,
 		locker:    locallock.New(),
-		memory:    memory,
+		embedder:  newEmbedder(cfg.Embeddings),
 		close:     db.Close,
 	}), nil
+}
+
+// newEmbedder returns the embedder the settings name, or nil when they
+// turn embeddings off. The interface stays nil, not a nil *Client.
+func newEmbedder(cfg EmbeddingsConfig) port.Embedder {
+	if !cfg.Enabled() {
+		return nil
+	}
+	return embedhttp.New(embedhttp.Config{URL: cfg.URL, APIKey: cfg.APIKey, Model: cfg.Model})
 }
 
 // wire builds the use cases on top of the chosen adapters.
@@ -136,39 +145,56 @@ func wire(cfg Config, log *slog.Logger, st storage) *App {
 		Audit:    st.audit,
 		Clock:    clock,
 	})
-	return &App{
-		cfg:    cfg,
-		log:    log,
-		db:     st.db,
-		locker: st.locker,
-		Access: acc,
-		Knowledge: knowledge.NewService(knowledge.Deps{
-			Tx:        st.db,
-			Access:    acc,
-			Orgs:      st.access,
-			Users:     st.access,
-			Projects:  st.access,
-			Store:     st.knowledge,
-			Index:     st.records,
-			Proposals: st.records,
-			Notes:     st.records,
-			Locker:    st.locker,
-			Clock:     clock,
-			Logger:    log,
-		}),
-		Notes: note.NewService(note.Deps{
-			Tx: st.db, Access: acc, Notes: st.records, Clock: clock, Memory: st.memory, Locker: st.locker, Logger: log,
-		}),
-		Assembly: assembly.NewService(assembly.Deps{
-			Access: acc, Index: st.records, Notes: st.records, Users: st.access, Memory: st.memory, Logger: log,
-		}),
-		memory:  st.memory,
-		closeDB: st.close,
+	a := &App{cfg: cfg, log: log, db: st.db, locker: st.locker, closeDB: st.close, Access: acc}
+	a.Embeddings = embedding.NewService(embedding.Deps{
+		Vectors: st.records, Embedder: st.embedder, Locker: st.locker, Logger: log,
+	})
+	changed := func() {
+		a.changed.Store(true)
+		a.Embeddings.Changed()
 	}
+	a.Knowledge = knowledge.NewService(knowledge.Deps{
+		Tx:        st.db,
+		Access:    acc,
+		Orgs:      st.access,
+		Users:     st.access,
+		Projects:  st.access,
+		Store:     st.knowledge,
+		Index:     st.records,
+		Proposals: st.records,
+		Notes:     st.records,
+		Locker:    st.locker,
+		Clock:     clock,
+		Logger:    log,
+		Changed:   changed,
+	})
+	a.Notes = note.NewService(note.Deps{
+		Tx: st.db, Access: acc, Notes: st.records, Clock: clock, Logger: log, Changed: changed,
+	})
+	a.Assembly = assembly.NewService(assembly.Deps{
+		Access: acc, Index: st.records, Notes: st.records, Users: st.access,
+		Vectors: st.records, Embedder: st.embedder, Logger: log,
+	})
+	return a
 }
 
 // Close releases the App's resources.
-func (a *App) Close() { a.closeDB() }
+// Close releases the App's resources. In local mode, it first embeds what
+// this process changed, so that agents find it by meaning at once; that
+// waits at most closeSyncTimeout.
+func (a *App) Close() {
+	if a.home != "" && a.changed.Load() && a.Embeddings.Enabled() {
+		ctx, cancel := context.WithTimeout(context.Background(), closeSyncTimeout)
+		if _, err := a.Embeddings.Sync(ctx); err != nil {
+			a.log.Warn("could not embed the latest changes; they are embedded later", "error", err)
+		}
+		cancel()
+	}
+	a.closeDB()
+}
+
+// closeSyncTimeout bounds the embedding Close does in local mode.
+const closeSyncTimeout = 30 * time.Second
 
 // Migrate applies pending schema migrations.
 func (a *App) Migrate(ctx context.Context) error {
@@ -208,15 +234,14 @@ func (a *App) Serve(ctx context.Context) error {
 	if err := a.Knowledge.ReconcileAll(ctx); err != nil {
 		a.log.ErrorContext(ctx, "knowledge reconciliation failed", "error", err)
 	}
-	go a.reconcileLoop(ctx)
-	if a.memory != nil {
-		a.checkMemory(ctx)
-		go a.Notes.RunMemorySync(ctx, memorySyncInterval)
-	}
-
 	listener, err := net.Listen("tcp", a.cfg.HTTPAddr)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", a.cfg.HTTPAddr, err)
+	}
+	go a.reconcileLoop(ctx)
+	if a.Embeddings.Enabled() {
+		a.checkEmbedder(ctx)
+		go a.Embeddings.Run(ctx, embeddingSyncInterval)
 	}
 	srv := &http.Server{
 		Handler:           a.Handler(),
@@ -267,20 +292,17 @@ func (a *App) reconcileLoop(ctx context.Context) {
 	}
 }
 
-// memorySyncInterval is how often notes are copied to and removed from Mem0
+// embeddingSyncInterval is how often new sections and notes are embedded
 // when nothing else asks for it.
-const memorySyncInterval = time.Minute
+const embeddingSyncInterval = time.Minute
 
-// checkMemory logs whether the Mem0 server answers. The hub runs either
-// way: note search falls back to keywords until Mem0 is reachable.
-func (a *App) checkMemory(ctx context.Context) {
-	pinger, ok := a.memory.(interface{ Ping(context.Context) error })
-	if !ok {
+// checkEmbedder logs whether the embedder answers. The hub runs either way:
+// search uses keywords for whatever is not embedded yet.
+func (a *App) checkEmbedder(ctx context.Context) {
+	log := a.log.With("model", a.Embeddings.Model(), "url", a.cfg.Embeddings.URL)
+	if err := a.Embeddings.Check(ctx); err != nil {
+		log.WarnContext(ctx, "the embedder is not answering; search uses keywords until it does", "error", err)
 		return
 	}
-	if err := pinger.Ping(ctx); err != nil {
-		a.log.WarnContext(ctx, "mem0 is not reachable; notes are searched by keyword until it is", "url", a.cfg.Mem0URL, "error", err)
-		return
-	}
-	a.log.InfoContext(ctx, "mem0 connected; notes are searched by meaning and keyword", "url", a.cfg.Mem0URL)
+	log.InfoContext(ctx, "embeddings on; knowledge and notes are searched by meaning and keyword")
 }

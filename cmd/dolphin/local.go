@@ -123,6 +123,9 @@ Your agents share one project, %q. Agents read, add notes and propose
 changes; you approve them with: dolphin proposals, dolphin approve <id>.
 
 Next: dolphin connect
+
+Optional, to find knowledge by meaning as well as by words:
+  dolphin embeddings set --model nomic-embed-text --url http://localhost:11434/v1
 `, a.home, name, email, bootstrap.LocalProject)
 		},
 	}

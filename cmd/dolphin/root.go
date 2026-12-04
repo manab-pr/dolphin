@@ -31,6 +31,8 @@ type app struct {
 	sys       *system
 	// local is local mode's in-process hub, when a command opened it.
 	local *bootstrap.App
+	// getenv reads the environment, which tests replace.
+	getenv func(string) string
 }
 
 // Command groups, as shown in help.
@@ -45,7 +47,7 @@ const (
 
 // newRoot builds the command tree. Call the app's close after running it.
 func newRoot(getenv func(string) string, sys *system) (*cobra.Command, *app) {
-	a := &app{sys: sys}
+	a := &app{sys: sys, getenv: getenv}
 	root := &cobra.Command{
 		Use:   "dolphin",
 		Short: "Work with the team's shared engineering context",
@@ -115,14 +117,18 @@ DOLPHIN_URL, every command works on this machine's local store.`,
 		a.notesCmd(), a.noteCmd(), a.dismissCmd(),
 		a.whoamiCmd(), a.projectsCmd(), a.tokenCmd(),
 		a.usersCmd(), a.projectCmd(),
-		a.initCmd(), a.connectCmd(), a.disconnectCmd(), a.mcpCmd(), a.hubCmd(),
+		a.initCmd(), a.connectCmd(), a.disconnectCmd(), a.mcpCmd(), a.embeddingsCmd(), a.hubCmd(),
 	)
 	return root, a
 }
 
 // localOnly reports whether a command needs no hub client: local mode's
-// init and mcp open the local store themselves, and hub init sets up a hub.
+// init, mcp and embeddings open the local store themselves, and hub init
+// sets up a hub.
 func localOnly(cmd *cobra.Command) bool {
+	if p := cmd.Parent(); p != nil && p.Name() == "embeddings" {
+		return true
+	}
 	return cmd.Name() == "init" || cmd.Name() == "mcp"
 }
 

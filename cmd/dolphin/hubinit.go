@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -15,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/manab-pr/dolphin/deploy"
+	"github.com/manab-pr/dolphin/internal/bootstrap"
 	"github.com/manab-pr/dolphin/internal/domain"
 	"github.com/manab-pr/dolphin/internal/errmsg"
 )
@@ -35,11 +36,10 @@ type hubSetup struct {
 	domain, acmeEmail     string
 	port, httpsPort       int
 	version               string
-	mem0                  bool
-	embedKey, embedURL    string
 	org, orgName          string
 	adminEmail, adminName string
 	noStart               bool
+	embeddings            bootstrap.EmbeddingsConfig
 }
 
 func (a *app) hubCmd() *cobra.Command {
@@ -72,6 +72,9 @@ create a second admin.`,
   dolphin hub init --dir /srv/globex --project-name globex --port 8081 --https-port 8443 ...`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if s.embeddings.APIKey == "" {
+				s.embeddings.APIKey = a.getenv("DOLPHIN_EMBEDDINGS_API_KEY")
+			}
 			if err := a.askHubSetup(cmd, &s); err != nil {
 				return err
 			}
@@ -86,14 +89,14 @@ create a second admin.`,
 	f.IntVar(&s.port, "port", 8080, "port on 127.0.0.1 for the hub itself")
 	f.IntVar(&s.httpsPort, "https-port", 443, "HTTPS port, with --domain")
 	f.StringVar(&s.version, "version", "", "image version; default: this dolphin's version, or latest for a development build")
-	f.BoolVar(&s.mem0, "mem0", false, "also run Mem0, so agents find notes by meaning (needs an embedding endpoint)")
-	f.StringVar(&s.embedKey, "embeddings-key", "", "with --mem0: API key of the embedding endpoint (default OpenAI)")
-	f.StringVar(&s.embedURL, "embeddings-url", "", "with --mem0: an OpenAI-compatible embedding endpoint you run, instead of OpenAI")
 	f.StringVar(&s.org, "org", "", "short name of the first org, such as acme")
 	f.StringVar(&s.orgName, "org-name", "", "display name of the org")
 	f.StringVar(&s.adminEmail, "email", "", "email of the first admin")
 	f.StringVar(&s.adminName, "name", "", "name of the first admin")
 	f.BoolVar(&s.noStart, "no-start", false, "only write the files")
+	f.StringVar(&s.embeddings.Model, "embeddings-model", "", "find knowledge by meaning with this embedding model, such as text-embedding-3-small")
+	f.StringVar(&s.embeddings.URL, "embeddings-url", "", "OpenAI-compatible embeddings API (default OpenAI's); for Ollama on this server: http://host.docker.internal:11434/v1")
+	f.StringVar(&s.embeddings.APIKey, "embeddings-key", "", "API key of the embeddings API (env DOLPHIN_EMBEDDINGS_API_KEY)")
 	return cmd
 }
 
@@ -133,11 +136,6 @@ func (a *app) askHubSetup(cmd *cobra.Command, s *hubSetup) error {
 	}
 	for _, q := range questions {
 		if err := ask(q.v, q.flag, q.q, q.required); err != nil {
-			return err
-		}
-	}
-	if s.mem0 && s.embedKey == "" && s.embedURL == "" {
-		if err := ask(&s.embedKey, "embeddings-key", "OpenAI API key for Mem0's embeddings", true); err != nil {
 			return err
 		}
 	}
@@ -196,7 +194,13 @@ func (s *hubSetup) validate() error {
 	if !versionPattern.MatchString(s.version) {
 		return fmt.Errorf(errmsg.HubInitBadValue, "--version", s.version)
 	}
-	for flag, v := range map[string]string{"--embeddings-key": s.embedKey, "--embeddings-url": s.embedURL} {
+	emb, err := s.embeddings.Check()
+	if err != nil {
+		return err
+	}
+	s.embeddings = emb
+	// The values go into .env unquoted.
+	for flag, v := range map[string]string{"--embeddings-model": emb.Model, "--embeddings-url": emb.URL, "--embeddings-key": emb.APIKey} {
 		if strings.ContainsAny(v, " \t\r\n\"'$`\\#") {
 			return fmt.Errorf(errmsg.HubInitBadValue, flag, "(hidden)")
 		}
@@ -259,6 +263,13 @@ func (a *app) hubInit(ctx context.Context, s hubSetup) error {
 		if err := a.printf("  kept as they were: %s\n", strings.Join(kept, ", ")); err != nil {
 			return err
 		}
+	}
+	if slices.Contains(kept, ".env") && s.embeddings.Enabled() {
+		// Settings are only written to a new .env.
+		if err := a.printf("  --embeddings-* are not applied to the existing .env: set DOLPHIN_EMBEDDINGS_* in it, then run docker compose up -d\n"); err != nil {
+			return err
+		}
+		s.embeddings = bootstrap.EmbeddingsConfig{}
 	}
 	if s.noStart {
 		return a.printf("\nStart it with: cd %s && docker compose up -d --wait\n", dir)
@@ -343,6 +354,12 @@ In %s:
   ./restore.sh <db> <data>     # restore
 Upgrade: set DOLPHIN_VERSION in .env, then: docker compose pull && docker compose up -d
 `, dir)
+	if s.embeddings.Enabled() {
+		fmt.Fprintf(&b, `
+Embeddings: %s at %s. The text of your documents, notes and searches goes
+there. If search does not find things by meaning, see: docker compose logs hub
+`, s.embeddings.Model, s.embeddings.URL)
+	}
 	return a.printf("%s", b.String())
 }
 
@@ -387,28 +404,16 @@ DOLPHIN_TLS=%s
 DOLPHIN_HTTPS_PORT=%d
 `, s.domain, tls, s.httpsPort)
 	}
-	if s.mem0 {
-		profiles = append(profiles, "mem0")
-		key, err := secret()
-		if err != nil {
-			return nil, err
-		}
-		jwt, err := secret()
-		if err != nil {
-			return nil, err
-		}
+	if s.embeddings.Enabled() {
 		fmt.Fprintf(&b, `
-# Mem0, so agents find notes by meaning; see docs/mem0.md. Note text goes to
-# the embedding endpoint: OpenAI unless MEM0_OPENAI_BASE_URL says otherwise.
-DOLPHIN_MEM0_URL=http://mem0:8000
-MEM0_API_KEY=%s
-MEM0_JWT_SECRET=%s
-MEM0_OPENAI_API_KEY=%s
-MEM0_OPENAI_BASE_URL=%s
-MEM0_EMBEDDER_MODEL=text-embedding-3-small
-`, key, jwt, cmp.Or(s.embedKey, "unused"), s.embedURL)
+# Find knowledge and notes by meaning. The text of documents, notes and
+# searches goes to this OpenAI-compatible API.
+DOLPHIN_EMBEDDINGS_MODEL=%s
+DOLPHIN_EMBEDDINGS_URL=%s
+DOLPHIN_EMBEDDINGS_API_KEY=%s
+`, s.embeddings.Model, s.embeddings.URL, s.embeddings.APIKey)
 	}
-	fmt.Fprintf(&b, "\n# Optional parts: tls, mem0.\nCOMPOSE_PROFILES=%s\n", strings.Join(profiles, ","))
+	fmt.Fprintf(&b, "\n# Optional parts: tls.\nCOMPOSE_PROFILES=%s\n", strings.Join(profiles, ","))
 	return b.Bytes(), nil
 }
 

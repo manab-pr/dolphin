@@ -31,6 +31,10 @@ type Deps struct {
 	Locker    port.Locker
 	Clock     port.Clock
 	Logger    *slog.Logger
+	// Changed, when set, is called after the search index changes, so
+	// that what depends on it, such as embeddings, can catch up. It must
+	// not block.
+	Changed func()
 }
 
 // Service implements the knowledge use cases.
@@ -39,7 +43,12 @@ type Service struct {
 }
 
 // NewService returns the knowledge use cases wired to their ports.
-func NewService(d Deps) *Service { return &Service{d: d} }
+func NewService(d Deps) *Service {
+	if d.Changed == nil {
+		d.Changed = func() {}
+	}
+	return &Service{d: d}
+}
 
 // lockKey names the lock that serialises every change to an org's
 // knowledge history and proposal decisions.
@@ -502,6 +511,7 @@ func (s *Service) Approve(ctx context.Context, p domain.Principal, id domain.ID,
 		// The change is in the history; the reconciler records it later.
 		return domain.Proposal{}, fmt.Errorf("proposal %s was committed as %s but recording it failed; it will be reconciled: %w", id, rev, err)
 	}
+	s.d.Changed()
 	prop.Status, prop.ReviewedBy, prop.ReviewNote, prop.CommitRevision, prop.DecidedAt = decision.Status, decision.ReviewedBy, note, rev, &decision.At
 	return prop, nil
 }
@@ -695,7 +705,7 @@ func (s *Service) reconcileLocked(ctx context.Context, orgID domain.ID) error {
 	if err != nil {
 		return fmt.Errorf("read knowledge log: %w", err)
 	}
-	return s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		for _, c := range commits {
 			if c.ProposalID == nil {
 				continue
@@ -734,6 +744,11 @@ func (s *Service) reconcileLocked(ctx context.Context, orgID domain.ID) error {
 		}
 		return s.reindex(ctx, orgID, head)
 	})
+	if err != nil {
+		return err
+	}
+	s.d.Changed()
+	return nil
 }
 
 // reindex rebuilds the org's search index from the knowledge at revision.

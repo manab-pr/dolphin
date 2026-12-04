@@ -23,6 +23,14 @@ What to know:
 
 - **Where data lives.** Approved documents are a Git repository in `~/.dolphin/knowledge`; everything else is in `~/.dolphin/dolphin.db`. Back up the whole directory. To keep it elsewhere, set `DOLPHIN_HOME` before `dolphin init` and `dolphin connect`.
 - **How agents start it.** Each agent runs `dolphin mcp` itself; there is no server to keep running. If you move or reinstall the `dolphin` binary somewhere else, run `dolphin connect` again.
+- **Search by meaning (optional).** With an embedding model, agents find documents and notes by meaning as well as by words. With [Ollama](https://ollama.com), nothing leaves your machine:
+
+  ```sh
+  ollama pull nomic-embed-text
+  dolphin embeddings set --model nomic-embed-text --url http://localhost:11434/v1
+  ```
+
+  For OpenAI, run `DOLPHIN_EMBEDDINGS_API_KEY=sk-... dolphin embeddings set --model text-embedding-3-small`; the text of your documents, notes and searches then goes to OpenAI. `set` tries the API before saving it, embeds everything, and keeps the settings in `~/.dolphin/embeddings.json` (mode 0600). After that, new notes and documents are embedded as they arrive. `dolphin embeddings status` shows what is in use, and `dolphin embeddings off` goes back to keywords.
 - **Moving to a team hub later.** Set `DOLPHIN_URL` and `DOLPHIN_TOKEN`, then run `dolphin connect` again. Local mode's data stays where it is. There is no import yet; push the documents you want to keep as proposals.
 
 The rest of this guide describes a team hub. Everything in it also works in local mode, except managing people and tokens, which you do not need.
@@ -170,7 +178,7 @@ Send Alice her token privately, together with the hub's URL and this guide.
 
 - **No secrets.** No passwords, API keys, tokens or private keys in notes or documents. Write "the key is in Vault at `payments/sandbox`", not the key.
 - **No customer data.**
-- **Remember where text goes.** The hub runs on your infrastructure. But whatever it sends to an agent goes to that agent's model provider, and with Mem0 turned on, note text also goes to the configured embedding service ([mem0.md](mem0.md)). Keep each project's members to the people and agents that need it.
+- **Remember where text goes.** The hub runs on your infrastructure. But whatever it sends to an agent goes to that agent's model provider. Keep each project's members to the people and agents that need it.
 
 ## Troubleshooting
 

@@ -63,6 +63,8 @@ type env struct {
 	// is a contributor using an agent token.
 	approver, lead, dev domain.Principal
 	clock               *clock
+	// changes counts calls to the services' Changed hooks.
+	changes int
 }
 
 func newEnv(t *testing.T) *env {
@@ -80,12 +82,13 @@ func newEnv(t *testing.T) *env {
 	proposals := &flakyProposals{ProposalRepo: store}
 	e := &env{
 		t: t, store: store, git: git, proposals: proposals, access: acc, clock: clk,
-		knowledge: knowledge.NewService(knowledge.Deps{
-			Tx: store, Access: acc, Orgs: store, Users: store, Projects: store, Store: git, Index: store,
-			Proposals: proposals, Notes: store, Locker: locallock.New(), Clock: clk, Logger: slog.New(slog.DiscardHandler),
-		}),
-		notes: note.NewService(note.Deps{Tx: store, Access: acc, Notes: store, Clock: clk}),
 	}
+	e.knowledge = knowledge.NewService(knowledge.Deps{
+		Tx: store, Access: acc, Orgs: store, Users: store, Projects: store, Store: git, Index: store,
+		Proposals: proposals, Notes: store, Locker: locallock.New(), Clock: clk, Logger: slog.New(slog.DiscardHandler),
+		Changed: func() { e.changes++ },
+	})
+	e.notes = note.NewService(note.Deps{Tx: store, Access: acc, Notes: store, Clock: clk, Changed: func() { e.changes++ }})
 	res, err := acc.Bootstrap(ctx, access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "root@acme.test", Name: "Root"})
 	if err != nil {
 		t.Fatal(err)
