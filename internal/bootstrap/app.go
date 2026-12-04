@@ -46,16 +46,55 @@ func NewLogger(cfg Config, w io.Writer) *slog.Logger {
 type App struct {
 	cfg Config
 	log *slog.Logger
-	db  *postgres.DB
+	db  database
 	// memory is nil when Mem0 is off.
-	memory    port.NoteMemory
+	memory port.NoteMemory
+	// home is the directory of a local-mode App, and empty for the hub.
+	home      string
+	locker    port.Locker
+	closeDB   func()
 	Access    *access.Service
 	Knowledge *knowledge.Service
 	Notes     *note.Service
 	Assembly  *assembly.Service
 }
 
-// New connects to storage and wires the use cases. Call Close when done.
+// database is what the App needs from its database besides the ports.
+type database interface {
+	port.Transactor
+	Ping(ctx context.Context) error
+	Migrate(ctx context.Context) (int, error)
+}
+
+// accessStore and recordStore are the ports one database adapter provides.
+type accessStore interface {
+	port.OrgRepo
+	port.UserRepo
+	port.ProjectRepo
+	port.MembershipRepo
+	port.TokenRepo
+}
+
+type recordStore interface {
+	port.SearchIndex
+	port.ProposalRepo
+	port.NoteStore
+}
+
+// storage is one choice of adapters for the App.
+type storage struct {
+	db        database
+	access    accessStore
+	audit     port.AuditLog
+	records   recordStore
+	knowledge port.KnowledgeStore
+	locker    port.Locker
+	memory    port.NoteMemory // nil when off
+	close     func()
+}
+
+// New connects to PostgreSQL and wires the hub's use cases. Call Close
+// when done.
 func New(ctx context.Context, cfg Config, log *slog.Logger) (*App, error) {
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -66,58 +105,70 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*App, error) {
 		db.Close()
 		return nil, err
 	}
-	store := postgres.NewAccessStore(db)
-	records := postgres.NewKnowledgeStore(db)
-	clock := systemClock{}
-	locker := locallock.New()
-
 	// The interface stays nil, not a nil *mem0.Client, when Mem0 is off.
 	var memory port.NoteMemory
 	if cfg.Mem0URL != "" {
 		memory = mem0.New(mem0.Config{URL: cfg.Mem0URL, APIKey: cfg.Mem0APIKey})
 	}
+	records := postgres.NewKnowledgeStore(db)
+	return wire(cfg, log, storage{
+		db:        db,
+		access:    postgres.NewAccessStore(db),
+		audit:     postgres.NewAuditLog(db),
+		records:   records,
+		knowledge: repos,
+		locker:    locallock.New(),
+		memory:    memory,
+		close:     db.Close,
+	}), nil
+}
 
+// wire builds the use cases on top of the chosen adapters.
+func wire(cfg Config, log *slog.Logger, st storage) *App {
+	clock := systemClock{}
 	acc := access.NewService(access.Deps{
-		Tx:       db,
-		Orgs:     store,
-		Users:    store,
-		Projects: store,
-		Members:  store,
-		Tokens:   store,
-		Audit:    postgres.NewAuditLog(db),
+		Tx:       st.db,
+		Orgs:     st.access,
+		Users:    st.access,
+		Projects: st.access,
+		Members:  st.access,
+		Tokens:   st.access,
+		Audit:    st.audit,
 		Clock:    clock,
 	})
 	return &App{
 		cfg:    cfg,
 		log:    log,
-		db:     db,
+		db:     st.db,
+		locker: st.locker,
 		Access: acc,
 		Knowledge: knowledge.NewService(knowledge.Deps{
-			Tx:        db,
+			Tx:        st.db,
 			Access:    acc,
-			Orgs:      store,
-			Users:     store,
-			Projects:  store,
-			Store:     repos,
-			Index:     records,
-			Proposals: records,
-			Notes:     records,
-			Locker:    locker,
+			Orgs:      st.access,
+			Users:     st.access,
+			Projects:  st.access,
+			Store:     st.knowledge,
+			Index:     st.records,
+			Proposals: st.records,
+			Notes:     st.records,
+			Locker:    st.locker,
 			Clock:     clock,
 			Logger:    log,
 		}),
 		Notes: note.NewService(note.Deps{
-			Tx: db, Access: acc, Notes: records, Clock: clock, Memory: memory, Locker: locker, Logger: log,
+			Tx: st.db, Access: acc, Notes: st.records, Clock: clock, Memory: st.memory, Locker: st.locker, Logger: log,
 		}),
 		Assembly: assembly.NewService(assembly.Deps{
-			Access: acc, Index: records, Notes: records, Users: store, Memory: memory, Logger: log,
+			Access: acc, Index: st.records, Notes: st.records, Users: st.access, Memory: st.memory, Logger: log,
 		}),
-		memory: memory,
-	}, nil
+		memory:  st.memory,
+		closeDB: st.close,
+	}
 }
 
-// Close releases the hub's resources.
-func (a *App) Close() { a.db.Close() }
+// Close releases the App's resources.
+func (a *App) Close() { a.closeDB() }
 
 // Migrate applies pending schema migrations.
 func (a *App) Migrate(ctx context.Context) error {

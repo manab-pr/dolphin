@@ -4,6 +4,29 @@ dolphin keeps everyone's AI agents working from the same engineering knowledge. 
 
 This guide is for the people who use it day to day. Operators who run the hub should read [operations.md](operations.md).
 
+## On your own (local mode)
+
+You do not need a hub to use dolphin alone. It can keep everything in `~/.dolphin` on your machine:
+
+```sh
+dolphin init       # once; uses your git name and email, kept on this machine
+dolphin connect    # adds dolphin to every agent it finds
+```
+
+Restart your agents. From then on:
+
+- **Agents share knowledge.** What one agent learns (`add_note`), the others see on their next `get_context`.
+- **Agents propose; you approve.** Changes to approved documents wait for you: `dolphin proposals`, `dolphin review <id>`, then `dolphin approve <id>`. You may approve your own proposals, but agents can never approve.
+- **Every command works.** Without `DOLPHIN_URL`, `dolphin` uses the local store, and there is only one project, so `-p` is never needed.
+
+What to know:
+
+- **Where data lives.** Approved documents are a Git repository in `~/.dolphin/knowledge`; everything else is in `~/.dolphin/dolphin.db`. Back up the whole directory. To keep it elsewhere, set `DOLPHIN_HOME` before `dolphin init` and `dolphin connect`.
+- **How agents start it.** Each agent runs `dolphin mcp` itself; there is no server to keep running. If you move or reinstall the `dolphin` binary somewhere else, run `dolphin connect` again.
+- **Moving to a team hub later.** Set `DOLPHIN_URL` and `DOLPHIN_TOKEN`, then run `dolphin connect` again. Local mode's data stays where it is. There is no import yet; push the documents you want to keep as proposals.
+
+The rest of this guide describes a team hub. Everything in it also works in local mode, except managing people and tokens, which you do not need.
+
 ## The three things in the hub
 
 | | What it is | Who can change it | What agents do with it |
@@ -153,6 +176,7 @@ Send Alice her token privately, together with the hub's URL and this guide.
 
 | You see | It means | Do this |
 |---|---|---|
+| `no hub given and dolphin is not set up on this machine` | Neither `DOLPHIN_URL` nor local mode is set up. | Set `DOLPHIN_URL` for your team's hub, or run `dolphin init` to use dolphin on your own. |
 | `DOLPHIN_TOKEN is not set` | The CLI has no token. | Export `DOLPHIN_TOKEN`, or pass `--token`. |
 | `unauthenticated` | The token is wrong, revoked or expired. | Ask for a new one, or issue one with your human token. |
 | `this needs the approver role in project "core"` | Your role is too low for that. | Ask a project admin. |
@@ -174,7 +198,8 @@ dolphin rm <id|path> [--rationale R]
 dolphin proposals [--status S]                 dolphin review | approve | reject | withdraw <id>
 dolphin notes [--status S]                     dolphin note <text> [--tags a,b]
 dolphin dismiss <note-id> [--reason R]
-dolphin connect | disconnect [agent...]         dolphin token issue | list | revoke
+dolphin init                                    dolphin connect | disconnect [agent...]
+dolphin token issue | list | revoke
 dolphin users [add]                            dolphin project create | members | add-member | remove-member
 ```
 

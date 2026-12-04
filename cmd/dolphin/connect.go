@@ -70,6 +70,9 @@ into a repository.`,
 			if cmd.Flags().Changed("project") {
 				project = a.project
 			}
+			if a.local != nil {
+				return a.connectLocal(cmd, targets, name, instructions, dryRun)
+			}
 			srv := mcpServer{name: name, url: strings.TrimRight(a.url, "/") + "/mcp"}
 			if dryRun {
 				return a.planConnect(targets, srv, project, instructions)
@@ -134,9 +137,11 @@ disconnects every supported agent it finds.`,
 			if err != nil {
 				return err
 			}
-			existing, err := a.myTokens(cmd.Context())
-			if err != nil {
-				return err
+			var existing []dto.Token
+			if a.local == nil {
+				if existing, err = a.myTokens(cmd.Context()); err != nil {
+					return err
+				}
 			}
 			var failed []error
 			for _, k := range targets {
@@ -145,6 +150,16 @@ disconnects every supported agent it finds.`,
 				cancel()
 				if err != nil {
 					failed = append(failed, fmt.Errorf("%s: %w", k.name, err))
+					continue
+				}
+				if a.local != nil {
+					if _, err := a.local.ForgetLocalAgent(cmd.Context(), k.id); err != nil {
+						failed = append(failed, fmt.Errorf("%s: %w", k.name, err))
+						continue
+					}
+					if err := a.printf("%s: removed %q\n", k.name, name); err != nil {
+						return err
+					}
 					continue
 				}
 				revoked, err := a.revokeLabelled(cmd.Context(), existing, a.tokenLabel(k, name), "")
@@ -161,6 +176,76 @@ disconnects every supported agent it finds.`,
 	}
 	cmd.Flags().StringVar(&name, "name", defaultServerName, "the server's name in the agents' configuration")
 	return cmd
+}
+
+// connectLocal adds local mode to each agent: the agent starts
+// `dolphin mcp` itself, with a token of its own that the local store keeps.
+func (a *app) connectLocal(cmd *cobra.Command, targets []agentKind, name string, instructions, dryRun bool) error {
+	if cmd.Flags().Changed("project") {
+		return errors.New(errmsg.LocalOneProject)
+	}
+	exe, err := a.sys.executable()
+	if err != nil {
+		return err
+	}
+	server := func(k agentKind) mcpServer {
+		args := []string{"mcp", "--agent", k.id}
+		// Agents started from a desktop do not see the shell's
+		// environment, so a custom directory is passed explicitly.
+		if a.home != a.sys.defaultHome() {
+			args = append(args, "--home", a.home)
+		}
+		return mcpServer{name: name, command: exe, args: args}
+	}
+	if dryRun {
+		rows := make([][]string, 0, len(targets))
+		for _, k := range targets {
+			srv := server(k)
+			rows = append(rows, []string{k.name, k.where(a.sys), strings.Join(append([]string{srv.command}, srv.args...), " ")})
+		}
+		if err := a.printf("Would connect to the local store in %s, as server %q:\n", a.home, name); err != nil {
+			return err
+		}
+		if err := a.table([]string{"AGENT", "CONFIGURATION", "COMMAND"}, rows); err != nil {
+			return err
+		}
+		if instructions {
+			return a.printf("Instructions would be added to %s.\n", strings.Join(instructionFiles(targets), " and "))
+		}
+		return nil
+	}
+	var failed []error
+	rows := make([][]string, 0, len(targets))
+	for _, k := range targets {
+		// The token is issued now, so that the agent's first start does
+		// not wait for it.
+		_, err := a.local.LocalAgentToken(cmd.Context(), k.id)
+		if err == nil {
+			ctx, cancel := context.WithTimeout(cmd.Context(), agentTimeout)
+			err = k.add(ctx, a.sys, server(k))
+			cancel()
+		}
+		if err != nil {
+			failed = append(failed, fmt.Errorf("%s: %w", k.name, err))
+			rows = append(rows, []string{k.name, "failed", ""})
+			continue
+		}
+		rows = append(rows, []string{k.name, "connected", k.where(a.sys)})
+	}
+	if err := a.table([]string{"AGENT", "RESULT", "CONFIGURATION"}, rows); err != nil {
+		return err
+	}
+	if instructions {
+		if err := a.writeInstructions(targets); err != nil {
+			failed = append(failed, err)
+		}
+	}
+	if len(failed) < len(targets) {
+		if err := a.printf("\nRestart agents that are running. They share the local store in %s.\n", a.home); err != nil {
+			return err
+		}
+	}
+	return errors.Join(failed...)
 }
 
 // targets resolves the agents named on the command line, or finds the

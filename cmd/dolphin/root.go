@@ -5,26 +5,32 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
+	"github.com/manab-pr/dolphin/internal/bootstrap"
 	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-const defaultURL = "http://localhost:8080"
-
 // app holds what every command shares: the global flags and, once they are
 // parsed, the API client.
 type app struct {
 	url, token, project string
-	client              *client
-	out                 io.Writer
-	sys                 *system
+	// home is local mode's directory.
+	home string
+	// flagToken is --token as given, before DOLPHIN_TOKEN fills it in.
+	flagToken string
+	client    *client
+	out       io.Writer
+	sys       *system
+	// local is local mode's in-process hub, when a command opened it.
+	local *bootstrap.App
 }
 
 // Command groups, as shown in help.
@@ -37,19 +43,20 @@ const (
 	groupSetup     = "setup"
 )
 
-func newRootCmd(getenv func(string) string) *cobra.Command {
-	return newRoot(getenv, osSystem(getenv))
-}
-
-func newRoot(getenv func(string) string, sys *system) *cobra.Command {
+// newRoot builds the command tree. Call the app's close after running it.
+func newRoot(getenv func(string) string, sys *system) (*cobra.Command, *app) {
 	a := &app{sys: sys}
 	root := &cobra.Command{
 		Use:   "dolphin",
 		Short: "Work with the team's shared engineering context",
-		Long: `dolphin reads and proposes changes to your team's approved knowledge,
-reviews proposals, and shares notes, through the dolphin hub.
+		Long: `dolphin reads and proposes changes to approved knowledge, reviews
+proposals, and shares notes, for you and your AI agents.
 
-Set DOLPHIN_URL, DOLPHIN_TOKEN and DOLPHIN_PROJECT, or pass the flags.`,
+With a team hub: set DOLPHIN_URL and DOLPHIN_TOKEN (and DOLPHIN_PROJECT,
+or pass the flags).
+
+On your own: run ` + "`dolphin init`" + ` once, then ` + "`dolphin connect`" + `. Without
+DOLPHIN_URL, every command works on this machine's local store.`,
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -60,8 +67,26 @@ Set DOLPHIN_URL, DOLPHIN_TOKEN and DOLPHIN_PROJECT, or pass the flags.`,
 			}
 			// Environment values are read here, not used as flag defaults,
 			// so that help never prints a token.
+			a.url = cmp.Or(a.url, getenv("DOLPHIN_URL"))
+			a.flagToken = a.token
 			a.token = cmp.Or(a.token, getenv("DOLPHIN_TOKEN"))
 			a.project = cmp.Or(a.project, getenv("DOLPHIN_PROJECT"))
+			home, err := filepath.Abs(cmp.Or(a.home, getenv("DOLPHIN_HOME"), a.sys.defaultHome()))
+			if err != nil {
+				return err
+			}
+			a.home = home
+			if localOnly(cmd) {
+				return nil
+			}
+			if a.url == "" {
+				c, err := a.localClient(cmd)
+				if err != nil {
+					return err
+				}
+				a.client = c
+				return nil
+			}
 			c, err := newClient(a.url, a.token)
 			if err != nil {
 				return err
@@ -71,7 +96,8 @@ Set DOLPHIN_URL, DOLPHIN_TOKEN and DOLPHIN_PROJECT, or pass the flags.`,
 		},
 	}
 	pf := root.PersistentFlags()
-	pf.StringVar(&a.url, "url", cmp.Or(getenv("DOLPHIN_URL"), defaultURL), "the hub's address (env DOLPHIN_URL)")
+	pf.StringVar(&a.url, "url", "", "the team hub's address (env DOLPHIN_URL); without it, dolphin uses the local store")
+	pf.StringVar(&a.home, "home", "", "the local store's directory (env DOLPHIN_HOME; default ~/.dolphin)")
 	pf.StringVar(&a.token, "token", "", "your token (env DOLPHIN_TOKEN; prefer the variable, flags show in the process list)")
 	pf.StringVarP(&a.project, "project", "p", "", "project slug (env DOLPHIN_PROJECT)")
 
@@ -89,9 +115,14 @@ Set DOLPHIN_URL, DOLPHIN_TOKEN and DOLPHIN_PROJECT, or pass the flags.`,
 		a.notesCmd(), a.noteCmd(), a.dismissCmd(),
 		a.whoamiCmd(), a.projectsCmd(), a.tokenCmd(),
 		a.usersCmd(), a.projectCmd(),
-		a.connectCmd(), a.disconnectCmd(),
+		a.initCmd(), a.connectCmd(), a.disconnectCmd(), a.mcpCmd(),
 	)
-	return root
+	return root, a
+}
+
+// localOnly reports whether a command always works on the local store.
+func localOnly(cmd *cobra.Command) bool {
+	return cmd.Name() == "init" || cmd.Name() == "mcp"
 }
 
 // offline reports whether a command works without the hub, such as shell
@@ -106,8 +137,12 @@ func offline(cmd *cobra.Command) bool {
 	return false
 }
 
-// requireProject returns the project from --project or DOLPHIN_PROJECT.
+// requireProject returns the project from --project or DOLPHIN_PROJECT;
+// local mode has one project, which needs no naming.
 func (a *app) requireProject() (string, error) {
+	if a.project == "" && a.local != nil {
+		return bootstrap.LocalProject, nil
+	}
 	if a.project == "" {
 		return "", errors.New(errmsg.ProjectNotSet)
 	}

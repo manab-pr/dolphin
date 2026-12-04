@@ -23,6 +23,8 @@ type system struct {
 	// run executes a program and returns its combined output.
 	run      func(ctx context.Context, name string, args ...string) (string, error)
 	hostname func() (string, error)
+	// executable is the path agents should start dolphin with.
+	executable func() (string, error)
 }
 
 func osSystem(getenv func(string) string) *system {
@@ -35,14 +37,42 @@ func osSystem(getenv func(string) string) *system {
 			out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 			return string(out), err
 		},
-		hostname: os.Hostname,
+		hostname:   os.Hostname,
+		executable: executablePath,
 	}
 }
 
-// mcpServer is the entry connect writes into an agent's configuration.
+// executablePath prefers the path on PATH, such as /opt/homebrew/bin/dolphin,
+// which survives upgrades, over the file it points to.
+func executablePath() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if onPath, err := exec.LookPath("dolphin"); err == nil {
+		a, errA := os.Stat(onPath)
+		b, errB := os.Stat(exe)
+		if errA == nil && errB == nil && os.SameFile(a, b) {
+			return filepath.Abs(onPath)
+		}
+	}
+	return exe, nil
+}
+
+// mcpServer is the entry connect writes into an agent's configuration:
+// either a hub's URL with a token, or, in local mode, a command the agent
+// starts.
 type mcpServer struct {
 	name, url, token string
+	command          string
+	args             []string
 }
+
+// stdio reports whether the agent starts the server itself.
+func (s mcpServer) stdio() bool { return s.command != "" }
+
+// commandLine is the command and its arguments, after "--".
+func (s mcpServer) commandLine() []string { return append([]string{"--", s.command}, s.args...) }
 
 func (s mcpServer) authHeader() string { return "Authorization: Bearer " + s.token }
 
@@ -70,6 +100,9 @@ var agentKinds = []agentKind{
 			// claude refuses to add a server that exists; remove it first.
 			// A failure here is fine: the add below reports any real problem.
 			_, _ = s.run(ctx, "claude", "mcp", "remove", "--scope", "user", srv.name)
+			if srv.stdio() {
+				return runTool(ctx, s, "claude", append([]string{"mcp", "add", "--scope", "user", srv.name}, srv.commandLine()...)...)
+			}
 			// --header takes several values, so it must come last.
 			return runTool(ctx, s, "claude", "mcp", "add", "--scope", "user", "--transport", "http",
 				srv.name, srv.url, "--header", srv.authHeader())
@@ -106,6 +139,9 @@ var agentKinds = []agentKind{
 		installed: onPath("agy"),
 		add: func(ctx context.Context, s *system, srv mcpServer) error {
 			// agy adds or updates. Its flags must come before the name.
+			if srv.stdio() {
+				return runTool(ctx, s, "agy", append([]string{"mcp", "add", srv.name}, srv.commandLine()...)...)
+			}
 			return runTool(ctx, s, "agy", "mcp", "add", "--header", srv.authHeader(), srv.name, srv.url)
 		},
 		remove: func(ctx context.Context, s *system, name string) error {
@@ -167,6 +203,10 @@ func addCodex(ctx context.Context, s *system, srv mcpServer) error {
 	if err := runRemove(ctx, s, "codex", "mcp", "remove", srv.name); err != nil {
 		return err
 	}
+	if srv.stdio() {
+		// Codex's CLI writes a command entry itself.
+		return runTool(ctx, s, "codex", append([]string{"mcp", "add", srv.name}, srv.commandLine()...)...)
+	}
 	path, err := resolve(codexConfig(s))
 	if err != nil {
 		return err
@@ -206,13 +246,19 @@ func tomlString(v string) string {
 func cursorConfig(s *system) string { return filepath.Join(s.home, ".cursor", "mcp.json") }
 
 type cursorServer struct {
-	URL     string            `json:"url"`
-	Headers map[string]string `json:"headers"`
+	URL     string            `json:"url,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Command string            `json:"command,omitempty"`
+	Args    []string          `json:"args,omitempty"`
 }
 
 func addCursor(_ context.Context, s *system, srv mcpServer) error {
 	return editCursor(s, func(servers map[string]jsontext.Value) error {
-		raw, err := json.Marshal(cursorServer{URL: srv.url, Headers: map[string]string{"Authorization": "Bearer " + srv.token}})
+		entry := cursorServer{URL: srv.url, Headers: map[string]string{"Authorization": "Bearer " + srv.token}}
+		if srv.stdio() {
+			entry = cursorServer{Command: srv.command, Args: srv.args}
+		}
+		raw, err := json.Marshal(entry)
 		if err != nil {
 			return err
 		}

@@ -7,9 +7,21 @@ A self-hosted context hub that keeps every developer's AI agents in sync: shared
 - **Context assembly** gives an agent the pinned documents, the best-matching approved sections and the relevant notes for its task, with citations, within a size budget.
 - **Access control and audit**: org, project and role permissions, separate agent and human tokens, and an audit log of every change and every read.
 
-Everything runs on your infrastructure: one Go binary and PostgreSQL. No model is needed. Optionally, [Mem0](docs/mem0.md) lets agents find notes by meaning.
+Everything runs on your infrastructure: for a team, one Go binary and PostgreSQL; for one person, the `dolphin` binary alone. No model is needed. Optionally, [Mem0](docs/mem0.md) lets agents find notes by meaning.
 
-## Quick start
+## On your own
+
+For one person whose agents should share what they learn, with no server:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | sh
+dolphin init       # sets up ~/.dolphin
+dolphin connect    # adds it to Claude Code, Codex, Cursor and Antigravity
+```
+
+Your agents now share approved knowledge and notes on this machine. They propose changes; you approve them with `dolphin proposals` and `dolphin approve`. See [the user guide](docs/user-guide.md#on-your-own-local-mode).
+
+## For a team
 
 Needs Docker and [Task](https://taskfile.dev).
 

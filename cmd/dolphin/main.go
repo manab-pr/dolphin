@@ -4,9 +4,10 @@
 //
 // Configuration, each overridable by a flag:
 //
-//	DOLPHIN_URL      the hub's address (--url; default http://localhost:8080)
-//	DOLPHIN_TOKEN    your token (--token)
+//	DOLPHIN_URL      the team hub's address (--url); without it, local mode
+//	DOLPHIN_TOKEN    your token for the hub (--token)
 //	DOLPHIN_PROJECT  the project to use (--project)
+//	DOLPHIN_HOME     local mode's directory (--home; default ~/.dolphin)
 package main
 
 import (
@@ -19,7 +20,9 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := newRootCmd(os.Getenv).ExecuteContext(ctx)
+	root, a := newRoot(os.Getenv, osSystem(os.Getenv))
+	err := root.ExecuteContext(ctx)
+	a.close()
 	stop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dolphin:", err)

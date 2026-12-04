@@ -2,7 +2,9 @@ package errmsg
 
 // The dolphin and hub command-line tools.
 const (
-	TokenNotSet = "DOLPHIN_TOKEN is not set; give --token or ask an admin for a human token"
+	TokenNotSet     = "DOLPHIN_TOKEN is not set; give --token or ask an admin for a human token"
+	LocalOneProject = "local mode has one project; -p applies only to a team hub"
+	NoHubOrLocal    = "no hub given and dolphin is not set up on this machine: set DOLPHIN_URL to use your team's hub, or run dolphin init to use dolphin on your own"
 	// HubURLInvalid: the URL.
 	HubURLInvalid = "%q is not an http(s) URL; give --url or set DOLPHIN_URL"
 	ProjectNotSet = "give --project or set DOLPHIN_PROJECT"

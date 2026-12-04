@@ -122,7 +122,8 @@ func runWith(t *testing.T, hub *fakeHub, env map[string]string, sys *system, arg
 	if sys == nil {
 		sys = osSystem(getenv)
 	}
-	cmd := newRoot(getenv, sys)
+	cmd, a := newRoot(getenv, sys)
+	t.Cleanup(a.close)
 	cmd.SetOut(&out)
 	cmd.SetErr(io.Discard)
 	cmd.SetArgs(args)
