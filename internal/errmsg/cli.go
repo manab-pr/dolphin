@@ -15,4 +15,17 @@ const (
 	FlagOneOf = "--%s must be one of %s, got %q"
 	// DaysRange: the maximum.
 	DaysRange = "--days must be between 0 and %d"
+
+	// ServerNameInvalid: the name.
+	ServerNameInvalid = "--name %q may hold only letters, digits, - and _"
+	NoAgentsFound     = "found none of Claude Code, Codex, Cursor or Antigravity here; name the agent, for example: dolphin connect codex"
+	// AgentUnknown: the name given, the known agents.
+	AgentUnknown = "unknown agent %q; use one of %s"
+	// AgentNotInstalled: the agent's name, its program.
+	AgentNotInstalled = "%s is not installed here: %q is not on your PATH"
+	ConnectNeedsHuman = "connect needs your human token in DOLPHIN_TOKEN, not an agent token"
+	// TokenLeftActive: the token id, the error.
+	TokenLeftActive = "token %s could not be revoked and is still active; revoke it with dolphin token revoke: %v"
+	// InstructionsUnclosed: the begin marker, the end marker.
+	InstructionsUnclosed = "found %s without %s; fix the file, then run again"
 )

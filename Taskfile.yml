@@ -62,6 +62,19 @@ tasks:
       - task: lint
       - task: test:db
 
+  # --- release ---
+  # Releases are made by CI from a pushed tag (see .github/workflows/release.yml).
+
+  release:snapshot:
+    desc: Build every release archive into dist/ without publishing, to try a release
+    cmds:
+      - go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean
+
+  release:check:
+    desc: Validate .goreleaser.yaml
+    cmds:
+      - go run github.com/goreleaser/goreleaser/v2@latest check
+
   # --- run with Docker Compose ---
   # Optional parts are Compose profiles. Set COMPOSE_PROFILES in .env, for
   # example COMPOSE_PROFILES=mem0,tls, and every task below includes them.

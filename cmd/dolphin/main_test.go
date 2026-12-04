@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +22,9 @@ type fakeHub struct {
 	t        *testing.T
 	requests []string
 	bodies   []string
+	// meKind is the kind of the caller's token; empty means human.
+	meKind string
+	tokens []dto.Token
 }
 
 func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -62,10 +67,34 @@ func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out = dto.Member{UserID: "u1", Role: req.Role}
 	case "GET /v1/projects/core/documents/errors.md":
 		out = dto.DocumentView{Document: dto.Document{ID: "d1", Path: "errors.md", Body: "# Errors\n\n- wrap them"}}
+	case "GET /v1/me":
+		out = dto.Me{User: dto.User{ID: "u0"}, Token: dto.MeToken{Kind: cmp.Or(h.meKind, "human")}}
+	case "GET /v1/tokens":
+		out = dto.List[dto.Token]{Items: h.tokens}
+	case "POST /v1/tokens":
+		var req dto.IssueTokenRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			h.t.Errorf("token body: %v", err)
+		}
+		n := strconv.Itoa(len(h.tokens) + 1)
+		tok := dto.Token{ID: "t" + n, Kind: req.Kind, Label: req.Label}
+		h.tokens = append(h.tokens, tok)
+		w.WriteHeader(http.StatusCreated)
+		tok.Secret = "dph_secret" + n
+		out = tok
 	case "POST /v1/proposals/p1/reject":
 		w.WriteHeader(http.StatusConflict)
 		out = dto.Error{Error: dto.ErrorDetail{Code: dto.CodeConflict, Message: "proposal p1 is approved, not pending"}}
 	default:
+		if id, ok := strings.CutPrefix(r.URL.Path, "/v1/tokens/"); ok && r.Method == "DELETE" {
+			for i := range h.tokens {
+				if h.tokens[i].ID == id {
+					h.tokens[i].RevokedAt = new(time.Now())
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+			}
+		}
 		w.WriteHeader(http.StatusNotFound)
 		out = dto.Error{Error: dto.ErrorDetail{Code: dto.CodeNotFound, Message: "no route"}}
 	}
@@ -74,6 +103,12 @@ func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // run executes the CLI against the fake hub.
 func run(t *testing.T, hub *fakeHub, env map[string]string, args ...string) (string, error) {
+	t.Helper()
+	return runWith(t, hub, env, nil, args...)
+}
+
+// runWith is run with a fake machine for connect; nil means the real one.
+func runWith(t *testing.T, hub *fakeHub, env map[string]string, sys *system, args ...string) (string, error) {
 	t.Helper()
 	srv := httptest.NewServer(hub)
 	t.Cleanup(srv.Close)
@@ -84,7 +119,10 @@ func run(t *testing.T, hub *fakeHub, env map[string]string, args ...string) (str
 		return env[k]
 	}
 	var out bytes.Buffer
-	cmd := newRootCmd(getenv)
+	if sys == nil {
+		sys = osSystem(getenv)
+	}
+	cmd := newRoot(getenv, sys)
 	cmd.SetOut(&out)
 	cmd.SetErr(io.Discard)
 	cmd.SetArgs(args)

@@ -1,0 +1,80 @@
+# Release builds. A tag v* runs .github/workflows/release.yml, which runs
+# GoReleaser with this file. Try it locally with: task release:snapshot
+version: 2
+
+project_name: dolphin
+
+before:
+  hooks:
+    - go mod download
+
+builds:
+  - id: dolphin
+    main: ./cmd/dolphin
+    binary: dolphin
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+  - id: hub
+    main: ./cmd/hub
+    binary: hub
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X github.com/manab-pr/dolphin/internal/bootstrap.Version={{ .Version }}
+
+archives:
+  # Names carry no version, so that install.sh can always download
+  # releases/latest/download/<name>.
+  - id: dolphin
+    ids: [dolphin]
+    name_template: "dolphin_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files: [README.md, docs/user-guide.md, docs/agents.md]
+  - id: hub
+    ids: [hub]
+    name_template: "hub_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    files: [README.md, docs/operations.md, migrations/*]
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude: ["^docs:", "^test:", "^chore:"]
+
+homebrew_casks:
+  - name: dolphin
+    ids: [dolphin]
+    binaries: [dolphin]
+    homepage: https://github.com/manab-pr/dolphin
+    description: Shared engineering context for your team's AI agents
+    repository:
+      owner: manab-pr
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    # Without a token for the tap repository, the release still succeeds;
+    # only the cask is not published.
+    skip_upload: '{{ if index .Env "HOMEBREW_TAP_TOKEN" }}false{{ else }}true{{ end }}'
+    hooks:
+      post:
+        # The binary is not notarized; let macOS run it.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/dolphin"]
+          end
+
+release:
+  github:
+    owner: manab-pr
+    name: dolphin

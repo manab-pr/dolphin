@@ -19,6 +19,14 @@ task up
 task bootstrap ORG=acme ORG_NAME="Acme" EMAIL=you@acme.com NAME="You"
 ```
 
+On each developer's machine:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | sh
+export DOLPHIN_URL=https://hub.example.internal DOLPHIN_TOKEN=dph_...   # their human token
+dolphin connect    # adds the hub to Claude Code, Codex, Cursor and Antigravity
+```
+
 Then:
 
 - [User guide: how developers, approvers and admins use it](docs/user-guide.md)
@@ -34,6 +42,9 @@ task build      # bin/hub and bin/dolphin
 task lint
 task test:db    # every test, against a throwaway PostgreSQL in Docker
 task check      # what CI runs
+task release:snapshot   # every release archive into dist/, without publishing
 ```
+
+Pushing a tag `v*` makes a release: binaries for macOS, Linux and Windows on GitHub Releases, which `install.sh` downloads. With the `HOMEBREW_TAP_TOKEN` secret set, it also publishes a Homebrew cask to `manab-pr/homebrew-tap`.
 
 `task test` runs without Docker; tests that need PostgreSQL are then skipped unless `DOLPHIN_TEST_DATABASE_URL` is set. They create and drop their own databases on that server. The Mem0 adapter's contract also runs against a real Mem0 server when `DOLPHIN_TEST_MEM0_URL` and `DOLPHIN_TEST_MEM0_API_KEY` are set.

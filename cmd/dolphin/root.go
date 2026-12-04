@@ -24,6 +24,7 @@ type app struct {
 	url, token, project string
 	client              *client
 	out                 io.Writer
+	sys                 *system
 }
 
 // Command groups, as shown in help.
@@ -33,10 +34,15 @@ const (
 	groupNotes     = "notes"
 	groupAccess    = "access"
 	groupAdmin     = "admin"
+	groupSetup     = "setup"
 )
 
 func newRootCmd(getenv func(string) string) *cobra.Command {
-	a := &app{}
+	return newRoot(getenv, osSystem(getenv))
+}
+
+func newRoot(getenv func(string) string, sys *system) *cobra.Command {
+	a := &app{sys: sys}
 	root := &cobra.Command{
 		Use:   "dolphin",
 		Short: "Work with the team's shared engineering context",
@@ -75,6 +81,7 @@ Set DOLPHIN_URL, DOLPHIN_TOKEN and DOLPHIN_PROJECT, or pass the flags.`,
 		&cobra.Group{ID: groupNotes, Title: "Notes:"},
 		&cobra.Group{ID: groupAccess, Title: "Access:"},
 		&cobra.Group{ID: groupAdmin, Title: "Admin:"},
+		&cobra.Group{ID: groupSetup, Title: "Setup:"},
 	)
 	root.AddCommand(
 		a.docsCmd(), a.docCmd(), a.pushCmd(), a.rmCmd(), a.searchCmd(),
@@ -82,6 +89,7 @@ Set DOLPHIN_URL, DOLPHIN_TOKEN and DOLPHIN_PROJECT, or pass the flags.`,
 		a.notesCmd(), a.noteCmd(), a.dismissCmd(),
 		a.whoamiCmd(), a.projectsCmd(), a.tokenCmd(),
 		a.usersCmd(), a.projectCmd(),
+		a.connectCmd(), a.disconnectCmd(),
 	)
 	return root
 }

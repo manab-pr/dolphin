@@ -51,7 +51,7 @@ dolphin project add-member <user-id> --role contributor -p core
 dolphin token issue --kind human --label "alice laptop" --user <user-id> --days 90
 ```
 
-Give Alice her human token and the [user guide](user-guide.md). She issues her own agent tokens (see [agents.md](agents.md)).
+Give Alice her human token, the hub's URL and the [user guide](user-guide.md). She installs the CLI and runs `dolphin connect`, which gives each of her agents its own agent token (see [agents.md](agents.md)).
 
 Roles, per project, each including the ones before it:
 
