@@ -3,12 +3,14 @@
 package assembly
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/port"
@@ -22,7 +24,11 @@ type Deps struct {
 	Index  port.SearchIndex
 	Notes  port.NoteStore
 	Users  port.UserRepo
-	Logger *slog.Logger
+	// Vectors and Embedder, when Embedder is set, find sections and notes
+	// by meaning as well as by words. A nil Embedder turns that off.
+	Vectors  port.VectorIndex
+	Embedder port.Embedder
+	Logger   *slog.Logger
 }
 
 // Service implements the assembly use cases.
@@ -81,11 +87,12 @@ func (s *Service) Search(ctx context.Context, p domain.Principal, projectSlug, q
 	if res.Revision, err = s.d.Index.IndexedRevision(ctx, p.OrgID); err != nil {
 		return SearchResult{}, fmt.Errorf("read index revision: %w", err)
 	}
-	if res.Sections, err = s.d.Index.SearchChunks(ctx, project.ID, query, limit); err != nil {
-		return SearchResult{}, fmt.Errorf("search documents: %w", err)
+	q := s.newQuery(ctx, query)
+	if res.Sections, err = s.findSections(ctx, project.ID, q, limit); err != nil {
+		return SearchResult{}, err
 	}
 	if includeNotes {
-		hits, err := s.findNotes(ctx, project.ID, query, limit)
+		hits, err := s.findNotes(ctx, project.ID, q, limit)
 		if err != nil {
 			return SearchResult{}, err
 		}
@@ -150,7 +157,8 @@ const (
 // Context assembles the knowledge an agent should have before working on a
 // task: pinned documents, then the best-matching approved sections, then
 // matching notes, within a size budget. The same inputs over the same
-// knowledge always give the same result.
+// knowledge always give the same result, provided, when embeddings are on,
+// that the embedder gives the same vector for the same text.
 func (s *Service) Context(ctx context.Context, p domain.Principal, in ContextInput) (Bundle, error) {
 	project, err := s.d.Access.AuthorizeProject(ctx, p, in.Project, domain.RoleReader)
 	if err != nil {
@@ -199,11 +207,15 @@ func (s *Service) Context(ctx context.Context, p domain.Principal, in ContextInp
 	}
 
 	task := strings.TrimSpace(in.Task)
+	var q query
+	if task != "" {
+		q = s.newQuery(ctx, task)
+	}
 	// 2. Matching sections of other approved documents.
 	if task != "" {
-		hits, err := s.d.Index.SearchChunks(ctx, project.ID, task, maxSections+len(pinnedIDs)*4)
+		hits, err := s.findSections(ctx, project.ID, q, maxSections+len(pinnedIDs)*4)
 		if err != nil {
-			return Bundle{}, fmt.Errorf("search documents: %w", err)
+			return Bundle{}, err
 		}
 		hits = slices.DeleteFunc(hits, func(h port.ChunkHit) bool { return pinnedIDs[h.Document.ID] })
 		for _, h := range hits[:min(len(hits), maxSections)] {
@@ -218,7 +230,7 @@ func (s *Service) Context(ctx context.Context, p domain.Principal, in ContextInp
 	// 3. Notes: matching ones for a task, otherwise the most recent.
 	var hits []port.NoteHit
 	if task != "" {
-		hits, err = s.findNotes(ctx, project.ID, task, maxNotes)
+		hits, err = s.findNotes(ctx, project.ID, q, maxNotes)
 	} else {
 		var notes []domain.Note
 		notes, err = s.d.Notes.ListNotes(ctx, project.ID, domain.NoteFilter{Status: domain.NoteActive, Limit: maxNotes})
@@ -252,13 +264,137 @@ func (s *Service) Context(ctx context.Context, p domain.Principal, in ContextInp
 	return b, nil
 }
 
-// findNotes returns a project's active notes that best match a query.
-func (s *Service) findNotes(ctx context.Context, projectID domain.ID, query string, limit int) ([]port.NoteHit, error) {
-	hits, err := s.d.Notes.SearchNotes(ctx, projectID, query, limit)
+// query is a search query, with its vector when embeddings are on.
+type query struct {
+	text   string
+	vector []float32
+}
+
+// queryTimeout bounds embedding a query, so that a slow embedder delays
+// an agent only so much before search falls back to keywords.
+const queryTimeout = 10 * time.Second
+
+// newQuery embeds the query text when embeddings are on. If the embedder
+// fails, the query has no vector and search uses keywords alone.
+func (s *Service) newQuery(ctx context.Context, text string) query {
+	q := query{text: text}
+	if s.d.Embedder == nil {
+		return q
+	}
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	vectors, err := s.d.Embedder.Embed(ctx, []string{text})
+	if err != nil || len(vectors) != 1 {
+		s.d.Logger.WarnContext(ctx, "could not embed the query; searching by keyword only", "error", err)
+		return q
+	}
+	q.vector = vectors[0]
+	return q
+}
+
+// findSections returns the sections of a project's approved documents
+// that best match a query: by words, and by meaning when the query has a
+// vector, merged by rank.
+func (s *Service) findSections(ctx context.Context, projectID domain.ID, q query, limit int) ([]port.ChunkHit, error) {
+	byWords, err := s.d.Index.SearchChunks(ctx, projectID, q.text, limit)
+	if err != nil {
+		return nil, fmt.Errorf("search documents: %w", err)
+	}
+	if q.vector == nil {
+		return byWords, nil
+	}
+	byMeaning, err := s.d.Vectors.NearestChunks(ctx, projectID, s.d.Embedder.Model(), q.vector, limit)
+	if err != nil {
+		s.d.Logger.WarnContext(ctx, "could not search documents by meaning; using keywords only", "error", err)
+		return byWords, nil
+	}
+	byMeaning = closeEnough(byMeaning, func(h port.ChunkHit) float64 { return h.Score })
+	return fuse(limit, func(h port.ChunkHit) chunkKey { return chunkKey{h.Document.ID, h.Chunk.Ordinal} },
+		func(a, b port.ChunkHit) int {
+			return cmp.Or(cmp.Compare(a.Document.Path, b.Document.Path), cmp.Compare(a.Chunk.Ordinal, b.Chunk.Ordinal))
+		},
+		func(h *port.ChunkHit, score float64) { h.Score = score },
+		byWords, byMeaning), nil
+}
+
+// findNotes returns a project's active notes that best match a query, in
+// the same way as findSections.
+func (s *Service) findNotes(ctx context.Context, projectID domain.ID, q query, limit int) ([]port.NoteHit, error) {
+	byWords, err := s.d.Notes.SearchNotes(ctx, projectID, q.text, limit)
 	if err != nil {
 		return nil, fmt.Errorf("search notes: %w", err)
 	}
-	return hits, nil
+	if q.vector == nil {
+		return byWords, nil
+	}
+	byMeaning, err := s.d.Vectors.NearestNotes(ctx, projectID, s.d.Embedder.Model(), q.vector, limit)
+	if err != nil {
+		s.d.Logger.WarnContext(ctx, "could not search notes by meaning; using keywords only", "error", err)
+		return byWords, nil
+	}
+	byMeaning = closeEnough(byMeaning, func(h port.NoteHit) float64 { return h.Score })
+	return fuse(limit, func(h port.NoteHit) domain.ID { return h.Note.ID },
+		func(a, b port.NoteHit) int { return b.Note.ID.Compare(a.Note.ID) },
+		func(h *port.NoteHit, score float64) { h.Score = score },
+		byWords, byMeaning), nil
+}
+
+// minRelativeSimilarity drops matches by meaning that are much further
+// from the query than the best one. Nearest-neighbour search always
+// returns something, even for a question nothing answers; without a floor,
+// unrelated sections would fill an agent's context. Similarities differ
+// between models, so the floor is relative to the best match.
+const minRelativeSimilarity = 0.8
+
+// closeEnough keeps the hits, sorted best first, whose similarity is
+// positive and at least minRelativeSimilarity of the best.
+func closeEnough[T any](hits []T, score func(T) float64) []T {
+	if len(hits) == 0 {
+		return hits
+	}
+	floor := score(hits[0]) * minRelativeSimilarity
+	for i, h := range hits {
+		if s := score(h); s <= 0 || s < floor {
+			return hits[:i]
+		}
+	}
+	return hits
+}
+
+type chunkKey struct {
+	doc     domain.ID
+	ordinal int
+}
+
+// rrfK damps the weight of the first ranks in reciprocal rank fusion; 60
+// is the value from the method's paper and works well without tuning.
+const rrfK = 60
+
+// fuse merges ranked lists by reciprocal rank fusion: each item scores
+// the sum of 1/(rrfK+rank) over the lists it is in, so items ranked well
+// by both words and meaning come first. Ties are broken by tie, so the
+// result is deterministic. It returns at most limit items, with Score set
+// to the fused score.
+func fuse[T any, K comparable](limit int, key func(T) K, tie func(a, b T) int, setScore func(*T, float64), lists ...[]T) []T {
+	scores := map[K]float64{}
+	var items []T
+	for _, list := range lists {
+		for rank, item := range list {
+			k := key(item)
+			if _, seen := scores[k]; !seen {
+				items = append(items, item)
+			}
+			scores[k] += 1 / float64(rrfK+rank+1)
+		}
+	}
+	slices.SortFunc(items, func(a, b T) int {
+		return cmp.Or(cmp.Compare(scores[key(b)], scores[key(a)]), tie(a, b))
+	})
+	items = items[:min(len(items), limit)]
+	for i := range items {
+		setScore(&items[i], scores[key(items[i])])
+	}
+	return items
 }
 
 // noteViews adds each note's author.

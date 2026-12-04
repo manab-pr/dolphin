@@ -22,6 +22,10 @@ type Deps struct {
 	Notes  port.NoteStore
 	Clock  port.Clock
 	Logger *slog.Logger
+	// Changed, when set, is called after a note is added or stops being
+	// active, so that what depends on notes, such as embeddings, can catch
+	// up. It must not block.
+	Changed func()
 }
 
 // Service implements the note use cases.
@@ -33,6 +37,9 @@ type Service struct {
 func NewService(d Deps) *Service {
 	if d.Logger == nil {
 		d.Logger = slog.New(slog.DiscardHandler)
+	}
+	if d.Changed == nil {
+		d.Changed = func() {}
 	}
 	return &Service{d: d}
 }
@@ -65,6 +72,7 @@ func (s *Service) Add(ctx context.Context, p domain.Principal, projectSlug, text
 	if err != nil {
 		return domain.Note{}, err
 	}
+	s.d.Changed()
 	return n, nil
 }
 
@@ -127,5 +135,6 @@ func (s *Service) Dismiss(ctx context.Context, p domain.Principal, projectSlug s
 		return domain.Note{}, err
 	}
 	n.Status, n.StatusChangedBy, n.StatusChangedAt = domain.NoteDismissed, &p.UserID, &now
+	s.d.Changed()
 	return n, nil
 }

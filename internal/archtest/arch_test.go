@@ -86,7 +86,9 @@ func TestOutboundAdaptersDoNotImportEachOther(t *testing.T) {
 			return "", false
 		}
 		name, _, _ := strings.Cut(rest, "/")
-		return name, true
+		// internal/adapter/out/internal holds helpers the outbound
+		// adapters share, such as vector maths; it is no adapter itself.
+		return name, name != "internal"
 	}
 	for _, p := range listPackages(t) {
 		rel, ok := relative(p.ImportPath)

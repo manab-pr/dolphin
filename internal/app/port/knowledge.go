@@ -113,6 +113,54 @@ type NoteStore interface {
 	SetNoteStatus(ctx context.Context, id domain.ID, status domain.NoteStatus, by domain.ID, at time.Time) error
 }
 
+// Embedder turns texts into vectors that lie close together when the texts
+// mean similar things.
+type Embedder interface {
+	// Model names the model. Vectors from different models are never
+	// compared.
+	Model() string
+	// Embed returns one vector per text, in order. It returns an error
+	// wrapping domain.ErrInvalid when the provider refuses the input itself,
+	// for example because a text is too long, so that the caller can skip
+	// that text rather than retry it.
+	Embed(ctx context.Context, texts []string) ([][]float32, error)
+}
+
+// TextToEmbed is a text the vector index needs a vector for. Key identifies
+// the text's content: equal texts share a key, and so a vector.
+type TextToEmbed struct {
+	Key  string
+	Text string
+}
+
+// EmbeddedText is the vector of the text with Key.
+type EmbeddedText struct {
+	Key    string
+	Vector []float32
+}
+
+// VectorIndex keeps a vector for each section of the search index and each
+// active note, per embedding model, and finds those nearest to a query.
+// Like the search index, it is rebuildable and never the source of truth.
+type VectorIndex interface {
+	// TextsToEmbed returns up to limit texts of sections and active notes,
+	// across all orgs, that have no vector for the model yet. A section's
+	// text is its domain.Chunk.EmbeddingText; a note's is its text.
+	TextsToEmbed(ctx context.Context, model string, limit int) ([]TextToEmbed, error)
+	// SaveVectors stores vectors for the model. Saving a key again
+	// replaces its vector.
+	SaveVectors(ctx context.Context, model string, vectors []EmbeddedText) error
+	// NearestChunks returns the sections of a project's documents whose
+	// vectors for the model are nearest to vector, nearest first, with
+	// Score the cosine similarity. Sections without a vector are left out.
+	NearestChunks(ctx context.Context, projectID domain.ID, model string, vector []float32, limit int) ([]ChunkHit, error)
+	// NearestNotes does the same for a project's active notes.
+	NearestNotes(ctx context.Context, projectID domain.ID, model string, vector []float32, limit int) ([]NoteHit, error)
+	// PruneVectors removes the vectors no section or active note needs,
+	// and every vector of another model. It returns how many it removed.
+	PruneVectors(ctx context.Context, model string) (int, error)
+}
+
 // Locker serialises work on a key, such as all writes to one org's
 // knowledge.
 type Locker interface {

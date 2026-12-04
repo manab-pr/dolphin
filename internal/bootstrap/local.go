@@ -28,6 +28,7 @@ import (
 //	knowledge/         the Git history of approved documents
 //	locks/             lock files shared by every dolphin process
 //	credentials.json   the person's tokens, readable only by them
+//	embeddings.json    the embeddings API, if any, readable only by them
 //
 // Each agent starts its own `dolphin mcp` process, and the CLI opens the
 // same directory, so every write is guarded by cross-process locks.
@@ -75,13 +76,19 @@ func OpenLocal(ctx context.Context, home string, log *slog.Logger) (*App, error)
 		_ = db.Close()
 		return nil, err
 	}
-	app := wire(Config{DataDir: home}, log, storage{
+	emb, err := ReadLocalEmbeddings(home)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	app := wire(Config{DataDir: home, Embeddings: emb}, log, storage{
 		db:        db,
 		access:    sqlite.NewAccessStore(db),
 		audit:     sqlite.NewAuditLog(db),
 		records:   sqlite.NewKnowledgeStore(db),
 		knowledge: repos,
 		locker:    locker,
+		embedder:  newEmbedder(emb),
 		close:     func() { _ = db.Close() },
 	})
 	app.home = home
@@ -235,12 +242,63 @@ func (a *App) ServeMCPStdio(ctx context.Context, secret string, r io.ReadCloser,
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go a.reconcileLoop(ctx)
+	if a.Embeddings.Enabled() {
+		go a.Embeddings.Run(ctx, embeddingSyncInterval)
+	}
 	return mcpadapter.ServeStdio(ctx, mcpadapter.Deps{
 		Access: a.Access, Knowledge: a.Knowledge, Notes: a.Notes, Assembly: a.Assembly, Logger: a.log, Version: Version,
 	}, secret, r, w)
 }
 
 func (a *App) credentialsPath() string { return filepath.Join(a.home, "credentials.json") }
+
+func embeddingsPath(home string) string { return filepath.Join(home, "embeddings.json") }
+
+// ReadLocalEmbeddings returns the embeddings settings of a local-mode
+// directory; none means embeddings are off.
+func ReadLocalEmbeddings(home string) (EmbeddingsConfig, error) {
+	var c EmbeddingsConfig
+	raw, err := os.ReadFile(embeddingsPath(home))
+	if errors.Is(err, fs.ErrNotExist) {
+		return c, nil
+	}
+	if err != nil {
+		return c, err
+	}
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return c, fmt.Errorf(errmsg.LocalEmbeddingsInvalid, embeddingsPath(home), err)
+	}
+	if c, err = c.Check(); err != nil {
+		return c, fmt.Errorf(errmsg.LocalEmbeddingsInvalid, embeddingsPath(home), err)
+	}
+	return c, nil
+}
+
+// WriteLocalEmbeddings saves the embeddings settings of a local-mode
+// directory, readable only by its owner. Settings that are off remove the
+// file. Processes started afterwards use them.
+func WriteLocalEmbeddings(home string, c EmbeddingsConfig) error {
+	if !c.Enabled() {
+		err := os.Remove(embeddingsPath(home))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return writePrivate(home, embeddingsPath(home), c)
+}
+
+// CheckEmbeddings sees that the embeddings API in c answers.
+func CheckEmbeddings(ctx context.Context, c EmbeddingsConfig) error {
+	v, err := newEmbedder(c).Embed(ctx, []string{"dolphin"})
+	if err != nil {
+		return err
+	}
+	if len(v) != 1 || len(v[0]) == 0 {
+		return errors.New(errmsg.EmbeddingsEmpty)
+	}
+	return nil
+}
 
 func (a *App) readCredentials() (localCredentials, error) {
 	var c localCredentials
@@ -260,11 +318,20 @@ func (a *App) readCredentials() (localCredentials, error) {
 // writeCredentials replaces credentials.json in one step, readable only by
 // its owner.
 func (a *App) writeCredentials(c localCredentials) error {
-	raw, err := json.Marshal(c, jsontext.WithIndent("  "), json.Deterministic(true))
+	return writePrivate(a.home, a.credentialsPath(), c)
+}
+
+// writePrivate replaces the JSON file at path, in dir, in one step,
+// readable only by its owner.
+func writePrivate(dir, path string, v any) error {
+	raw, err := json.Marshal(v, jsontext.WithIndent("  "), json.Deterministic(true))
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(a.home, ".credentials.*")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".tmp.*")
 	if err != nil {
 		return err
 	}
@@ -280,5 +347,5 @@ func (a *App) writeCredentials(c localCredentials) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), a.credentialsPath())
+	return os.Rename(tmp.Name(), path)
 }

@@ -104,6 +104,28 @@ create virtual table document_chunks using fts5 (
     tokenize = 'porter unicode61'
 );
 
+-- The embedding key of each section, by the section's rowid in
+-- document_chunks, which cannot be indexed by anything but its words.
+create table chunk_keys (
+    chunk_rowid integer primary key,
+    org_id      text not null,
+    project_id  text not null,
+    embed_key   text not null
+);
+create index chunk_keys_org_idx on chunk_keys (org_id);
+create index chunk_keys_project_idx on chunk_keys (project_id);
+create index chunk_keys_embed_key_idx on chunk_keys (embed_key);
+
+-- Vectors for finding sections and notes by meaning, one per model and
+-- text. key is the hex SHA-256 of the text that was embedded; embedding
+-- holds little-endian float32s at unit length.
+create table embeddings (
+    model     text not null,
+    key       text not null,
+    embedding blob not null,
+    primary key (model, key)
+) without rowid;
+
 create table notes (
     id                text primary key,
     org_id            text not null references orgs (id),
@@ -117,9 +139,11 @@ create table notes (
     status            text not null check (status in ('active', 'dismissed', 'promoted')),
     created_at        integer not null,
     status_changed_at integer,
-    status_changed_by text references users (id)
+    status_changed_by text references users (id),
+    embed_key         text not null
 );
 create index notes_project_idx on notes (project_id, status, id);
+create index notes_embed_key_idx on notes (embed_key) where status = 'active';
 
 -- The words of each note, for search. A note's text never changes.
 create virtual table notes_search using fts5 (

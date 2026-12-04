@@ -166,3 +166,38 @@ func failing(run func(ctx context.Context, name string, args ...string) (string,
 		return run(ctx, name, args...)
 	}
 }
+
+func TestHubInitEmbeddings(t *testing.T) {
+	m := newFakeMachine(t, "docker")
+	dir := filepath.Join(t.TempDir(), "hub")
+	base := []string{"--dir", dir, "--org", "acme", "--org-name", "Acme", "--email", "a@acme.com", "--name", "A", "--no-start"}
+	if _, err := runHubInit(t, m, "", append(base, "--embeddings-model", "text-embedding-3-small")...); err == nil ||
+		!strings.Contains(err.Error(), "needs an API key") {
+		t.Fatalf("OpenAI without a key: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".env")); !os.IsNotExist(err) {
+		t.Fatal("wrote files for a refused setup")
+	}
+	out, err := runHubInit(t, m, "", append(base, "--embeddings-model", "nomic-embed-text",
+		"--embeddings-url", "http://host.docker.internal:11434/v1/")...)
+	if err != nil {
+		t.Fatalf("hub init: %v\n%s", err, out)
+	}
+	env := envValues(t, filepath.Join(dir, ".env"))
+	if env["DOLPHIN_EMBEDDINGS_MODEL"] != "nomic-embed-text" || env["DOLPHIN_EMBEDDINGS_URL"] != "http://host.docker.internal:11434/v1" ||
+		env["DOLPHIN_EMBEDDINGS_API_KEY"] != "" {
+		t.Errorf(".env = %v", env)
+	}
+
+	// A second run keeps the .env, and says the flags were not applied.
+	out, err = runHubInit(t, m, "", append(base, "--embeddings-model", "other-model", "--embeddings-url", "http://ollama:11434/v1")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "not applied to the existing .env") {
+		t.Errorf("second run output:\n%s", out)
+	}
+	if envValues(t, filepath.Join(dir, ".env"))["DOLPHIN_EMBEDDINGS_MODEL"] != "nomic-embed-text" {
+		t.Error("the second run changed the .env")
+	}
+}

@@ -39,3 +39,10 @@ const (
 	// HubInitStartFailed: the error, the directory.
 	HubInitStartFailed = "the stack did not start: %v\nSee: cd %s && docker compose ps && docker compose logs"
 )
+
+// dolphin embeddings.
+const (
+	EmbeddingsLocalOnly = "a team hub's embeddings are set on the server, with DOLPHIN_EMBEDDINGS_MODEL and related variables; see docs/operations.md"
+	// EmbeddingsCheckFailed: the URL, the error.
+	EmbeddingsCheckFailed = "the embeddings API at %s did not work, so nothing was saved: %v"
+)

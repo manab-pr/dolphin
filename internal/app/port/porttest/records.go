@@ -17,6 +17,7 @@ type RecordStore interface {
 	port.SearchIndex
 	port.ProposalRepo
 	port.NoteStore
+	port.VectorIndex
 }
 
 // RunRecordStore runs the contract for the search index, proposal and note
@@ -285,6 +286,8 @@ func RunRecordStore(t *testing.T, newStore func(t *testing.T) RecordStore) {
 			t.Errorf("source note = %v, want %v", gotP.SourceNoteID, flaky.ID)
 		}
 	})
+
+	runVectorIndex(t, newStore)
 
 	t.Run("transactions", func(t *testing.T) {
 		s, ctx := newStore(t), t.Context()

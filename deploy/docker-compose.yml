@@ -14,7 +14,10 @@ name: ${COMPOSE_PROJECT_NAME:-dolphin}
 
 services:
   postgres:
-    image: postgres:17
+    # PostgreSQL 17 with pgvector, for finding knowledge by meaning. It is
+    # built on the same Debian release as postgres:17 (trixie), so a data
+    # directory made by either opens in the other with the same collation.
+    image: pgvector/pgvector:pg17-trixie
     restart: unless-stopped
     environment:
       POSTGRES_USER: dolphin
@@ -41,6 +44,15 @@ services:
       DOLPHIN_DATA_DIR: /data
       DOLPHIN_LOG_LEVEL: ${DOLPHIN_LOG_LEVEL:-info}
       DOLPHIN_RATE_LIMIT: ${DOLPHIN_RATE_LIMIT:-20}
+      # Find knowledge and notes by meaning with an OpenAI-compatible
+      # embeddings API; an empty model keeps it off. See docs/operations.md.
+      DOLPHIN_EMBEDDINGS_MODEL: ${DOLPHIN_EMBEDDINGS_MODEL:-}
+      DOLPHIN_EMBEDDINGS_URL: ${DOLPHIN_EMBEDDINGS_URL:-}
+      DOLPHIN_EMBEDDINGS_API_KEY: ${DOLPHIN_EMBEDDINGS_API_KEY:-}
+    extra_hosts:
+      # Lets the hub reach an embeddings server on this machine, such as
+      # Ollama, at http://host.docker.internal:11434/v1, on Linux too.
+      - "host.docker.internal:host-gateway"
     volumes:
       # The approved knowledge, as Git repositories. Back it up with the
       # database; see deploy/backup.sh.

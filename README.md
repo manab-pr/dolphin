@@ -7,7 +7,7 @@ A self-hosted context hub that keeps every developer's AI agents in sync: shared
 - **Context assembly** gives an agent the pinned documents, the best-matching approved sections and the relevant notes for its task, with citations, within a size budget.
 - **Access control and audit**: org, project and role permissions, separate agent and human tokens, and an audit log of every change and every read.
 
-Everything runs on your infrastructure: for a team, one Go binary and PostgreSQL; for one person, the `dolphin` binary alone. No model is needed.
+Everything runs on your infrastructure: for a team, one Go binary and PostgreSQL; for one person, the `dolphin` binary alone. No model is needed. Optionally, an embedding model (a local one such as Ollama, or OpenAI) lets agents find knowledge by meaning as well as by words.
 
 ## On your own
 
@@ -54,6 +54,7 @@ task build      # bin/hub and bin/dolphin
 task lint
 task test:db    # every test, against a throwaway PostgreSQL in Docker
 task check      # what CI runs
+task eval       # search quality on a fixed set of questions
 task release:snapshot   # every release archive into dist/, without publishing
 ```
 

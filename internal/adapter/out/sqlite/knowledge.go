@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/manab-pr/dolphin/internal/adapter/out/internal/vector"
 	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/domain"
 	"github.com/manab-pr/dolphin/internal/errmsg"
@@ -40,6 +41,9 @@ func (s *KnowledgeStore) ReplaceDocuments(ctx context.Context, orgID domain.ID, 
 			`delete from document_chunks where document_id in (select id from documents where org_id = ?)`, org); err != nil {
 			return err
 		}
+		if _, err := s.db.exec(ctx, `delete from chunk_keys where org_id = ?`, org); err != nil {
+			return err
+		}
 		if _, err := s.db.exec(ctx, `delete from documents where org_id = ?`, org); err != nil {
 			return err
 		}
@@ -57,10 +61,18 @@ func (s *KnowledgeStore) ReplaceDocuments(ctx context.Context, orgID domain.ID, 
 				return err
 			}
 			for _, c := range d.Chunks {
+				rowid, err := queryOne(ctx, s.db, func(row scanner) (int64, error) {
+					var id int64
+					return id, row.Scan(&id)
+				}, `insert into chunk_keys (org_id, project_id, embed_key) values (?, ?, ?) returning chunk_rowid`,
+					org, idArg(d.ProjectID), vector.Key(c.EmbeddingText(doc.Title)))
+				if err != nil {
+					return err
+				}
 				if _, err := s.db.exec(ctx,
-					`insert into document_chunks (title, heading, text, document_id, project_id, ordinal)
-					 values (?, ?, ?, ?, ?, ?)`,
-					doc.Title, c.Heading, c.Text, idArg(doc.ID), idArg(d.ProjectID), c.Ordinal); err != nil {
+					`insert into document_chunks (rowid, title, heading, text, document_id, project_id, ordinal)
+					 values (?, ?, ?, ?, ?, ?, ?)`,
+					rowid, doc.Title, c.Heading, c.Text, idArg(doc.ID), idArg(d.ProjectID), c.Ordinal); err != nil {
 					return err
 				}
 			}
@@ -241,10 +253,10 @@ func (s *KnowledgeStore) CreateNote(ctx context.Context, n domain.Note) error {
 	}
 	return s.db.WithinTx(ctx, func(ctx context.Context) error {
 		if _, err := s.db.exec(ctx,
-			`insert into notes (`+noteColumns+`) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`insert into notes (`+noteColumns+`, embed_key) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			idArg(n.ID), idArg(n.OrgID), idArg(n.ProjectID), idArg(n.AuthorID), idArg(n.TokenID), string(n.TokenKind),
 			n.TokenLabel, n.Text, tags, string(n.Status), timeArg(n.CreatedAt), nullTimeArg(n.StatusChangedAt),
-			nullIDArg(n.StatusChangedBy)); err != nil {
+			nullIDArg(n.StatusChangedBy), vector.Key(n.Text)); err != nil {
 			return err
 		}
 		_, err := s.db.exec(ctx, `insert into notes_search (text, note_id) values (?, ?)`, n.Text, idArg(n.ID))

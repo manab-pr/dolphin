@@ -11,6 +11,15 @@ const (
 	LogLevelInvalid = "DOLPHIN_LOG_LEVEL must be debug, info, warn or error, got %q"
 	// LogFormatInvalid: the raw value.
 	LogFormatInvalid = "DOLPHIN_LOG_FORMAT must be json or text, got %q"
+	// PgvectorMissing: the database's error.
+	PgvectorMissing = "the database needs the pgvector extension: run the pgvector/pgvector:pg17-trixie image instead of postgres:17 (same data directory), install pgvector on your server, or have an administrator run \"create extension vector;\" (%v)"
+	// EmbeddingsURLInvalid: the raw value.
+	EmbeddingsURLInvalid    = "the embeddings URL must be an http(s) URL, got %q"
+	EmbeddingsModelRequired = "the embeddings URL is set but the model is not; set DOLPHIN_EMBEDDINGS_MODEL (or --model)"
+	// EmbeddingsKeyRequired: the URL.
+	EmbeddingsKeyRequired = "%s needs an API key; set DOLPHIN_EMBEDDINGS_API_KEY"
+	// EmbeddingsModelInvalid: the raw value.
+	EmbeddingsModelInvalid = "the embeddings model %q is not a valid model name"
 )
 
 // Local mode.
@@ -20,4 +29,6 @@ const (
 	LocalCredentialsLost = "%s is missing but %s already holds data; restore the file, or move the directory away and run dolphin init again"
 	// LocalCredentialsInvalid: the credentials file, the error.
 	LocalCredentialsInvalid = "%s is not valid; restore it from a backup: %v"
+	// LocalEmbeddingsInvalid: the settings file, the error.
+	LocalEmbeddingsInvalid = "%s is not valid; fix it, or run dolphin embeddings off: %v"
 )

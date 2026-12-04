@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/manab-pr/dolphin/internal/adapter/out/internal/vector"
 	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/domain"
 	"github.com/manab-pr/dolphin/internal/errmsg"
@@ -54,9 +55,9 @@ func (s *KnowledgeStore) ReplaceDocuments(ctx context.Context, orgID domain.ID, 
 			}
 			for _, c := range d.Chunks {
 				_, err := q.Exec(ctx,
-					`insert into document_chunks (document_id, project_id, ordinal, title, heading, text)
-					 values ($1, $2, $3, $4, $5, $6)`,
-					doc.ID, d.ProjectID, c.Ordinal, doc.Title, c.Heading, c.Text)
+					`insert into document_chunks (document_id, project_id, ordinal, title, heading, text, embed_key)
+					 values ($1, $2, $3, $4, $5, $6, $7)`,
+					doc.ID, d.ProjectID, c.Ordinal, doc.Title, c.Heading, c.Text, vector.Key(c.EmbeddingText(doc.Title)))
 				if err != nil {
 					return translate(err)
 				}
@@ -252,6 +253,10 @@ func (s *KnowledgeStore) ApprovedProposalsForDocument(ctx context.Context, docID
 const noteColumns = `id, org_id, project_id, author_id, token_id, token_kind, token_label, text, tags, status,
 	created_at, status_changed_at, status_changed_by`
 
+// qualifiedNoteColumns are noteColumns of a table aliased n.
+const qualifiedNoteColumns = `n.id, n.org_id, n.project_id, n.author_id, n.token_id, n.token_kind, n.token_label, n.text,
+	n.tags, n.status, n.created_at, n.status_changed_at, n.status_changed_by`
+
 func scanNote(row pgx.CollectableRow) (domain.Note, error) {
 	var n domain.Note
 	err := row.Scan(&n.ID, &n.OrgID, &n.ProjectID, &n.AuthorID, &n.TokenID, &n.TokenKind, &n.TokenLabel, &n.Text,
@@ -261,9 +266,9 @@ func scanNote(row pgx.CollectableRow) (domain.Note, error) {
 
 func (s *KnowledgeStore) CreateNote(ctx context.Context, n domain.Note) error {
 	_, err := s.db.q(ctx).Exec(ctx,
-		`insert into notes (`+noteColumns+`) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		`insert into notes (`+noteColumns+`, embed_key) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
 		n.ID, n.OrgID, n.ProjectID, n.AuthorID, n.TokenID, string(n.TokenKind), n.TokenLabel, n.Text, nonNil(n.Tags),
-		string(n.Status), n.CreatedAt, n.StatusChangedAt, n.StatusChangedBy)
+		string(n.Status), n.CreatedAt, n.StatusChangedAt, n.StatusChangedBy, vector.Key(n.Text))
 	return translate(err)
 }
 

@@ -12,7 +12,9 @@ internal/adapter/in/rest/dto   the REST API's request and response types; the CL
 internal/adapter/in/mcp        MCP over streamable HTTP, for agents
 internal/adapter/in/mcp/dto    the MCP tools' argument types
 internal/adapter/out/...       one package per provider; they never import each other
-internal/app/...               use cases: access, knowledge, note, assembly
+internal/adapter/out/internal  helpers the providers share, such as vector maths
+internal/app/...               use cases: access, knowledge, note, assembly, embedding
+internal/eval                  search-quality measurements (tests only)
 internal/app/port              the interfaces use cases need
 internal/domain                entities and rules; standard library only
 internal/errmsg                every message a user or agent can see; imports nothing, usable by all
@@ -29,6 +31,8 @@ migrations                     SQL schema, embedded in the binary
 |---|---|---|---|
 | `KnowledgeStore` | `gitstore`: a bare Git repository per org | `gitstore` | `porttest.RunKnowledgeStore` |
 | `SearchIndex` | `postgres`: full-text search over heading-sized chunks | `sqlite`: FTS5 with the Porter stemmer | `porttest.RunRecordStore` |
+| `VectorIndex` | `postgres`: pgvector, exact cosine search | `sqlite`: vectors as blobs, compared in Go | `porttest.RunRecordStore` |
+| `Embedder` | `embedhttp`: any OpenAI-compatible embeddings API; optional | `embedhttp`; optional | `embedhttp`'s tests, against a fake server |
 | `ProposalRepo`, `NoteStore` | `postgres` | `sqlite` | `porttest.RunRecordStore` |
 | `OrgRepo`, `UserRepo`, `ProjectRepo`, `MembershipRepo`, `TokenRepo`, `AuditLog`, `Transactor` | `postgres` | `sqlite` | `porttest.RunAccessStore` |
 | `Locker` | `locallock`: in process | `filelock`: lock files, across processes | each adapter's tests |
@@ -55,7 +59,7 @@ migrations                     SQL schema, embedded in the binary
 
 Examples of planned swaps:
 
-- **Semantic search.** Add an `Embedder` port and a `pgvector` (or other) `SearchIndex` that ranks by vectors and keywords. The use cases already call `SearchChunks`.
+- **Another vector store.** Implement `VectorIndex` on a dedicated vector database, if a project outgrows exact search in PostgreSQL (hundreds of thousands of sections).
 - **Hosted Git.** Implement `KnowledgeStore` on a remote, or mirror the local repositories with a push after each commit.
 - **Several hub instances.** Replace `locallock` with a PostgreSQL advisory lock and move the repositories to shared storage.
 - **Another embedded database.** Local mode's `sqlite` adapter shows the size of the job: about 950 lines of Go and one schema file, passing the same contracts as `postgres`.
@@ -71,7 +75,14 @@ Examples of planned swaps:
 ## Note flow
 
 1. **Add.** A note is stored in the database and is visible to every agent in the project at once, marked unverified.
-2. **Find.** `get_context` and search find active notes of the caller's project by keyword.
+2. **Find.** `get_context` and search find active notes of the caller's project by keyword and, with embeddings on, by meaning, as for sections below.
+
+## Search
+
+1. **Index.** Each approved document is split into heading-sized sections. Each section is stored with its words for full-text search, and with a key: the SHA-256 of the text that is embedded, which is the document's title, the section's heading and its text. Notes get the same key from their text.
+2. **Embed (optional).** The embedding service embeds every section and active note whose key has no vector for the configured model, in batches, in the background: right after a change, and every minute. A vector is reused for as long as its text does not change, so rebuilding the index costs nothing. Vectors nothing needs any more, and those of other models, are removed. A text the API refuses, for example for its length, stays findable by keyword.
+3. **Find.** A query is embedded once. Sections are ranked by words and, separately, by cosine similarity, and the two rankings are merged with reciprocal rank fusion, so a section both rankings like comes first. Matches by meaning far below the best one (under 80% of its similarity) are left out, so an unanswerable question does not fill an agent's context. If embedding the query or the vector search fails, words alone are used.
+4. **Measure.** `internal/eval` holds a fixed set of documents and questions; `task eval` reports recall@5 and MRR for keywords alone and with a model.
 
 ## Repository format
 
