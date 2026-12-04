@@ -23,13 +23,14 @@ Your agents now share approved knowledge and notes on this machine. They propose
 
 ## For a team
 
-Needs Docker and [Task](https://taskfile.dev).
+On a server with Docker:
 
 ```sh
-cp .env.example .env    # set POSTGRES_PASSWORD
-task up
-task bootstrap ORG=acme ORG_NAME="Acme" EMAIL=you@acme.com NAME="You"
+curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | sh
+dolphin hub init --domain hub.acme.com --acme-email ops@acme.com
 ```
+
+It asks for your org and the first admin, writes a deployment directory with generated secrets, pulls the published images, starts PostgreSQL, the hub and HTTPS, and prints the admin's token. See [operations.md](docs/operations.md#run-it).
 
 On each developer's machine:
 
@@ -57,6 +58,12 @@ task check      # what CI runs
 task release:snapshot   # every release archive into dist/, without publishing
 ```
 
-Pushing a tag `v*` makes a release: binaries for macOS, Linux and Windows on GitHub Releases, which `install.sh` downloads. With the `HOMEBREW_TAP_TOKEN` secret set, it also publishes a Homebrew cask to `manab-pr/homebrew-tap`.
+Pushing a tag `v*` makes a release:
+
+- binaries for macOS, Linux and Windows on GitHub Releases, which `install.sh` downloads;
+- the images `ghcr.io/manab-pr/dolphin` (tagged `0.3.0`, `0.3` and `latest`) and `ghcr.io/manab-pr/dolphin-mem0`, for amd64 and arm64, which `dolphin hub init` deploys. GitHub creates packages as private: make both public once, after the first release;
+- with the `HOMEBREW_TAP_TOKEN` secret set, a Homebrew cask in `manab-pr/homebrew-tap`.
+
+`task up` builds the images from source (`deploy/docker-compose.build.yml`); deployments pull the published ones (`deploy/docker-compose.yml`).
 
 `task test` runs without Docker; tests that need PostgreSQL are then skipped unless `DOLPHIN_TEST_DATABASE_URL` is set. They create and drop their own databases on that server. The Mem0 adapter's contract also runs against a real Mem0 server when `DOLPHIN_TEST_MEM0_URL` and `DOLPHIN_TEST_MEM0_API_KEY` are set.

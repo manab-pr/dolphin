@@ -2,7 +2,51 @@
 
 ## Run it
 
-You need Docker and [Task](https://taskfile.dev). `task` with no arguments lists every task.
+A server needs Docker with the Compose plugin, and the `dolphin` CLI:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | sh
+dolphin hub init --domain hub.acme.com --acme-email ops@acme.com
+```
+
+`hub init` asks for the org's name and the first admin, then:
+
+1. writes a directory (`./dolphin-hub` unless `--dir` says otherwise) holding `docker-compose.yml`, a `.env` with generated secrets (mode 0600), a `Caddyfile`, and `backup.sh` and `restore.sh`;
+2. pulls the published images (`ghcr.io/manab-pr/dolphin` at the CLI's own version) and starts the stack, waiting until every service is healthy;
+3. creates the org and its admin, and prints the admin's token once. Store it.
+
+No copy of the repository is needed. Running `hub init` again in the same directory keeps the `.env` and the files, starts the stack, and does not create a second admin.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--domain` | none | DNS name served over HTTPS by Caddy. Without it, the hub answers on `127.0.0.1` only. |
+| `--acme-email` | none | Get a Let's Encrypt certificate. The name must resolve to the server, and the HTTPS port must be reachable. Without it, Caddy uses its own certificate authority (below). |
+| `--port`, `--https-port` | 8080, 443 | Ports on the server |
+| `--mem0`, `--embeddings-key`, `--embeddings-url` | off | Also run [Mem0](mem0.md) |
+| `--project-name`, `--dir` | `dolphin`, `./dolphin-hub` | Give each hub on one server its own, with its own ports, for example one per org |
+| `--version` | the CLI's version | Image version |
+| `--no-start` | | Only write the files |
+
+Everyday commands, in the deployment directory:
+
+```sh
+docker compose ps                 # status
+docker compose logs -f hub        # logs
+./backup.sh                       # back up (see below)
+# upgrade: set DOLPHIN_VERSION in .env, then
+docker compose pull && docker compose up -d
+```
+
+Optional parts are Compose profiles, chosen with `COMPOSE_PROFILES` in `.env`; `hub init` sets them:
+
+| Profile | Adds |
+|---|---|
+| `tls` | Caddy in front of the hub, so other machines can reach it over HTTPS |
+| `mem0` | Mem0, so agents find notes by meaning; see [mem0.md](mem0.md) |
+
+### From the repository
+
+To run the hub from source while developing, you need Docker and [Task](https://taskfile.dev). `task up` adds `deploy/docker-compose.build.yml`, which builds the images instead of pulling them:
 
 ```sh
 cp .env.example .env          # set POSTGRES_PASSWORD (letters and digits only)
@@ -10,32 +54,10 @@ task up                       # hub on 127.0.0.1:8080, PostgreSQL internal only
 task bootstrap ORG=acme ORG_NAME="Acme" EMAIL=you@acme.com NAME="You"
 ```
 
-`bootstrap` prints the first admin's token once. Store it.
-
-Optional parts are Compose profiles, chosen with `COMPOSE_PROFILES` in `.env`:
-
-| Profile | Adds |
-|---|---|
-| `tls` | Caddy in front of the hub, so other machines can reach it over HTTPS |
-| `mem0` | Mem0, so agents find notes by meaning; see [mem0.md](mem0.md) |
-
-For example `COMPOSE_PROFILES=tls,mem0`, then `task up`.
-
-The hub listens on this machine only. To let other machines reach it, use the TLS proxy:
-
-```sh
-# in .env
-DOLPHIN_DOMAIN=hub.acme.internal
-DOLPHIN_TLS=internal          # or an email address for a public name with Let's Encrypt
-COMPOSE_PROFILES=tls
-```
-
-Then `task up`.
-
 With `DOLPHIN_TLS=internal`, Caddy signs the certificate with its own authority. Clients must trust its root certificate:
 
 ```sh
-docker compose -f deploy/docker-compose.yml --env-file .env cp proxy:/data/caddy/pki/authorities/local/root.crt ./dolphin-root.crt
+docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt ./dolphin-root.crt   # in the deployment directory
 ```
 
 Install `dolphin-root.crt` in each developer's system trust store, or point `NODE_EXTRA_CA_CERTS` at it for Node-based agents.
@@ -77,16 +99,20 @@ An update records the document version it was based on. If the document changed 
 
 ## Back up and restore
 
+In the deployment directory:
+
 ```sh
-task backup                                   # writes to backups/
-task restore DB=backups/dolphin-<stamp>.sql.gz DATA=backups/dolphin-<stamp>-data.tar.gz
+./backup.sh                                   # writes to backups/
+./restore.sh backups/dolphin-<stamp>.sql.gz backups/dolphin-<stamp>-data.tar.gz
 ```
+
+From the repository, `task backup` and `task restore DB=... DATA=...` run the same scripts. Copy backups off the server, for example with a nightly cron job running `./backup.sh` and then `rsync`. Back up `.env` too, somewhere safe: it holds the database password.
 
 Back up both parts together. PostgreSQL holds people, tokens, proposals, notes, the audit log and the search index. The data volume holds the approved knowledge as Git repositories, which are the source of truth for documents. The backup dumps the database first and then copies the repositories, so on restore the repositories can only be ahead; the hub records any approval it finds in the history and rebuilds the search index from the repositories when it starts.
 
 Test a restore before you need one.
 
-Mem0's data is not backed up: it is a copy of the notes in the database. After restoring, or if Mem0's volumes are lost, run `task memory:resync`.
+Mem0's data is not backed up: it is a copy of the notes in the database. After restoring, or if Mem0's volumes are lost, run `docker compose run --rm hub memory resync` in the deployment directory (`task memory:resync` from the repository).
 
 ## Consistency and recovery
 

@@ -27,12 +27,12 @@ jobs:
     env:
       DOLPHIN_TEST_DATABASE_URL: postgres://dolphin:dolphin@127.0.0.1:5432/postgres?sslmode=disable
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Lint
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@v9
         with:
           version: v2.13.2
       # Includes the dependency-rule test in internal/archtest.

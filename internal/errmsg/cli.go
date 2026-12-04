@@ -30,4 +30,12 @@ const (
 	TokenLeftActive = "token %s could not be revoked and is still active; revoke it with dolphin token revoke: %v"
 	// InstructionsUnclosed: the begin marker, the end marker.
 	InstructionsUnclosed = "found %s without %s; fix the file, then run again"
+	// HubInitMissing: the flag.
+	HubInitMissing = "give --%s"
+	// HubInitBadValue: the flag, the value.
+	HubInitBadValue        = "%s %q is not valid"
+	HubInitACMENeedsDomain = "--acme-email needs --domain"
+	HubInitNoDocker        = "this needs Docker with the Compose plugin; install it from https://docs.docker.com/engine/install/"
+	// HubInitStartFailed: the error, the directory.
+	HubInitStartFailed = "the stack did not start: %v\nSee: cd %s && docker compose ps && docker compose logs"
 )

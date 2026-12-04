@@ -20,6 +20,8 @@ type fakeMachine struct {
 	commands []string
 	// fail makes a command, matched by its first three words, fail.
 	fail map[string]string
+	// reply gives the output of a command that contains the key.
+	reply map[string]string
 }
 
 func newFakeMachine(t *testing.T, programs ...string) *fakeMachine {
@@ -40,6 +42,11 @@ func newFakeMachine(t *testing.T, programs ...string) *fakeMachine {
 			key := strings.Join(append([]string{name}, args[:2]...), " ")
 			if out, ok := m.fail[key]; ok {
 				return out, errors.New("exit status 1")
+			}
+			for k, out := range m.reply {
+				if strings.Contains(line, k) {
+					return out, nil
+				}
 			}
 			return "", nil
 		},

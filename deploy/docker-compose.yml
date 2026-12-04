@@ -1,16 +1,17 @@
-# Run from the repository root, with a .env file (see .env.example):
-#   docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
+# The dolphin hub, from published images. "dolphin hub init" writes this
+# file into a directory with a .env, a Caddyfile and the scripts it uses;
+# there, run:
 #
-# With HTTPS for other machines (needs DOLPHIN_DOMAIN in .env):
-#   docker compose -f deploy/docker-compose.yml --env-file .env --profile tls up -d --build
+#   docker compose up -d
 #
-# With Mem0, so agents find notes by meaning (needs the MEM0_* settings and
-# DOLPHIN_MEM0_URL in .env; see docs/mem0.md):
-#   docker compose -f deploy/docker-compose.yml --env-file .env --profile mem0 up -d --build
+# Optional parts are profiles, chosen with COMPOSE_PROFILES in .env:
+#   tls   HTTPS for other machines, with Caddy (needs DOLPHIN_DOMAIN)
+#   mem0  agents also find notes by meaning (see docs/mem0.md)
 #
-# Profiles combine: --profile tls --profile mem0.
+# In the repository, "task up" adds docker-compose.build.yml, which builds
+# the images from source instead.
 
-name: dolphin
+name: ${COMPOSE_PROJECT_NAME:-dolphin}
 
 services:
   postgres:
@@ -30,9 +31,7 @@ services:
     # Not published: only the hub talks to the database.
 
   hub:
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile
+    image: ${DOLPHIN_IMAGE:-ghcr.io/manab-pr/dolphin}:${DOLPHIN_VERSION:-latest}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -58,12 +57,20 @@ services:
       # Bound to this machine only. Other machines go through the TLS
       # proxy, because tokens travel in the Authorization header.
       - "127.0.0.1:${DOLPHIN_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/hub", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
 
   proxy:
     image: caddy:2
     profiles: [tls]
     restart: unless-stopped
-    depends_on: [hub]
+    depends_on:
+      hub:
+        condition: service_healthy
     environment:
       # The name clients use to reach the hub. Compose reads this even when
       # the tls profile is off, so it has a default rather than a check.
@@ -80,11 +87,10 @@ services:
   # "hub memory resync". Mem0 is not published; only the hub talks to it.
   mem0:
     profiles: [mem0]
-    # Mem0's REST server, built from a pinned commit of its repository; the
-    # image on Docker Hub is older than the API the hub uses.
-    build:
-      context: https://github.com/mem0ai/mem0.git#cae3d8cda89437863e047a311688d7f44cceef60:server
-    image: dolphin-mem0:cae3d8c
+    # Mem0's REST server, built by this project's CI from a pinned commit of
+    # Mem0's repository (see docker-compose.build.yml); the image on Docker
+    # Hub is older than the API the hub uses.
+    image: ${DOLPHIN_MEM0_IMAGE:-ghcr.io/manab-pr/dolphin-mem0}:cae3d8c
     restart: unless-stopped
     depends_on:
       mem0-postgres:

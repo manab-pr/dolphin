@@ -115,12 +115,13 @@ DOLPHIN_URL, every command works on this machine's local store.`,
 		a.notesCmd(), a.noteCmd(), a.dismissCmd(),
 		a.whoamiCmd(), a.projectsCmd(), a.tokenCmd(),
 		a.usersCmd(), a.projectCmd(),
-		a.initCmd(), a.connectCmd(), a.disconnectCmd(), a.mcpCmd(),
+		a.initCmd(), a.connectCmd(), a.disconnectCmd(), a.mcpCmd(), a.hubCmd(),
 	)
 	return root, a
 }
 
-// localOnly reports whether a command always works on the local store.
+// localOnly reports whether a command needs no hub client: local mode's
+// init and mcp open the local store themselves, and hub init sets up a hub.
 func localOnly(cmd *cobra.Command) bool {
 	return cmd.Name() == "init" || cmd.Name() == "mcp"
 }

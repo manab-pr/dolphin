@@ -1,13 +1,20 @@
 # Build from the repository root:
 #   docker build -f deploy/Dockerfile -t dolphin-hub .
+#
+# Multi-platform builds (docker buildx --platform linux/amd64,linux/arm64)
+# compile on the build machine's own platform and cross-compile for the
+# target, which is much faster than emulating it.
 
-FROM golang:1.27 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath \
+ARG TARGETOS=linux
+ARG TARGETARCH
+RUN export GOOS=$TARGETOS GOARCH=$TARGETARCH \
+ && CGO_ENABLED=0 go build -trimpath \
       -ldflags="-s -w -X github.com/manab-pr/dolphin/internal/bootstrap.Version=${VERSION}" \
       -o /out/hub ./cmd/hub \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/dolphin ./cmd/dolphin \
@@ -21,5 +28,7 @@ COPY --from=build /out/hub /out/dolphin /usr/local/bin/
 COPY --from=build --chown=65532:65532 /out/data /data
 ENV DOLPHIN_DATA_DIR=/data
 EXPOSE 8080
+# The image has no shell, so the hub checks itself.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=6 CMD ["/usr/local/bin/hub", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/hub"]
 CMD ["serve"]
