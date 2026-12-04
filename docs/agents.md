@@ -2,6 +2,42 @@
 
 Every developer's agent connects to the same hub over MCP. The hub is the shared state: what one agent learns, the others see on their next call.
 
+## The quick way: `dolphin connect`
+
+**On your own**, after `dolphin init` and without `DOLPHIN_URL`, `dolphin connect` adds a command, `dolphin mcp --agent <name>`, to each agent. The agent starts it over standard input and output; there is no URL and no token to handle. See [local mode](user-guide.md#on-your-own-local-mode).
+
+**With a team hub**, set `DOLPHIN_URL` and your human `DOLPHIN_TOKEN`:
+
+```sh
+dolphin connect                  # every supported agent found on this machine
+dolphin connect claude codex     # only these
+dolphin connect -p core          # tokens limited to project core
+dolphin connect --dry-run        # show what would change
+dolphin connect --instructions   # also add the instructions to AGENTS.md and CLAUDE.md in this directory
+```
+
+For each agent, `connect`:
+
+1. issues an agent token labelled with this machine and the agent, such as `alice-mbp codex`;
+2. adds a server named `dolphin` to the agent's **user-level** settings:
+
+   | Agent | Written with | Where |
+   |---|---|---|
+   | Claude Code | `claude mcp add --scope user` | `~/.claude.json` |
+   | Codex | `[mcp_servers.dolphin]` table, checked with `codex mcp get` | `~/.codex/config.toml` (or `$CODEX_HOME`) |
+   | Cursor | `mcpServers.dolphin`, other entries kept | `~/.cursor/mcp.json` |
+   | Antigravity | `agy mcp add` | the `agy` CLI's and editor's settings |
+
+3. revokes the token the previous `connect` issued for that agent on this machine.
+
+If an agent cannot be configured, its new token is revoked and its settings are left as they were; the other agents are still connected.
+
+The token is written only into settings in your home directory, never into a repository. Files that `connect` writes itself are readable only by you (mode 0600). Claude Code and Antigravity receive the token as a command-line argument, as their own `mcp add` commands require.
+
+Run `connect` again to renew tokens before they expire (90 days by default; `--days`). `dolphin disconnect` removes the server from the agents and revokes their tokens. `--name` uses another server name, for example to connect to the hubs of two orgs.
+
+The rest of this page does the same by hand.
+
 ## 1. Get an agent token
 
 Each developer needs an **agent** token of their own, so the audit log shows whose agent did what. Agent tokens can read, add notes and propose changes. They can never approve.
@@ -88,7 +124,7 @@ Any MCP client with streamable HTTP works. Send `Authorization: Bearer <token>` 
 
 ## 3. Tell the agent to use it
 
-Tools are only useful if the agent calls them at the right time. Add this to `CLAUDE.md`, `AGENTS.md` or a Cursor rule in each repository:
+Tools are only useful if the agent calls them at the right time. `dolphin connect --instructions` adds this to `AGENTS.md` and `CLAUDE.md` in the current directory, between `<!-- dolphin:begin -->` and `<!-- dolphin:end -->` markers so that a second run updates it in place. Or add it by hand to `CLAUDE.md`, `AGENTS.md` or a Cursor rule:
 
 ```markdown
 ## Shared engineering context (dolphin MCP server)

@@ -4,6 +4,29 @@ dolphin keeps everyone's AI agents working from the same engineering knowledge. 
 
 This guide is for the people who use it day to day. Operators who run the hub should read [operations.md](operations.md).
 
+## On your own (local mode)
+
+You do not need a hub to use dolphin alone. It can keep everything in `~/.dolphin` on your machine:
+
+```sh
+dolphin init       # once; uses your git name and email, kept on this machine
+dolphin connect    # adds dolphin to every agent it finds
+```
+
+Restart your agents. From then on:
+
+- **Agents share knowledge.** What one agent learns (`add_note`), the others see on their next `get_context`.
+- **Agents propose; you approve.** Changes to approved documents wait for you: `dolphin proposals`, `dolphin review <id>`, then `dolphin approve <id>`. You may approve your own proposals, but agents can never approve.
+- **Every command works.** Without `DOLPHIN_URL`, `dolphin` uses the local store, and there is only one project, so `-p` is never needed.
+
+What to know:
+
+- **Where data lives.** Approved documents are a Git repository in `~/.dolphin/knowledge`; everything else is in `~/.dolphin/dolphin.db`. Back up the whole directory. To keep it elsewhere, set `DOLPHIN_HOME` before `dolphin init` and `dolphin connect`.
+- **How agents start it.** Each agent runs `dolphin mcp` itself; there is no server to keep running. If you move or reinstall the `dolphin` binary somewhere else, run `dolphin connect` again.
+- **Moving to a team hub later.** Set `DOLPHIN_URL` and `DOLPHIN_TOKEN`, then run `dolphin connect` again. Local mode's data stays where it is. There is no import yet; push the documents you want to keep as proposals.
+
+The rest of this guide describes a team hub. Everything in it also works in local mode, except managing people and tokens, which you do not need.
+
 ## The three things in the hub
 
 | | What it is | Who can change it | What agents do with it |
@@ -38,14 +61,13 @@ There are two kinds of token:
 
 1. **Get a human token.** Ask an org admin; they run `dolphin token issue --kind human ...` for you (see [For admins](#for-admins)). Treat it like a password.
 
-2. **Install the CLI.** Build it from a checkout of the repository with Go 1.27 or newer, and put it on your `PATH`:
+2. **Install the CLI** (macOS or Linux):
 
    ```sh
-   task build                 # or: go build -o bin/dolphin ./cmd/dolphin
-   cp bin/dolphin ~/.local/bin/
+   curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | sh
    ```
 
-   Your admin may hand out ready-built binaries instead: `GOOS=darwin GOARCH=arm64 go build -o dolphin-macos ./cmd/dolphin` builds one for Apple silicon Macs.
+   It installs to `~/.local/bin` after checking the download's checksum. On Windows, download `dolphin_windows_amd64.zip` from the project's GitHub releases. Or build it with Go 1.27 or newer: `go build -o ~/.local/bin/dolphin ./cmd/dolphin`.
 
 3. **Point it at the hub.** Put these in your shell profile:
 
@@ -57,17 +79,17 @@ There are two kinds of token:
 
    Check it: `dolphin whoami` and `dolphin projects`.
 
-4. **Give your agent its own token.**
+4. **Connect your agents.**
 
    ```sh
-   dolphin token issue --kind agent --label "alice laptop codex" --project core --days 90
+   dolphin connect
    ```
 
-   The secret is shown once. Store it in an environment variable such as `DOLPHIN_TOKEN_AGENT`.
+   It finds Claude Code, Codex, Cursor and Antigravity on your machine, gives each one its own agent token, and adds the hub to its settings. `dolphin connect codex` connects only Codex; `-p core` limits the tokens to one project; `--dry-run` shows what it would do. Restart agents that are running.
 
-5. **Connect your agent.** [agents.md](agents.md) has the exact settings for Claude Code, Codex, Cursor and Antigravity.
+   Agent tokens last 90 days. Run `dolphin connect` again to renew them: it replaces each agent's token and revokes the old one.
 
-6. **Tell the agent to use it.** Add the snippet from [agents.md](agents.md#3-tell-the-agent-to-use-it) to your repository's `AGENTS.md` or `CLAUDE.md`. Without it, agents often forget to ask for context.
+5. **Tell the agents to use it.** In each repository, run `dolphin connect --instructions` once. It adds a short section to `AGENTS.md` and `CLAUDE.md` telling agents to call `get_context` before a task; commit it. Without it, agents often forget to ask for context.
 
 ## Your daily workflow
 
@@ -138,6 +160,8 @@ Send Alice her token privately, together with the hub's URL and this guide.
 
 **Change or remove access.** `dolphin project add-member <user-id> --role approver` changes a role; `dolphin project remove-member <user-id>` removes it.
 
+**A laptop is lost.** `dolphin disconnect` cannot help, because it only revokes the tokens of the machine it runs on. From another machine, the owner runs `dolphin token list`, where tokens from `connect` are labelled with the machine's name and the agent, such as `alice-mbp codex`, and revokes each with `dolphin token revoke <token-id>`. Revoke the human token from that laptop too.
+
 **When someone leaves.** Remove them from every project: from that moment none of their tokens, human or agent, can read or change anything. Then revoke the tokens themselves. A person sees their own with `dolphin token list` and revokes them with `dolphin token revoke <token-id>`; an org admin can revoke anyone's token by its id, which appears in the audit log next to everything the token did.
 
 **Audit.** Every read by an agent, every proposal and every decision is in the audit log: `GET /v1/audit` with an org admin token.
@@ -152,6 +176,7 @@ Send Alice her token privately, together with the hub's URL and this guide.
 
 | You see | It means | Do this |
 |---|---|---|
+| `no hub given and dolphin is not set up on this machine` | Neither `DOLPHIN_URL` nor local mode is set up. | Set `DOLPHIN_URL` for your team's hub, or run `dolphin init` to use dolphin on your own. |
 | `DOLPHIN_TOKEN is not set` | The CLI has no token. | Export `DOLPHIN_TOKEN`, or pass `--token`. |
 | `unauthenticated` | The token is wrong, revoked or expired. | Ask for a new one, or issue one with your human token. |
 | `this needs the approver role in project "core"` | Your role is too low for that. | Ask a project admin. |
@@ -173,6 +198,7 @@ dolphin rm <id|path> [--rationale R]
 dolphin proposals [--status S]                 dolphin review | approve | reject | withdraw <id>
 dolphin notes [--status S]                     dolphin note <text> [--tags a,b]
 dolphin dismiss <note-id> [--reason R]
+dolphin init                                    dolphin connect | disconnect [agent...]
 dolphin token issue | list | revoke
 dolphin users [add]                            dolphin project create | members | add-member | remove-member
 ```

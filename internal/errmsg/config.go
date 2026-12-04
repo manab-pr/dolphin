@@ -15,3 +15,12 @@ const (
 	Mem0URLInvalid  = "DOLPHIN_MEM0_URL must be an http(s) URL, got %q"
 	Mem0KeyRequired = "DOLPHIN_MEM0_API_KEY is required when DOLPHIN_MEM0_URL is set"
 )
+
+// Local mode.
+const (
+	LocalNotSetUp = "dolphin is not set up on this machine; run: dolphin init"
+	// LocalCredentialsLost: the credentials file, the directory.
+	LocalCredentialsLost = "%s is missing but %s already holds data; restore the file, or move the directory away and run dolphin init again"
+	// LocalCredentialsInvalid: the credentials file, the error.
+	LocalCredentialsInvalid = "%s is not valid; restore it from a backup: %v"
+)

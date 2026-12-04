@@ -1,7 +1,9 @@
-// Package mcp exposes the hub to AI agents over the Model Context Protocol,
-// using the streamable HTTP transport in stateless mode.
+// Package mcp exposes the hub to AI agents over the Model Context Protocol:
+// over streamable HTTP in stateless mode for the hub, and over standard
+// input and output for local mode, where each agent starts its own server.
 //
-// Every request carries a bearer token. The adapter authenticates it, then
+// Every HTTP request carries a bearer token; a stdio server gets one when
+// it starts. The adapter authenticates it, then
 // builds a server whose tools act as that caller, so each tool call is
 // scoped and audited like a REST call. Agents get read tools, notes and
 // proposals; nothing here can approve a change.
@@ -11,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -77,6 +80,17 @@ func NewHandler(d Deps) http.Handler {
 		}
 		mcpHandler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
 	})
+}
+
+// ServeStdio serves one agent over r and w, acting as the caller the token
+// secret stands for. It returns when the agent closes the connection or ctx
+// is done.
+func ServeStdio(ctx context.Context, d Deps, secret string, r io.ReadCloser, w io.WriteCloser) error {
+	p, err := d.Access.Authenticate(ctx, secret)
+	if err != nil {
+		return err
+	}
+	return newServer(d, p).Run(ctx, &sdk.IOTransport{Reader: r, Writer: w})
 }
 
 const instructions = `This server is the team's shared, governed engineering context.

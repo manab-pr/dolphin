@@ -9,11 +9,15 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -43,7 +47,7 @@ Configuration comes from DOLPHIN_* environment variables; see .env.example.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(serveCmd(), migrateCmd(), bootstrapCmd(), memoryCmd())
+	root.AddCommand(serveCmd(), migrateCmd(), bootstrapCmd(), memoryCmd(), healthcheckCmd())
 	return root
 }
 
@@ -124,4 +128,36 @@ Use it as:  Authorization: Bearer <token>
 		_ = cmd.MarkFlagRequired(name)
 	}
 	return cmd
+}
+
+// healthcheckCmd asks the hub on this machine whether it is up. Container
+// health checks use it, since the image has no shell or curl.
+func healthcheckCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "healthcheck",
+		Short: "Exit 0 if the hub on this machine answers its health check",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			addr := cmp.Or(os.Getenv("DOLPHIN_HTTP_ADDR"), ":8080")
+			_, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return fmt.Errorf("DOLPHIN_HTTP_ADDR %q: %w", addr, err)
+			}
+			ctx, cancel := context.WithTimeout(cmd.Context(), 3*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort("127.0.0.1", port)+"/healthz", nil)
+			if err != nil {
+				return err
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return err
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				return fmt.Errorf("health check answered %s", resp.Status)
+			}
+			return nil
+		},
+	}
 }

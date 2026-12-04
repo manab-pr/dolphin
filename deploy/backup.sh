@@ -1,8 +1,10 @@
 #!/bin/sh
 # Back up a running dolphin stack: the database and the knowledge
-# repositories. Run from the repository root:
+# repositories. Run it in the directory "dolphin hub init" set up:
 #
-#   deploy/backup.sh [output-directory]
+#   ./backup.sh [output-directory]
+#
+# (In the repository, "task backup" runs it with the right COMPOSE.)
 #
 # It writes dolphin-<timestamp>.sql.gz and dolphin-<timestamp>-data.tar.gz.
 #
@@ -13,8 +15,9 @@
 set -eu
 
 OUT=${1:-backups}
-COMPOSE=${COMPOSE:-"docker compose -f deploy/docker-compose.yml --env-file .env"}
-PROJECT=${COMPOSE_PROJECT_NAME:-dolphin}
+COMPOSE=${COMPOSE:-"docker compose"}
+HUB=$($COMPOSE ps -aq hub)
+[ -n "$HUB" ] || { echo "no hub container; start the stack first" >&2; exit 1; }
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
@@ -27,7 +30,8 @@ $COMPOSE exec -T postgres pg_dump -U dolphin -d dolphin --format=plain --no-owne
 # are written before a reference moves and are never removed, so every
 # object a copied reference points to is in the copied objects.
 echo "Copying the knowledge repositories..."
-docker run --rm -v "${PROJECT}_hubdata:/data:ro" -v "$OUT:/out" alpine:3 sh -euc '
+# The hub's own data volume, mounted read-only where the hub mounts it.
+docker run --rm --volumes-from "$HUB:ro" -v "$OUT:/out" alpine:3 sh -euc '
   cd /data
   list=$(mktemp)
   for repo in knowledge/*.git; do

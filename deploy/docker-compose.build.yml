@@ -1,0 +1,18 @@
+# Builds the images from this repository instead of pulling them. "task up"
+# combines it with docker-compose.yml:
+#
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.build.yml --env-file .env up -d --build
+
+services:
+  hub:
+    image: dolphin-hub:dev
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+
+  mem0:
+    # Mem0's server at a pinned commit; .github/workflows/images.yml
+    # publishes the same build.
+    image: dolphin-mem0:cae3d8c
+    build:
+      context: https://github.com/mem0ai/mem0.git#cae3d8cda89437863e047a311688d7f44cceef60:server

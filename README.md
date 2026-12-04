@@ -7,16 +7,37 @@ A self-hosted context hub that keeps every developer's AI agents in sync: shared
 - **Context assembly** gives an agent the pinned documents, the best-matching approved sections and the relevant notes for its task, with citations, within a size budget.
 - **Access control and audit**: org, project and role permissions, separate agent and human tokens, and an audit log of every change and every read.
 
-Everything runs on your infrastructure: one Go binary and PostgreSQL. No model is needed. Optionally, [Mem0](docs/mem0.md) lets agents find notes by meaning.
+Everything runs on your infrastructure: for a team, one Go binary and PostgreSQL; for one person, the `dolphin` binary alone. No model is needed. Optionally, [Mem0](docs/mem0.md) lets agents find notes by meaning.
 
-## Quick start
+## On your own
 
-Needs Docker and [Task](https://taskfile.dev).
+For one person whose agents should share what they learn, with no server:
 
 ```sh
-cp .env.example .env    # set POSTGRES_PASSWORD
-task up
-task bootstrap ORG=acme ORG_NAME="Acme" EMAIL=you@acme.com NAME="You"
+curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | sh
+dolphin init       # sets up ~/.dolphin
+dolphin connect    # adds it to Claude Code, Codex, Cursor and Antigravity
+```
+
+Your agents now share approved knowledge and notes on this machine. They propose changes; you approve them with `dolphin proposals` and `dolphin approve`. See [the user guide](docs/user-guide.md#on-your-own-local-mode).
+
+## For a team
+
+On a server with Docker:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | sh
+dolphin hub init --domain hub.acme.com --acme-email ops@acme.com
+```
+
+It asks for your org and the first admin, writes a deployment directory with generated secrets, pulls the published images, starts PostgreSQL, the hub and HTTPS, and prints the admin's token. See [operations.md](docs/operations.md#run-it).
+
+On each developer's machine:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | sh
+export DOLPHIN_URL=https://hub.example.internal DOLPHIN_TOKEN=dph_...   # their human token
+dolphin connect    # adds the hub to Claude Code, Codex, Cursor and Antigravity
 ```
 
 Then:
@@ -34,6 +55,15 @@ task build      # bin/hub and bin/dolphin
 task lint
 task test:db    # every test, against a throwaway PostgreSQL in Docker
 task check      # what CI runs
+task release:snapshot   # every release archive into dist/, without publishing
 ```
+
+Pushing a tag `v*` makes a release:
+
+- binaries for macOS, Linux and Windows on GitHub Releases, which `install.sh` downloads;
+- the images `ghcr.io/manab-pr/dolphin` (tagged `0.3.0`, `0.3` and `latest`) and `ghcr.io/manab-pr/dolphin-mem0`, for amd64 and arm64, which `dolphin hub init` deploys. GitHub creates packages as private: make both public once, after the first release;
+- with the `HOMEBREW_TAP_TOKEN` secret set, a Homebrew cask in `manab-pr/homebrew-tap`.
+
+`task up` builds the images from source (`deploy/docker-compose.build.yml`); deployments pull the published ones (`deploy/docker-compose.yml`).
 
 `task test` runs without Docker; tests that need PostgreSQL are then skipped unless `DOLPHIN_TEST_DATABASE_URL` is set. They create and drop their own databases on that server. The Mem0 adapter's contract also runs against a real Mem0 server when `DOLPHIN_TEST_MEM0_URL` and `DOLPHIN_TEST_MEM0_API_KEY` are set.

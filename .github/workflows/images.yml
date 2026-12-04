@@ -1,0 +1,77 @@
+name: images
+
+# Publishes the container images that "dolphin hub init" deploys:
+#   ghcr.io/<owner>/dolphin        the hub (and the CLI), tagged 0.3.0, 0.3 and latest
+#   ghcr.io/<owner>/dolphin-mem0   Mem0's server at the commit the hub is tested with
+#
+# GitHub creates new packages as private. After the first run, make both
+# public in the packages' settings, or servers need a registry login.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # Bump together with the commit in deploy/docker-compose.build.yml and
+  # the tag in deploy/docker-compose.yml.
+  MEM0_COMMIT: cae3d8cda89437863e047a311688d7f44cceef60
+
+jobs:
+  hub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/dolphin
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=sha
+      # The Dockerfile cross-compiles, so arm64 needs no emulation.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ steps.meta.outputs.version }}
+          cache-from: type=gha,scope=hub
+          cache-to: type=gha,scope=hub,mode=max
+
+  mem0:
+    runs-on: ubuntu-latest
+    steps:
+      # Mem0's image is Python; arm64 is built under emulation.
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image tag
+        id: tag
+        run: echo "short=${MEM0_COMMIT:0:7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v7
+        with:
+          context: https://github.com/mem0ai/mem0.git#${{ env.MEM0_COMMIT }}:server
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/dolphin-mem0:${{ steps.tag.outputs.short }}
+          cache-from: type=gha,scope=mem0
+          cache-to: type=gha,scope=mem0,mode=max
