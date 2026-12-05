@@ -73,9 +73,12 @@ func TestPublicURL(t *testing.T) {
 			t.Errorf("%q: PublicURL = %q, %v; want %q", in, cfg.PublicURL, err, want)
 		}
 	}
-	for _, bad := range []string{"hub.acme.test", "ftp://hub.acme.test", "https://hub.acme.test/dolphin", "https://u:p@hub.acme.test", "https://hub.acme.test?x=1"} {
-		if _, err := load(bad); err == nil {
+	for _, bad := range []string{"hub.acme.test", "ftp://hub.acme.test", "https://hub.acme.test/dolphin", "https://u:SECRET@hub.acme.test", "https://hub.acme.test?x=1"} {
+		_, err := load(bad)
+		if err == nil {
 			t.Errorf("%q accepted", bad)
+		} else if strings.Contains(err.Error(), "SECRET") {
+			t.Errorf("the error repeats a password: %v", err)
 		}
 	}
 }

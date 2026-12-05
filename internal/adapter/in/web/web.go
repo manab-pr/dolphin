@@ -2,8 +2,8 @@
 // proposals in a browser.
 //
 // Pages are rendered on the server and need no JavaScript. A person signs
-// in with a one-time code, from `dolphin web` or single sign-on, which
-// becomes a human token kept in an HttpOnly cookie. Forms are protected
+// in with a one-time code from `dolphin web`, an invite code, or single
+// sign-on, and gets a human token kept in an HttpOnly cookie. Forms are protected
 // against cross-site requests, and the Content-Security-Policy allows
 // nothing but the page's own style sheet.
 package web
@@ -48,11 +48,13 @@ type server struct {
 	log       *slog.Logger
 	secure    bool
 	pages     map[string]*template.Template
+	sso       *ssoAttempts
 }
 
 // NewHandler returns the web page, to be served at /web/.
 func NewHandler(d Deps) http.Handler {
-	s := &server{access: d.Access, knowledge: d.Knowledge, log: d.Logger, secure: d.SecureCookies, pages: parsePages()}
+	s := &server{access: d.Access, knowledge: d.Knowledge, log: d.Logger, secure: d.SecureCookies, pages: parsePages(),
+		sso: &ssoAttempts{m: map[string]pendingSSO{}}}
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(staticFS, "static")
 	mux.Handle("GET /web/static/", http.StripPrefix("/web/static/", http.FileServerFS(static)))
@@ -62,6 +64,8 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /web/signin", s.handleSignInPage)
 	mux.HandleFunc("POST /web/signin", s.handleSignIn)
 	mux.HandleFunc("POST /web/signout", s.signedIn(s.handleSignOut))
+	mux.HandleFunc("GET /web/sso", s.handleSSOStart)
+	mux.HandleFunc("GET /web/sso/callback", s.handleSSOCallback)
 	mux.HandleFunc("GET /web/proposals", s.signedIn(s.handleProposals))
 	mux.HandleFunc("GET /web/proposals/{id}", s.signedIn(s.handleProposal))
 	mux.HandleFunc("POST /web/proposals/{id}/{decision}", s.signedIn(s.handleDecide))
@@ -160,7 +164,7 @@ func localPath(next string) string {
 func (s *server) signIn(w http.ResponseWriter, r *http.Request, code, next string) {
 	res, err := s.access.Login(r.Context(), access.LoginInput{Code: code, Label: "web session", TTL: access.WebSessionTTL})
 	if err != nil {
-		s.render(w, r, httpStatus(err), "signin", nil, signInData{Next: next, Error: s.message(r, err)})
+		s.render(w, r, httpStatus(err), "signin", nil, signInData{Next: next, Error: s.message(r, err), SSO: s.access.SSOEnabled()})
 		return
 	}
 	s.setCookie(w, r, res.Secret, *res.Token.ExpiresAt)

@@ -1,0 +1,155 @@
+package web
+
+import (
+	"cmp"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/manab-pr/dolphin/internal/app/access"
+	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
+)
+
+// Single sign-on, for the web page and for `dolphin login --sso`.
+//
+// GET /web/sso starts a sign-in: it keeps the attempt on the hub, gives the
+// browser a cookie holding its state, and sends it to the provider. The
+// provider sends the browser back to /web/sso/callback, which accepts the
+// answer only from the browser that holds the cookie, so nobody can sign
+// someone else in to their own account. The web page then starts a
+// session. For the CLI, the callback instead hands a one-time sign-in
+// code to the CLI's listener on this computer, at 127.0.0.1 only.
+
+const ssoCookie = "dolphin_sso"
+
+// pendingSSO is a sign-in waiting for the provider.
+type pendingSSO struct {
+	attempt access.SSOAttempt
+	// next is where the web page goes afterwards.
+	next string
+	// cliPort and cliState, when set, say the CLI started the sign-in.
+	cliPort  int
+	cliState string
+}
+
+// maxPendingSSO bounds the sign-ins waiting for the provider, which anyone
+// can start.
+const maxPendingSSO = 50_000
+
+// ssoAttempts keeps pending sign-ins for the few minutes they last.
+type ssoAttempts struct {
+	mu sync.Mutex
+	m  map[string]pendingSSO
+}
+
+func (a *ssoAttempts) put(p pendingSSO, now time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.m) >= maxPendingSSO {
+		for k, v := range a.m {
+			if !now.Before(v.attempt.ExpiresAt) {
+				delete(a.m, k)
+			}
+		}
+		if len(a.m) >= maxPendingSSO {
+			return false
+		}
+	}
+	a.m[p.attempt.State] = p
+	return true
+}
+
+// take returns a pending sign-in and forgets it.
+func (a *ssoAttempts) take(state string) (pendingSSO, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p, ok := a.m[state]
+	delete(a.m, state)
+	return p, ok
+}
+
+// cliState is what the CLI may pass to tell its own sign-in apart.
+var cliState = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+
+func (s *server) handleSSOStart(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	p := pendingSSO{next: localPath(q.Get("next"))}
+	if raw := q.Get("cli_port"); raw != "" {
+		port, err := strconv.Atoi(raw)
+		if err != nil || port < 1024 || port > 65535 || !cliState.MatchString(q.Get("cli_state")) {
+			s.renderError(w, r, nil, domain.Invalidf(errmsg.WebSSOCLIInvalid))
+			return
+		}
+		p.cliPort, p.cliState = port, q.Get("cli_state")
+	}
+	attempt, err := s.access.BeginSSO(r.Context())
+	if err != nil {
+		s.renderError(w, r, nil, err)
+		return
+	}
+	p.attempt = attempt
+	if !s.sso.put(p, time.Now()) {
+		s.renderError(w, r, nil, domain.Conflictf(errmsg.SSOBusy))
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: ssoCookie, Value: attempt.State, Path: "/web/sso", MaxAge: int(access.SSOAttemptTTL.Seconds()),
+		HttpOnly: true, Secure: s.secureRequest(r), SameSite: http.SameSiteLaxMode,
+	})
+	http.Redirect(w, r, attempt.URL, http.StatusSeeOther)
+}
+
+func (s *server) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	state := q.Get("state")
+	c, err := r.Cookie(ssoCookie)
+	http.SetCookie(w, &http.Cookie{
+		Name: ssoCookie, Value: "", Path: "/web/sso", MaxAge: -1,
+		HttpOnly: true, Secure: s.secureRequest(r), SameSite: http.SameSiteLaxMode,
+	})
+	if err != nil || state == "" || c.Value != state {
+		s.ssoFailed(w, r, pendingSSO{}, domain.Unauthenticatedf(errmsg.SSOStateMismatch))
+		return
+	}
+	p, ok := s.sso.take(state)
+	if !ok {
+		s.ssoFailed(w, r, pendingSSO{}, domain.Unauthenticatedf(errmsg.SSOStateMismatch))
+		return
+	}
+	// The provider's own error text is not shown: anyone can put words
+	// in that address.
+	if q.Get("error") != "" {
+		s.ssoFailed(w, r, p, domain.Unauthenticatedf(errmsg.SSODeclined))
+		return
+	}
+	code, err := s.access.FinishSSO(r.Context(), p.attempt, q.Get("code"))
+	if err != nil {
+		s.ssoFailed(w, r, p, err)
+		return
+	}
+	if p.cliPort != 0 {
+		http.Redirect(w, r, cliCallback(p, url.Values{"code": {code}, "state": {p.cliState}}), http.StatusSeeOther)
+		return
+	}
+	s.signIn(w, r, code, p.next)
+}
+
+// ssoFailed tells whoever started the sign-in why it failed: the CLI, or
+// the person on the sign-in page.
+func (s *server) ssoFailed(w http.ResponseWriter, r *http.Request, p pendingSSO, err error) {
+	msg := s.message(r, err)
+	if p.cliPort != 0 {
+		http.Redirect(w, r, cliCallback(p, url.Values{"error": {msg}, "state": {p.cliState}}), http.StatusSeeOther)
+		return
+	}
+	s.render(w, r, httpStatus(err), "signin", nil, signInData{Next: cmp.Or(p.next, "/web/proposals"), Error: msg, SSO: s.access.SSOEnabled()})
+}
+
+// cliCallback is the CLI's listener on this computer.
+func cliCallback(p pendingSSO, q url.Values) string {
+	return "http://127.0.0.1:" + strconv.Itoa(p.cliPort) + "/callback?" + q.Encode()
+}

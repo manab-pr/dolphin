@@ -57,3 +57,23 @@ const (
 	// LoginCodeUnknown: the invite prefix, the sign-in prefix.
 	LoginCodeUnknown = "that is neither an invite code (%s...) nor a sign-in code (%s...)"
 )
+
+// Single sign-on.
+const (
+	SSOOff = "this hub has no single sign-on; sign in with an invite code or dolphin web"
+	// SSOOrgAmbiguous: the number of orgs.
+	SSOOrgAmbiguous = "this hub has %d orgs, so single sign-on needs DOLPHIN_OIDC_ORG to say which one people join"
+	// SSOOrgNotFound: the org slug.
+	SSOOrgNotFound = "DOLPHIN_OIDC_ORG names org %q, which does not exist"
+	SSONoEmail     = "the sign-on provider did not give an email address; ask your admin to include the email scope"
+	// SSOEmailUnverified: the email.
+	SSOEmailUnverified = "the sign-on provider has not verified %s, so it cannot sign you in"
+	// SSONoAccount: the email.
+	SSONoAccount = "%s has no account on this hub; ask an admin for an invite"
+	// SSOUserDisabled: the email.
+	SSOUserDisabled  = "%s is disabled"
+	SSOFailed        = "the sign-on provider did not confirm who you are; sign in again"
+	SSOStateMismatch = "this sign-in did not start in this browser, or took too long; sign in again"
+	SSODeclined      = "the sign-on provider did not sign you in"
+	SSOBusy          = "too many sign-ins are waiting; try again in a few minutes"
+)

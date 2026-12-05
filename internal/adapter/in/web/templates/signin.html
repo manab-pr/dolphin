@@ -11,7 +11,12 @@
   <button type="submit">Continue</button>
 </form>
 {{else}}
+{{if .SSO}}
+<p><a class="button" href="/web/sso?next={{.Next}}">Sign in with single sign-on</a></p>
+<p>Or, in a terminal, run <code>dolphin web</code>. It opens this page, signed in as you.</p>
+{{else}}
 <p>In a terminal, run <code>dolphin web</code>. It opens this page, signed in as you.</p>
+{{end}}
 <form method="post" action="/web/signin">
   <label for="code">Or enter a sign-in or invite code</label>
   <input id="code" name="code" autocomplete="off" spellcheck="false" required>

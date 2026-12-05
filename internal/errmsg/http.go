@@ -17,4 +17,5 @@ const (
 	WebFormInvalid  = "the form could not be read"
 	// WebStatusInvalid: the value given.
 	WebStatusInvalid = "status must be pending, approved, rejected, withdrawn or all, got %q"
+	WebSSOCLIInvalid = "this sign-in link is not one dolphin login makes; run dolphin login --sso again"
 )

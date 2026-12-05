@@ -24,6 +24,15 @@ const (
 	NotifyFormatWithoutURL = "DOLPHIN_NOTIFY_WEBHOOK_FORMAT is set but DOLPHIN_NOTIFY_WEBHOOK_URL is not"
 	// NotifyFormatInvalid: the raw value.
 	NotifyFormatInvalid = "DOLPHIN_NOTIFY_WEBHOOK_FORMAT must be slack, discord, teams or json, got %q"
+	// OIDCIssuerInvalid: the raw value.
+	OIDCIssuerInvalid     = "DOLPHIN_OIDC_ISSUER must be the provider's https issuer URL, such as https://acme.okta.com; got %q"
+	OIDCIssuerRequired    = "DOLPHIN_OIDC_* settings are set but DOLPHIN_OIDC_ISSUER is not"
+	OIDCClientIDRequired  = "DOLPHIN_OIDC_ISSUER is set but DOLPHIN_OIDC_CLIENT_ID is not"
+	OIDCPublicURLRequired = "single sign-on needs DOLPHIN_PUBLIC_URL, the address the provider sends people back to"
+	// OIDCDomainInvalid: the domain.
+	OIDCDomainInvalid = "DOLPHIN_OIDC_ALLOWED_DOMAINS has %q, which is not an email domain such as acme.com"
+	// OIDCTrustEmailInvalid: the raw value.
+	OIDCTrustEmailInvalid = "DOLPHIN_OIDC_TRUST_EMAIL must be true or false, got %q"
 	// EmbeddingsModelInvalid: the raw value.
 	EmbeddingsModelInvalid = "the embeddings model %q is not a valid model name"
 )

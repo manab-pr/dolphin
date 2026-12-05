@@ -29,6 +29,10 @@ type Deps struct {
 	SignInCodes port.SignInCodes
 	Audit       port.AuditLog
 	Clock       port.Clock
+	// SSO, when set, is the single sign-on provider, and SSOPolicy
+	// decides who it lets in.
+	SSO       port.IdentityProvider
+	SSOPolicy SSOPolicy
 }
 
 // Service implements the access use cases.

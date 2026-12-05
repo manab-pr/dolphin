@@ -72,6 +72,7 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("POST /v1/invites", s.authed(s.handleCreateInvite))
 	mux.HandleFunc("DELETE /v1/invites/{invite}", s.authed(s.handleRevokeInvite))
 	mux.HandleFunc("POST /v1/login", s.handleLogin)
+	mux.HandleFunc("GET /v1/login/options", s.handleLoginOptions)
 	mux.HandleFunc("POST /v1/signin-codes", s.authed(s.handleCreateSignInCode))
 
 	mux.HandleFunc("GET /v1/projects/{project}/documents", s.authed(s.handleListDocuments))

@@ -38,6 +38,7 @@ input, textarea, select { width: 100%; font: inherit; color: var(--fg); backgrou
 textarea { resize: vertical; }
 button { font: inherit; margin-top: .5rem; padding: .4rem 1rem; border-radius: 6px; border: 1px solid var(--ok); background: var(--ok); color: #fff; cursor: pointer; }
 button.danger { border-color: var(--bad); background: var(--bad); }
+a.button { display: inline-block; padding: .4rem 1rem; border-radius: 6px; background: var(--ok); color: #fff; text-decoration: none; }
 button.link { background: none; border: none; color: var(--accent); padding: 0; margin: 0; }
 .filters button { margin: 0; background: none; color: var(--accent); border-color: var(--line); }
 .error { color: var(--bad); border-left: 3px solid var(--bad); padding-left: .7rem; }

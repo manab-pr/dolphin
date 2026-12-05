@@ -67,7 +67,7 @@ There are two kinds of token:
 
 ## Getting started (developers)
 
-1. **Get an invite.** Ask an org admin for an invite code and the hub's address (see [For admins](#for-admins)). The code works once, within a few days.
+1. **Get an invite.** Ask an org admin for an invite code and the hub's address (see [For admins](#for-admins)). The code works once, within a few days. If your hub uses your company's single sign-on, you may not need one: skip to step 2 and log in with `--sso`.
 
 2. **Install the CLI** (macOS or Linux):
 
@@ -80,12 +80,13 @@ There are two kinds of token:
 3. **Log in.**
 
    ```sh
-   dolphin login https://hub.acme.internal    # asks for the invite code
+   dolphin login https://hub.acme.internal          # asks for the invite code
+   dolphin login --sso https://hub.acme.internal    # or: your company's single sign-on, in a browser
    ```
 
    This gives your machine a human token of its own and saves it, with the hub's address, in `~/.dolphin/login.json`, readable only by you. Every command then uses that hub. Check it: `dolphin whoami` and `dolphin projects`. Optionally, put `export DOLPHIN_PROJECT=core` in your shell profile for the project you work in most.
 
-   The token lasts 90 days. When it expires, or on another machine, ask for a new invite and log in again; the old token is revoked. `dolphin logout` revokes it and forgets the hub. `DOLPHIN_URL` and `DOLPHIN_TOKEN`, if set, take precedence over the login, and the saved token is only ever sent to the hub it came from.
+   The token lasts 90 days. When it expires, or on another machine, log in again, with `--sso` or a new invite; the old token is revoked. `dolphin logout` revokes it and forgets the hub. `DOLPHIN_URL` and `DOLPHIN_TOKEN`, if set, take precedence over the login, and the saved token is only ever sent to the hub it came from.
 
 4. **Connect your agents.**
 
@@ -210,7 +211,7 @@ dolphin proposals [--status S]                 dolphin review | approve | reject
 dolphin web [proposal-id] [--print]
 dolphin notes [--status S]                     dolphin note <text> [--tags a,b]
 dolphin dismiss <note-id> [--reason R]
-dolphin login [hub-url] | logout               dolphin init
+dolphin login [--sso] [hub-url] | logout       dolphin init
 dolphin connect | disconnect [agent...]        dolphin token issue | list | revoke
 dolphin invites [add | revoke]                 dolphin users [add]
 dolphin project create | members | add-member | remove-member
