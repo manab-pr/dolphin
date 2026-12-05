@@ -73,6 +73,17 @@ func (s *AccessStore) UsersByOrg(ctx context.Context, orgID domain.ID) ([]domain
 		`select `+userColumns+` from users where org_id = $1 order by id`, orgID)
 }
 
+func (s *AccessStore) SetUserDisabled(ctx context.Context, id domain.ID, at *time.Time) error {
+	tag, err := s.db.q(ctx).Exec(ctx, `update users set disabled_at = $2 where id = $1`, id, at)
+	if err != nil {
+		return translate(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
 // --- projects ---
 
 const projectColumns = `id, org_id, slug, name, require_distinct_approver, created_at`

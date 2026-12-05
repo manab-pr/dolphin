@@ -115,6 +115,26 @@ func RunAccessStore(t *testing.T, newStore func(t *testing.T) AccessStore) {
 		equal(t, "first user", users[0].ID, f.user.ID)
 		equal(t, "second user", users[1].ID, second.ID)
 		equal(t, "second user org_admin", users[1].OrgAdmin, true)
+
+		// Disabling and enabling again.
+		must(t, s.SetUserDisabled(ctx, second.ID, new(baseTime.Add(time.Hour))))
+		got, err = s.UserByID(ctx, second.ID)
+		must(t, err)
+		if got.DisabledAt == nil || !got.DisabledAt.Equal(baseTime.Add(time.Hour)) {
+			t.Errorf("disabled_at = %v, want %v", got.DisabledAt, baseTime.Add(time.Hour))
+		}
+		got, err = s.UserByEmail(ctx, f.org.ID, second.Email)
+		must(t, err)
+		if got.DisabledAt == nil {
+			t.Error("UserByEmail lost disabled_at")
+		}
+		must(t, s.SetUserDisabled(ctx, second.ID, nil))
+		got, err = s.UserByID(ctx, second.ID)
+		must(t, err)
+		if got.DisabledAt != nil {
+			t.Errorf("disabled_at = %v after enabling, want nil", got.DisabledAt)
+		}
+		wantErr(t, s.SetUserDisabled(ctx, domain.NewID(), new(baseTime)), domain.ErrNotFound)
 	})
 
 	t.Run("projects", func(t *testing.T) {

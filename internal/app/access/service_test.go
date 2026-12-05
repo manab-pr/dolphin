@@ -363,7 +363,7 @@ func TestTokens(t *testing.T) {
 	if own.UserID != alice.UserID {
 		t.Errorf("token owner = %v, want alice", own.UserID)
 	}
-	tokens, err := e.svc.ListTokens(ctx, alice)
+	tokens, err := e.svc.ListUserTokens(ctx, alice, alice.UserID)
 	if err != nil {
 		t.Fatal(err)
 	}

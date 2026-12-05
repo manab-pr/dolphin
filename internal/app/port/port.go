@@ -44,6 +44,9 @@ type UserRepo interface {
 	UserByEmail(ctx context.Context, orgID domain.ID, email string) (domain.User, error)
 	// UsersByOrg lists an org's users, oldest first.
 	UsersByOrg(ctx context.Context, orgID domain.ID) ([]domain.User, error)
+	// SetUserDisabled disables the user from at, or enables them again
+	// when at is nil.
+	SetUserDisabled(ctx context.Context, id domain.ID, at *time.Time) error
 }
 
 // ProjectRepo stores projects.

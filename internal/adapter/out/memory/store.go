@@ -175,6 +175,21 @@ func (s *Store) UserByEmail(_ context.Context, orgID domain.ID, email string) (d
 	return domain.User{}, domain.ErrNotFound
 }
 
+func (s *Store) SetUserDisabled(_ context.Context, id domain.ID, at *time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.st.users[id]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	u.DisabledAt = nil
+	if at != nil {
+		u.DisabledAt = new(*at)
+	}
+	s.st.users[id] = u
+	return nil
+}
+
 func (s *Store) UsersByOrg(_ context.Context, orgID domain.ID) ([]domain.User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

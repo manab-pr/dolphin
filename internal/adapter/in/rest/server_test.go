@@ -17,6 +17,7 @@ import (
 	"github.com/manab-pr/dolphin/internal/adapter/out/ephemeral"
 	"github.com/manab-pr/dolphin/internal/adapter/out/memory"
 	"github.com/manab-pr/dolphin/internal/app/access"
+	"github.com/manab-pr/dolphin/internal/domain"
 )
 
 type clock struct{}
@@ -135,6 +136,8 @@ func TestEveryAPIRouteNeedsAValidToken(t *testing.T) {
 		{"POST", "/v1/invites"},
 		{"DELETE", "/v1/invites/0190a6a0-0000-7000-8000-000000000000"},
 		{"POST", "/v1/signin-codes"},
+		{"POST", "/v1/users/0190a6a0-0000-7000-8000-000000000000/disable"},
+		{"POST", "/v1/users/0190a6a0-0000-7000-8000-000000000000/enable"},
 	}
 	for _, route := range routes {
 		for name, token := range map[string]string{"no token": "", "wrong token": "dph_WRONG"} {
@@ -447,4 +450,49 @@ func TestWebPageIsMounted(t *testing.T) {
 	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/web/" {
 		t.Fatalf("GET / = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
+}
+
+func TestDisableUser(t *testing.T) {
+	a := newAPI(t, nil)
+	var bob dto.User
+	a.wantStatus(a.call("POST", "/v1/users", a.admin, `{"email":"bob@acme.test","name":"Bob"}`, &bob), http.StatusCreated)
+	var issued dto.Token
+	a.wantStatus(a.call("POST", "/v1/tokens", a.admin, `{"user_id":"`+bob.ID+`","kind":"human","label":"laptop"}`, &issued), http.StatusCreated)
+
+	// An admin sees Bob's tokens; Bob cannot see the admin's.
+	var tokens dto.List[dto.Token]
+	a.wantStatus(a.call("GET", "/v1/tokens?user="+bob.ID, a.admin, "", &tokens), http.StatusOK)
+	if len(tokens.Items) != 1 || tokens.Items[0].Label != "laptop" || tokens.Items[0].Secret != "" {
+		t.Fatalf("tokens = %+v", tokens)
+	}
+	var me dto.Me
+	a.wantStatus(a.call("GET", "/v1/me", a.admin, "", &me), http.StatusOK)
+	a.wantStatus(a.call("GET", "/v1/tokens?user="+me.User.ID, issued.Secret, "", nil), http.StatusForbidden)
+	a.wantStatus(a.call("GET", "/v1/tokens?user=nope", a.admin, "", nil), http.StatusBadRequest)
+	// Bob cannot disable anyone.
+	a.wantStatus(a.call("POST", "/v1/users/"+me.User.ID+"/disable", issued.Secret, "", nil), http.StatusForbidden)
+
+	var res dto.DisabledUser
+	a.wantStatus(a.call("POST", "/v1/users/"+bob.ID+"/disable", a.admin, "", &res), http.StatusOK)
+	if res.User.DisabledAt == nil || res.TokensRevoked != 1 {
+		t.Fatalf("disable = %+v", res)
+	}
+	a.wantStatus(a.call("GET", "/v1/me", issued.Secret, "", nil), http.StatusUnauthorized)
+	var users dto.List[dto.User]
+	a.wantStatus(a.call("GET", "/v1/users", a.admin, "", &users), http.StatusOK)
+	for _, u := range users.Items {
+		if (u.ID == bob.ID) != (u.DisabledAt != nil) {
+			t.Errorf("user %s disabled_at = %v", u.Email, u.DisabledAt)
+		}
+	}
+	a.wantStatus(a.call("POST", "/v1/users/"+me.User.ID+"/disable", a.admin, "", nil), http.StatusBadRequest)
+
+	var enabled dto.User
+	a.wantStatus(a.call("POST", "/v1/users/"+bob.ID+"/enable", a.admin, "", &enabled), http.StatusOK)
+	if enabled.DisabledAt != nil {
+		t.Fatalf("enabled = %+v", enabled)
+	}
+	// The old token stays revoked.
+	a.wantStatus(a.call("GET", "/v1/me", issued.Secret, "", nil), http.StatusUnauthorized)
+	a.wantStatus(a.call("POST", "/v1/users/"+domain.NewID().String()+"/disable", a.admin, "", nil), http.StatusNotFound)
 }

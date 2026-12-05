@@ -59,6 +59,8 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/me", s.authed(s.handleMe))
 	mux.HandleFunc("GET /v1/users", s.authed(s.handleListUsers))
 	mux.HandleFunc("POST /v1/users", s.authed(s.handleCreateUser))
+	mux.HandleFunc("POST /v1/users/{user}/disable", s.authed(s.handleDisableUser))
+	mux.HandleFunc("POST /v1/users/{user}/enable", s.authed(s.handleEnableUser))
 	mux.HandleFunc("GET /v1/projects", s.authed(s.handleListProjects))
 	mux.HandleFunc("POST /v1/projects", s.authed(s.handleCreateProject))
 	mux.HandleFunc("GET /v1/projects/{project}/members", s.authed(s.handleListMembers))

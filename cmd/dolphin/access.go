@@ -99,13 +99,23 @@ func (a *app) tokenIssueCmd() *cobra.Command {
 }
 
 func (a *app) tokenListCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "list",
-		Short: "List your tokens",
-		Args:  cobra.NoArgs,
+	var user string
+	cmd := &cobra.Command{
+		Use:     "list",
+		Short:   "List your tokens, or someone else's (org admins)",
+		Example: "  dolphin token list\n  dolphin token list --user alice@acme.com",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			q := url.Values{}
+			if user != "" {
+				u, err := a.findUser(cmd.Context(), user)
+				if err != nil {
+					return err
+				}
+				q.Set("user", u.ID)
+			}
 			var res dto.List[dto.Token]
-			if err := a.client.do(cmd.Context(), "GET", "/v1/tokens", nil, nil, &res); err != nil {
+			if err := a.client.do(cmd.Context(), "GET", "/v1/tokens", q, nil, &res); err != nil {
 				return err
 			}
 			when := func(t *time.Time) string {
@@ -127,6 +137,8 @@ func (a *app) tokenListCmd() *cobra.Command {
 			return a.table([]string{"ID", "KIND", "LABEL", "STATE", "EXPIRES", "LAST USED"}, rows)
 		},
 	}
+	cmd.Flags().StringVar(&user, "user", "", "list this user's tokens, by ID or email (org admins only)")
+	return cmd
 }
 
 func (a *app) tokenRevokeCmd() *cobra.Command {
