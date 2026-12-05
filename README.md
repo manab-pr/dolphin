@@ -46,6 +46,8 @@ dolphin login https://hub.acme.com    # asks for the invite code
 dolphin connect                       # adds the hub to Claude Code, Codex, Cursor and Antigravity
 ```
 
+Approvers review proposals with `dolphin review`, or in a browser with `dolphin web`. With your company's single sign-on (OpenID Connect) set up, people log in with `dolphin login --sso` instead of an invite code.
+
 Then:
 
 - [User guide: how developers, approvers and admins use it](docs/user-guide.md)

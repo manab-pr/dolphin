@@ -66,7 +66,8 @@ func TestHubInitDeploysAndCreatesTheFirstAdmin(t *testing.T) {
 	}
 	env := envValues(t, filepath.Join(dir, ".env"))
 	if len(env["POSTGRES_PASSWORD"]) != 48 || env["COMPOSE_PROFILES"] != "tls" || env["DOLPHIN_TLS"] != "ops@acme.com" ||
-		env["DOLPHIN_DOMAIN"] != "hub.acme.com" || env["DOLPHIN_VERSION"] != "0.3.0" || env["COMPOSE_PROJECT_NAME"] != "dolphin" {
+		env["DOLPHIN_DOMAIN"] != "hub.acme.com" || env["DOLPHIN_VERSION"] != "0.3.0" || env["COMPOSE_PROJECT_NAME"] != "dolphin" ||
+		env["DOLPHIN_PUBLIC_URL"] != "https://hub.acme.com" {
 		t.Errorf(".env = %v", env)
 	}
 
@@ -111,6 +112,9 @@ func TestHubInitAsksForWhatIsMissing(t *testing.T) {
 	env := envValues(t, filepath.Join(dir, ".env"))
 	if env["COMPOSE_PROFILES"] != "" || env["DOLPHIN_VERSION"] != "latest" {
 		t.Errorf(".env = %v", env)
+	}
+	if _, ok := env["DOLPHIN_PUBLIC_URL"]; ok {
+		t.Error("a public URL without a domain")
 	}
 	if _, ok := env["DOLPHIN_DOMAIN"]; ok {
 		t.Error("domain settings without a domain")

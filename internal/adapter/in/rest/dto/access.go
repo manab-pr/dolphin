@@ -138,7 +138,7 @@ type CreateInviteRequest struct {
 	ExpiresInDays int `json:"expires_in_days,omitzero"`
 }
 
-// LoginRequest trades an invite code for a human token.
+// LoginRequest trades an invite code or a sign-in code for a human token.
 type LoginRequest struct {
 	Code string `json:"code"`
 	// Label names the machine the token is for, such as "alice-mbp cli".
@@ -152,4 +152,17 @@ type LoginRequest struct {
 type Login struct {
 	User  User  `json:"user"`
 	Token Token `json:"token"`
+}
+
+// SignInCode is a one-time code that signs its holder in, valid for a few
+// minutes.
+type SignInCode struct {
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// LoginOptions says how people can log in to the hub.
+type LoginOptions struct {
+	// SSO reports whether the hub offers single sign-on.
+	SSO bool `json:"sso"`
 }

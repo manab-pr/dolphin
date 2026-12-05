@@ -65,7 +65,14 @@ type env struct {
 	clock               *clock
 	// changes counts calls to the services' Changed hooks.
 	changes int
+	// events are the notices the knowledge service sent.
+	events []port.ProposalEvent
 }
+
+// recorder is a port.Notifier that keeps what it is told.
+type recorder struct{ e *env }
+
+func (r recorder) Notify(ev port.ProposalEvent) { r.e.events = append(r.e.events, ev) }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
@@ -86,7 +93,7 @@ func newEnv(t *testing.T) *env {
 	e.knowledge = knowledge.NewService(knowledge.Deps{
 		Tx: store, Access: acc, Orgs: store, Users: store, Projects: store, Store: git, Index: store,
 		Proposals: proposals, Notes: store, Locker: locallock.New(), Clock: clk, Logger: slog.New(slog.DiscardHandler),
-		Changed: func() { e.changes++ },
+		Changed: func() { e.changes++ }, Notifier: recorder{e},
 	})
 	e.notes = note.NewService(note.Deps{Tx: store, Access: acc, Notes: store, Clock: clk, Changed: func() { e.changes++ }})
 	res, err := acc.Bootstrap(ctx, access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "root@acme.test", Name: "Root"})

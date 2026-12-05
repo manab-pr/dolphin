@@ -44,11 +44,23 @@ services:
       DOLPHIN_DATA_DIR: /data
       DOLPHIN_LOG_LEVEL: ${DOLPHIN_LOG_LEVEL:-info}
       DOLPHIN_RATE_LIMIT: ${DOLPHIN_RATE_LIMIT:-20}
+      # The address people reach the hub at; notices link to its web page.
+      DOLPHIN_PUBLIC_URL: ${DOLPHIN_PUBLIC_URL:-}
       # Find knowledge and notes by meaning with an OpenAI-compatible
       # embeddings API; an empty model keeps it off. See docs/operations.md.
       DOLPHIN_EMBEDDINGS_MODEL: ${DOLPHIN_EMBEDDINGS_MODEL:-}
       DOLPHIN_EMBEDDINGS_URL: ${DOLPHIN_EMBEDDINGS_URL:-}
       DOLPHIN_EMBEDDINGS_API_KEY: ${DOLPHIN_EMBEDDINGS_API_KEY:-}
+      # Post notices about proposals to a chat webhook; empty keeps it off.
+      DOLPHIN_NOTIFY_WEBHOOK_URL: ${DOLPHIN_NOTIFY_WEBHOOK_URL:-}
+      DOLPHIN_NOTIFY_WEBHOOK_FORMAT: ${DOLPHIN_NOTIFY_WEBHOOK_FORMAT:-}
+      # Single sign-on with OpenID Connect; an empty issuer keeps it off.
+      DOLPHIN_OIDC_ISSUER: ${DOLPHIN_OIDC_ISSUER:-}
+      DOLPHIN_OIDC_CLIENT_ID: ${DOLPHIN_OIDC_CLIENT_ID:-}
+      DOLPHIN_OIDC_CLIENT_SECRET: ${DOLPHIN_OIDC_CLIENT_SECRET:-}
+      DOLPHIN_OIDC_ORG: ${DOLPHIN_OIDC_ORG:-}
+      DOLPHIN_OIDC_ALLOWED_DOMAINS: ${DOLPHIN_OIDC_ALLOWED_DOMAINS:-}
+      DOLPHIN_OIDC_TRUST_EMAIL: ${DOLPHIN_OIDC_TRUST_EMAIL:-}
     extra_hosts:
       # Lets the hub reach an embeddings server on this machine, such as
       # Ollama, at http://host.docker.internal:11434/v1, on Linux too.

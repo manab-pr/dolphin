@@ -1,4 +1,4 @@
-package rest
+package review
 
 import (
 	"strings"
@@ -9,7 +9,7 @@ import (
 )
 
 func TestProposalDiffOfANewDocumentIsAllAdditions(t *testing.T) {
-	d := proposalDiff(knowledge.ProposalView{Proposal: domain.Proposal{
+	d := ProposalDiff(knowledge.ProposalView{Proposal: domain.Proposal{
 		Kind:     domain.ProposeCreate,
 		Document: domain.Document{Path: "a.md", Title: "A", Type: domain.DocDecision, Body: "line one\n\nline two\n"},
 	}})

@@ -1,0 +1,238 @@
+// Package web serves the hub's web page, where people review and decide
+// proposals in a browser.
+//
+// Pages are rendered on the server and need no JavaScript. A person signs
+// in with a one-time code from `dolphin web`, an invite code, or single
+// sign-on, and gets a human token kept in an HttpOnly cookie. Forms are protected
+// against cross-site requests, and the Content-Security-Policy allows
+// nothing but the page's own style sheet.
+package web
+
+import (
+	"embed"
+	"errors"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/manab-pr/dolphin/internal/app/access"
+	"github.com/manab-pr/dolphin/internal/app/knowledge"
+	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+//go:embed static
+var staticFS embed.FS
+
+// Deps are what the web page needs.
+type Deps struct {
+	Access    *access.Service
+	Knowledge *knowledge.Service
+	Logger    *slog.Logger
+	// SecureCookies marks the session cookie Secure even on a plain HTTP
+	// request, for a hub behind a proxy that ends HTTPS.
+	SecureCookies bool
+}
+
+type server struct {
+	access    *access.Service
+	knowledge *knowledge.Service
+	log       *slog.Logger
+	secure    bool
+	pages     map[string]*template.Template
+	sso       *ssoAttempts
+}
+
+// NewHandler returns the web page, to be served at /web/.
+func NewHandler(d Deps) http.Handler {
+	s := &server{access: d.Access, knowledge: d.Knowledge, log: d.Logger, secure: d.SecureCookies, pages: parsePages(),
+		sso: &ssoAttempts{m: map[string]pendingSSO{}}}
+	mux := http.NewServeMux()
+	static, _ := fs.Sub(staticFS, "static")
+	mux.Handle("GET /web/static/", http.StripPrefix("/web/static/", http.FileServerFS(static)))
+	mux.HandleFunc("GET /web/{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/web/proposals", http.StatusSeeOther)
+	})
+	mux.HandleFunc("GET /web/signin", s.handleSignInPage)
+	mux.HandleFunc("POST /web/signin", s.handleSignIn)
+	mux.HandleFunc("POST /web/signout", s.signedIn(s.handleSignOut))
+	mux.HandleFunc("GET /web/sso", s.handleSSOStart)
+	mux.HandleFunc("GET /web/sso/callback", s.handleSSOCallback)
+	mux.HandleFunc("GET /web/proposals", s.signedIn(s.handleProposals))
+	mux.HandleFunc("GET /web/proposals/{id}", s.signedIn(s.handleProposal))
+	mux.HandleFunc("POST /web/proposals/{id}/{decision}", s.signedIn(s.handleDecide))
+	mux.HandleFunc("/web/", func(w http.ResponseWriter, r *http.Request) {
+		s.renderError(w, r, nil, domain.NotFoundf(errmsg.WebPageNotFound))
+	})
+	return withHeaders(http.NewCrossOriginProtection().Handler(mux))
+}
+
+// maxFormBytes bounds a form: a code, or a note or reason, whose own limit
+// is far smaller.
+const maxFormBytes = 64 << 10
+
+// withHeaders sets the security headers of every response and bounds the
+// request body.
+func withHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("X-Content-Type-Options", "nosniff")
+		// Sign-in links carry a code; never pass the address on.
+		h.Set("Referrer-Policy", "no-referrer")
+		if !strings.HasPrefix(r.URL.Path, "/web/static/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// --- session ---
+
+const cookieName = "dolphin_session"
+
+// signedInHandler runs only for a signed-in person.
+type signedInHandler func(w http.ResponseWriter, r *http.Request, p domain.Principal)
+
+// signedIn authenticates the session cookie. Without a valid one, a page
+// sends the person to sign in and comes back afterwards.
+func (s *server) signedIn(next signedInHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie(cookieName)
+		var p domain.Principal
+		if err == nil {
+			p, err = s.access.Authenticate(r.Context(), c.Value)
+		}
+		if err != nil || !p.Human() {
+			if err != nil && !errors.Is(err, http.ErrNoCookie) && !errors.Is(err, domain.ErrUnauthenticated) {
+				s.renderError(w, r, nil, err)
+				return
+			}
+			s.clearCookie(w, r)
+			next := r.URL.RequestURI()
+			if r.Method != http.MethodGet {
+				next = "/web/proposals"
+			}
+			http.Redirect(w, r, "/web/signin?next="+url.QueryEscape(next), http.StatusSeeOther)
+			return
+		}
+		next(w, r, p)
+	}
+}
+
+func (s *server) setCookie(w http.ResponseWriter, r *http.Request, secret string, expires time.Time) {
+	http.SetCookie(w, &http.Cookie{
+		Name: cookieName, Value: secret, Path: "/web/", Expires: expires,
+		HttpOnly: true, Secure: s.secureRequest(r), SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (s *server) clearCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name: cookieName, Value: "", Path: "/web/", MaxAge: -1,
+		HttpOnly: true, Secure: s.secureRequest(r), SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// secureRequest reports whether the browser reached the hub over HTTPS.
+func (s *server) secureRequest(r *http.Request) bool {
+	return s.secure || r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+// localPath keeps a redirect on this page, so that a link cannot send a
+// person elsewhere after they sign in.
+func localPath(next string) string {
+	u, err := url.Parse(next)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Path != path.Clean(u.Path) ||
+		!strings.HasPrefix(u.Path, "/web/") || strings.HasPrefix(next, "//") || strings.Contains(next, `\`) {
+		return "/web/proposals"
+	}
+	return u.RequestURI()
+}
+
+// signIn starts a session for whoever holds a code, and sends them to next.
+func (s *server) signIn(w http.ResponseWriter, r *http.Request, code, next string) {
+	res, err := s.access.Login(r.Context(), access.LoginInput{Code: code, Label: "web session", TTL: access.WebSessionTTL})
+	if err != nil {
+		s.render(w, r, httpStatus(err), "signin", nil, signInData{Next: next, Error: s.message(r, err), SSO: s.access.SSOEnabled()})
+		return
+	}
+	s.setCookie(w, r, res.Secret, *res.Token.ExpiresAt)
+	http.Redirect(w, r, localPath(next), http.StatusSeeOther)
+}
+
+// --- rendering ---
+
+type layoutData struct {
+	Me   *domain.User
+	Page any
+}
+
+func parsePages() map[string]*template.Template {
+	funcs := template.FuncMap{
+		"when": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
+		"whenp": func(t *time.Time) string {
+			if t == nil {
+				return ""
+			}
+			return t.UTC().Format("2006-01-02 15:04 UTC")
+		},
+		"short": func(id domain.ID) string { return id.String()[:8] },
+	}
+	pages := map[string]*template.Template{}
+	for _, name := range []string{"signin", "proposals", "proposal", "error"} {
+		pages[name] = template.Must(template.New("layout.html").Funcs(funcs).
+			ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
+	}
+	return pages
+}
+
+func (s *server) render(w http.ResponseWriter, r *http.Request, status int, page string, me *domain.User, data any) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if err := s.pages[page].Execute(w, layoutData{Me: me, Page: data}); err != nil {
+		s.log.ErrorContext(r.Context(), "render page", "page", page, "error", err)
+	}
+}
+
+type errorData struct{ Message string }
+
+func (s *server) renderError(w http.ResponseWriter, r *http.Request, me *domain.User, err error) {
+	s.render(w, r, httpStatus(err), "error", me, errorData{Message: s.message(r, err)})
+}
+
+// message is what a person may see of an error. Domain errors carry
+// messages written for them; anything else is logged and hidden.
+func (s *server) message(r *http.Request, err error) string {
+	if httpStatus(err) == http.StatusInternalServerError {
+		s.log.ErrorContext(r.Context(), "web request failed", "error", err, "method", r.Method, "path", r.URL.Path)
+		return errmsg.Internal
+	}
+	return err.Error()
+}
+
+func httpStatus(err error) int {
+	switch {
+	case errors.Is(err, domain.ErrInvalid):
+		return http.StatusBadRequest
+	case errors.Is(err, domain.ErrUnauthenticated):
+		return http.StatusUnauthorized
+	case errors.Is(err, domain.ErrForbidden):
+		return http.StatusForbidden
+	case errors.Is(err, domain.ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, domain.ErrConflict):
+		return http.StatusConflict
+	}
+	return http.StatusInternalServerError
+}

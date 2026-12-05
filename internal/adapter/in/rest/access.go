@@ -232,7 +232,22 @@ func (s *server) handleRevokeInvite(w http.ResponseWriter, r *http.Request, p do
 	return nil
 }
 
-// handleLogin trades an invite code for a human token. It needs no bearer
+func (s *server) handleCreateSignInCode(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
+	code, expires, err := s.access.CreateSignInCode(r.Context(), p)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.writeJSON(w, http.StatusCreated, dto.SignInCode{Code: code, ExpiresAt: expires})
+	return nil
+}
+
+// handleLoginOptions says how to log in. It needs no token.
+func (s *server) handleLoginOptions(w http.ResponseWriter, _ *http.Request) {
+	s.writeJSON(w, http.StatusOK, dto.LoginOptions{SSO: s.access.SSOEnabled()})
+}
+
+// handleLogin trades an invite code or a sign-in code for a human token. It needs no bearer
 // token: the code is the credential.
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req dto.LoginRequest
@@ -244,7 +259,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, domain.Invalidf(errmsg.TokenLifetimeDays, maxTokenLifetimeDays))
 		return
 	}
-	res, err := s.access.RedeemInvite(r.Context(), access.RedeemInviteInput{
+	res, err := s.access.Login(r.Context(), access.LoginInput{
 		Code: req.Code, Label: req.Label, TTL: time.Duration(req.ExpiresInDays) * 24 * time.Hour,
 	})
 	if err != nil {

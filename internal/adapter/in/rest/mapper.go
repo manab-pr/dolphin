@@ -2,6 +2,7 @@ package rest
 
 import (
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
+	"github.com/manab-pr/dolphin/internal/adapter/in/review"
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/assembly"
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
@@ -120,7 +121,7 @@ func toProposalSummary(p domain.Proposal) dto.Proposal {
 func toPerson(p domain.Person) dto.Person { return dto.Person{Name: p.Name, Email: p.Email} }
 
 func toProposalView(v knowledge.ProposalView) dto.ProposalView {
-	out := dto.ProposalView{Proposal: toProposal(v.Proposal), Proposer: toPerson(v.Proposer), Diff: proposalDiff(v)}
+	out := dto.ProposalView{Proposal: toProposal(v.Proposal), Proposer: toPerson(v.Proposer), Diff: review.ProposalDiff(v)}
 	if v.Reviewer != nil {
 		out.Reviewer = new(toPerson(*v.Reviewer))
 	}

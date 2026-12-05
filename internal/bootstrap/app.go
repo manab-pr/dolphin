@@ -8,15 +8,20 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	mcpadapter "github.com/manab-pr/dolphin/internal/adapter/in/mcp"
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest"
+	webadapter "github.com/manab-pr/dolphin/internal/adapter/in/web"
 	"github.com/manab-pr/dolphin/internal/adapter/out/embedhttp"
+	"github.com/manab-pr/dolphin/internal/adapter/out/ephemeral"
 	"github.com/manab-pr/dolphin/internal/adapter/out/gitstore"
 	"github.com/manab-pr/dolphin/internal/adapter/out/locallock"
+	"github.com/manab-pr/dolphin/internal/adapter/out/oidc"
 	"github.com/manab-pr/dolphin/internal/adapter/out/postgres"
+	"github.com/manab-pr/dolphin/internal/adapter/out/webhook"
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/assembly"
 	"github.com/manab-pr/dolphin/internal/app/embedding"
@@ -53,6 +58,8 @@ type App struct {
 	home    string
 	locker  port.Locker
 	closeDB func()
+	// notifier is nil when notices are off.
+	notifier *webhook.Notifier
 	// changed records that this process changed what is embedded.
 	changed    atomic.Bool
 	Access     *access.Service
@@ -96,6 +103,8 @@ type storage struct {
 	locker    port.Locker
 	// embedder is nil when embeddings are off.
 	embedder port.Embedder
+	// notifier is nil when notices are off.
+	notifier *webhook.Notifier
 	close    func()
 }
 
@@ -120,8 +129,18 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*App, error) {
 		knowledge: repos,
 		locker:    locallock.New(),
 		embedder:  newEmbedder(cfg.Embeddings),
+		notifier:  newNotifier(cfg.Notify, cfg.PublicURL, log),
 		close:     db.Close,
 	}), nil
+}
+
+// newNotifier starts the webhook notifier the settings name, or returns nil
+// when they turn notices off.
+func newNotifier(cfg NotifyConfig, publicURL string, log *slog.Logger) *webhook.Notifier {
+	if !cfg.Enabled() {
+		return nil
+	}
+	return webhook.New(webhook.Config{URL: cfg.WebhookURL, Format: cfg.Format, PublicURL: publicURL}, log)
 }
 
 // newEmbedder returns the embedder the settings name, or nil when they
@@ -131,6 +150,18 @@ func newEmbedder(cfg EmbeddingsConfig) port.Embedder {
 		return nil
 	}
 	return embedhttp.New(embedhttp.Config{URL: cfg.URL, APIKey: cfg.APIKey, Model: cfg.Model})
+}
+
+// newIdentityProvider returns the single sign-on provider, or nil when
+// single sign-on is off. The interface must stay nil, not a nil pointer.
+func newIdentityProvider(cfg Config) port.IdentityProvider {
+	if !cfg.OIDC.Enabled() {
+		return nil
+	}
+	return oidc.New(oidc.Config{
+		Issuer: cfg.OIDC.Issuer, ClientID: cfg.OIDC.ClientID, ClientSecret: cfg.OIDC.ClientSecret,
+		RedirectURL: cfg.PublicURL + RedirectPath,
+	})
 }
 
 // wire builds the use cases on top of the chosen adapters.
@@ -144,10 +175,21 @@ func wire(cfg Config, log *slog.Logger, st storage) *App {
 		Members:  st.access,
 		Tokens:   st.access,
 		Invites:  st.access,
-		Audit:    st.audit,
-		Clock:    clock,
+		// The hub is one process, so codes kept in its memory suffice.
+		SignInCodes: ephemeral.NewSignInCodes(),
+		Audit:       st.audit,
+		Clock:       clock,
+		SSO:         newIdentityProvider(cfg),
+		SSOPolicy: access.SSOPolicy{
+			OrgSlug: cfg.OIDC.Org, AllowedDomains: cfg.OIDC.AllowedDomains, TrustUnverifiedEmail: cfg.OIDC.TrustEmail,
+		},
 	})
-	a := &App{cfg: cfg, log: log, db: st.db, locker: st.locker, closeDB: st.close, Access: acc}
+	a := &App{cfg: cfg, log: log, db: st.db, locker: st.locker, closeDB: st.close, notifier: st.notifier, Access: acc}
+	// The interface must stay nil, not a nil *webhook.Notifier.
+	var notifier port.Notifier
+	if st.notifier != nil {
+		notifier = st.notifier
+	}
 	a.Embeddings = embedding.NewService(embedding.Deps{
 		Vectors: st.records, Embedder: st.embedder, Locker: st.locker, Logger: log,
 	})
@@ -169,6 +211,7 @@ func wire(cfg Config, log *slog.Logger, st storage) *App {
 		Clock:     clock,
 		Logger:    log,
 		Changed:   changed,
+		Notifier:  notifier,
 	})
 	a.Notes = note.NewService(note.Deps{
 		Tx: st.db, Access: acc, Notes: st.records, Clock: clock, Logger: log, Changed: changed,
@@ -192,8 +235,16 @@ func (a *App) Close() {
 		}
 		cancel()
 	}
+	if a.notifier != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), closeNotifyTimeout)
+		a.notifier.Close(ctx)
+		cancel()
+	}
 	a.closeDB()
 }
+
+// closeNotifyTimeout bounds how long Close waits for queued notices.
+const closeNotifyTimeout = 10 * time.Second
 
 // closeSyncTimeout bounds the embedding Close does in local mode.
 const closeSyncTimeout = 30 * time.Second
@@ -213,8 +264,12 @@ func (a *App) Handler() http.Handler {
 	mcp := mcpadapter.NewHandler(mcpadapter.Deps{
 		Access: a.Access, Knowledge: a.Knowledge, Notes: a.Notes, Assembly: a.Assembly, Logger: a.log, Version: Version,
 	})
+	page := webadapter.NewHandler(webadapter.Deps{
+		Access: a.Access, Knowledge: a.Knowledge, Logger: a.log,
+		SecureCookies: strings.HasPrefix(a.cfg.PublicURL, "https://"),
+	})
 	return rest.NewHandler(rest.Deps{
-		Access: a.Access, Knowledge: a.Knowledge, Notes: a.Notes, Assembly: a.Assembly, MCP: mcp,
+		Access: a.Access, Knowledge: a.Knowledge, Notes: a.Notes, Assembly: a.Assembly, MCP: mcp, Web: page,
 		Ready: a.db.Ping, Logger: a.log, RateLimit: a.cfg.RateLimit,
 	})
 }
@@ -244,6 +299,12 @@ func (a *App) Serve(ctx context.Context) error {
 	if a.Embeddings.Enabled() {
 		a.checkEmbedder(ctx)
 		go a.Embeddings.Run(ctx, embeddingSyncInterval)
+	}
+	if a.cfg.Notify.Enabled() {
+		a.log.InfoContext(ctx, "notices about proposals go to a webhook", "format", a.cfg.Notify.Format)
+	}
+	if a.cfg.OIDC.Enabled() {
+		a.log.InfoContext(ctx, "single sign-on is on", "issuer", a.cfg.OIDC.Issuer, "callback", a.cfg.PublicURL+RedirectPath)
 	}
 	srv := &http.Server{
 		Handler:           a.Handler(),

@@ -48,6 +48,12 @@ const (
 	LoginNeedsHuman    = "that is an agent token; log in with an invite code or your human token"
 	LoginNoSecret      = "no invite code or token given"
 	InvitesNeedHub     = "invites are for a team hub; local mode has one person"
+	LoginNoSSO         = "this hub has no single sign-on; log in with an invite code from an admin"
+	// LoginSSOFailed: the hub's reason.
+	LoginSSOFailed  = "single sign-on failed: %s"
+	LoginSSOTimeout = "single sign-on did not finish within 10 minutes; run dolphin login --sso again"
+	LoginSSOAnswer  = "the hub's answer to single sign-on had no sign-in code; run dolphin login --sso again"
+	WebNeedsHub     = "the web page is served by a team hub; in local mode, use dolphin proposals and dolphin review"
 )
 
 // dolphin embeddings.

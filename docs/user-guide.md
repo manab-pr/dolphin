@@ -67,7 +67,7 @@ There are two kinds of token:
 
 ## Getting started (developers)
 
-1. **Get an invite.** Ask an org admin for an invite code and the hub's address (see [For admins](#for-admins)). The code works once, within a few days.
+1. **Get an invite.** Ask an org admin for an invite code and the hub's address (see [For admins](#for-admins)). The code works once, within a few days. If your hub uses your company's single sign-on, you may not need one: skip to step 2 and log in with `--sso`.
 
 2. **Install the CLI** (macOS or Linux):
 
@@ -80,12 +80,13 @@ There are two kinds of token:
 3. **Log in.**
 
    ```sh
-   dolphin login https://hub.acme.internal    # asks for the invite code
+   dolphin login https://hub.acme.internal          # asks for the invite code
+   dolphin login --sso https://hub.acme.internal    # or: your company's single sign-on, in a browser
    ```
 
    This gives your machine a human token of its own and saves it, with the hub's address, in `~/.dolphin/login.json`, readable only by you. Every command then uses that hub. Check it: `dolphin whoami` and `dolphin projects`. Optionally, put `export DOLPHIN_PROJECT=core` in your shell profile for the project you work in most.
 
-   The token lasts 90 days. When it expires, or on another machine, ask for a new invite and log in again; the old token is revoked. `dolphin logout` revokes it and forgets the hub. `DOLPHIN_URL` and `DOLPHIN_TOKEN`, if set, take precedence over the login, and the saved token is only ever sent to the hub it came from.
+   The token lasts 90 days. When it expires, or on another machine, log in again, with `--sso` or a new invite; the old token is revoked. `dolphin logout` revokes it and forgets the hub. `DOLPHIN_URL` and `DOLPHIN_TOKEN`, if set, take precedence over the login, and the saved token is only ever sent to the hub it came from.
 
 4. **Connect your agents.**
 
@@ -133,7 +134,7 @@ Nothing changes until an approver approves. Follow your proposals with `dolphin 
 
 ## For approvers
 
-Your job is to keep the approved knowledge correct. Check the queue regularly:
+Your job is to keep the approved knowledge correct. If your admin set up [chat notices](operations.md#tell-approvers-in-a-chat-channel), new proposals appear in your team's channel. Either way, check the queue regularly:
 
 ```sh
 dolphin proposals                        # pending ones in your project
@@ -141,6 +142,8 @@ dolphin review <proposal-id>             # who proposed it, why, and the diff
 dolphin approve <proposal-id> --note "Matches what we agreed"
 dolphin reject <proposal-id> --reason "We decided against this; see decisions/0007"
 ```
+
+Or review in a browser: `dolphin web` opens the hub's web page, signed in as you, with the pending proposals of every project you belong to. `dolphin web <proposal-id>` opens one proposal, with its diff and buttons to approve or reject it. When a chat notice links to the page, open the link; if you are not signed in, the page asks you to run `dolphin web`. Signing in from the page lasts 12 hours, and **Sign out** ends it. On a machine without a browser, `dolphin web --print` prints a one-time link to open elsewhere within two minutes.
 
 Things to know:
 
@@ -205,9 +208,10 @@ dolphin docs [--type T] [--tag X]              dolphin doc <id|path> [--revision
 dolphin search <words> [--notes]               dolphin push <file.md> [--id ID] ...
 dolphin rm <id|path> [--rationale R]
 dolphin proposals [--status S]                 dolphin review | approve | reject | withdraw <id>
+dolphin web [proposal-id] [--print]
 dolphin notes [--status S]                     dolphin note <text> [--tags a,b]
 dolphin dismiss <note-id> [--reason R]
-dolphin login [hub-url] | logout               dolphin init
+dolphin login [--sso] [hub-url] | logout       dolphin init
 dolphin connect | disconnect [agent...]        dolphin token issue | list | revoke
 dolphin invites [add | revoke]                 dolphin users [add]
 dolphin project create | members | add-member | remove-member

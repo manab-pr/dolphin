@@ -1,0 +1,39 @@
+{{define "title"}}dolphin: proposals{{end}}
+{{define "content"}}
+{{with .Page}}
+<h1>Proposals</h1>
+<form class="filters" method="get" action="/web/proposals">
+  <label>Project
+    <select name="project">
+      <option value="">all</option>
+      {{range .Projects}}<option value="{{.Slug}}"{{if eq .Slug $.Page.Project}} selected{{end}}>{{.Slug}}</option>{{end}}
+    </select>
+  </label>
+  <label>Status
+    <select name="status">
+      {{range .Statuses}}<option{{if eq . $.Page.Status}} selected{{end}}>{{.}}</option>{{end}}
+    </select>
+  </label>
+  <button type="submit">Show</button>
+</form>
+{{if .Rows}}
+<table>
+  <thead><tr><th>Document</th><th>Change</th><th>Project</th><th>Proposed by</th><th>When</th><th>Status</th></tr></thead>
+  <tbody>
+  {{range .Rows}}
+  <tr>
+    <td><a href="/web/proposals/{{.Proposal.ID}}">{{.Proposal.Document.Path}}</a>{{with .Proposal.Document.Title}}<div class="muted">{{.}}</div>{{end}}</td>
+    <td>{{.Proposal.Kind}}</td>
+    <td>{{.Project}}</td>
+    <td>{{.Proposer}}{{if eq (print .Proposal.ProposedTokenKind) "agent"}} <span class="tag">agent</span>{{end}}</td>
+    <td>{{when .Proposal.CreatedAt}}</td>
+    <td><span class="status {{.Proposal.Status}}">{{.Proposal.Status}}</span></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">No {{if ne .Status "all"}}{{.Status}} {{end}}proposals.</p>
+{{end}}
+{{end}}
+{{end}}

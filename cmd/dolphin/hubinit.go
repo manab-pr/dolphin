@@ -401,7 +401,16 @@ DOLPHIN_PORT=%d
 DOLPHIN_DOMAIN=%s
 DOLPHIN_TLS=%s
 DOLPHIN_HTTPS_PORT=%d
-`, s.domain, tls, s.httpsPort)
+
+# The address people reach the hub at. Notices link to its web page.
+DOLPHIN_PUBLIC_URL=%s
+`, s.domain, tls, s.httpsPort, s.hubURL())
+	} else {
+		fmt.Fprintf(&b, `
+# The address people reach the hub at, such as https://hub.acme.com.
+# Notices link to its web page; an https address marks its cookie Secure.
+# DOLPHIN_PUBLIC_URL=
+`)
 	}
 	if s.embeddings.Enabled() {
 		fmt.Fprintf(&b, `
@@ -412,6 +421,20 @@ DOLPHIN_EMBEDDINGS_URL=%s
 DOLPHIN_EMBEDDINGS_API_KEY=%s
 `, s.embeddings.Model, s.embeddings.URL, s.embeddings.APIKey)
 	}
+	fmt.Fprintf(&b, `
+# Post a notice to a chat channel when a proposal waits for review or is
+# decided. Format: slack (also Mattermost, Google Chat), discord, teams or
+# json. Then: docker compose up -d
+# DOLPHIN_NOTIFY_WEBHOOK_URL=
+# DOLPHIN_NOTIFY_WEBHOOK_FORMAT=slack
+
+# Single sign-on with OpenID Connect. Register <DOLPHIN_PUBLIC_URL>/web/sso/callback
+# as the redirect URI at your provider; see docs/operations.md.
+# DOLPHIN_OIDC_ISSUER=https://acme.okta.com
+# DOLPHIN_OIDC_CLIENT_ID=
+# DOLPHIN_OIDC_CLIENT_SECRET=
+# DOLPHIN_OIDC_ALLOWED_DOMAINS=acme.com
+`)
 	fmt.Fprintf(&b, "\n# Optional parts: tls.\nCOMPOSE_PROFILES=%s\n", strings.Join(profiles, ","))
 	return b.Bytes(), nil
 }

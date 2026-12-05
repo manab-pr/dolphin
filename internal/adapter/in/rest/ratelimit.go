@@ -64,10 +64,19 @@ func (l *limiter) allow(key string, now time.Time) bool {
 	return true
 }
 
-// clientKey identifies the caller without keeping the secret in memory.
+// webSessionCookie is the web page's session cookie.
+const webSessionCookie = "dolphin_session"
+
+// clientKey identifies the caller without keeping the secret in memory: by
+// bearer token, by web session, or else by address. Behind a proxy every
+// address is the proxy's, so only sign-ins share a bucket.
 func clientKey(r *http.Request) string {
 	if secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		sum := sha256.Sum256([]byte(strings.TrimSpace(secret)))
+		return "t:" + string(sum[:16])
+	}
+	if c, err := r.Cookie(webSessionCookie); err == nil && c.Value != "" {
+		sum := sha256.Sum256([]byte(c.Value))
 		return "t:" + string(sum[:16])
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

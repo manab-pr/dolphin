@@ -39,7 +39,7 @@ func newFakeMachine(t *testing.T, programs ...string) *fakeMachine {
 		run: func(_ context.Context, name string, args ...string) (string, error) {
 			line := strings.Join(append([]string{name}, args...), " ")
 			m.commands = append(m.commands, line)
-			key := strings.Join(append([]string{name}, args[:2]...), " ")
+			key := strings.Join(append([]string{name}, args[:min(2, len(args))]...), " ")
 			if out, ok := m.fail[key]; ok {
 				return out, errors.New("exit status 1")
 			}

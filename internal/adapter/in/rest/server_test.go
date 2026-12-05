@@ -14,6 +14,7 @@ import (
 
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest"
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
+	"github.com/manab-pr/dolphin/internal/adapter/out/ephemeral"
 	"github.com/manab-pr/dolphin/internal/adapter/out/memory"
 	"github.com/manab-pr/dolphin/internal/app/access"
 )
@@ -33,7 +34,7 @@ func newAPI(t *testing.T, ready func(context.Context) error) *api {
 	store := memory.NewStore()
 	svc := access.NewService(access.Deps{
 		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store, Invites: store,
-		Audit: store, Clock: clock{},
+		SignInCodes: ephemeral.NewSignInCodes(), Audit: store, Clock: clock{},
 	})
 	res, err := svc.Bootstrap(t.Context(), access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "root@acme.test", Name: "Root"})
 	if err != nil {
@@ -44,6 +45,9 @@ func newAPI(t *testing.T, ready func(context.Context) error) *api {
 	}
 	server := httptest.NewServer(rest.NewHandler(rest.Deps{
 		Access: svc, Ready: ready, Logger: slog.New(slog.DiscardHandler),
+		Web: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Web-Page", r.URL.Path)
+		}),
 	}))
 	t.Cleanup(server.Close)
 	return &api{t: t, server: server, admin: res.Secret}
@@ -130,6 +134,7 @@ func TestEveryAPIRouteNeedsAValidToken(t *testing.T) {
 		{"GET", "/v1/invites"},
 		{"POST", "/v1/invites"},
 		{"DELETE", "/v1/invites/0190a6a0-0000-7000-8000-000000000000"},
+		{"POST", "/v1/signin-codes"},
 	}
 	for _, route := range routes {
 		for name, token := range map[string]string{"no token": "", "wrong token": "dph_WRONG"} {
@@ -392,4 +397,54 @@ func TestInviteAndLogin(t *testing.T) {
 	a.wantStatus(a.call("DELETE", "/v1/invites/"+invite.ID, a.admin, "", nil), http.StatusConflict)
 	// A developer cannot invite.
 	a.wantStatus(a.call("POST", "/v1/invites", login.Token.Secret, `{"email":"x@acme.test","name":"X"}`, nil), http.StatusForbidden)
+}
+
+func TestSignInCodes(t *testing.T) {
+	a := newAPI(t, nil)
+	var code dto.SignInCode
+	resp := a.call("POST", "/v1/signin-codes", a.admin, "", &code)
+	a.wantStatus(resp, http.StatusCreated)
+	if !strings.HasPrefix(code.Code, "dps_") || time.Until(code.ExpiresAt) > 3*time.Minute {
+		t.Fatalf("code = %+v", code)
+	}
+	if got := resp.header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", got)
+	}
+	a.wantStatus(a.call("POST", "/v1/signin-codes", "", "", nil), http.StatusUnauthorized)
+
+	var login dto.Login
+	a.wantStatus(a.call("POST", "/v1/login", "", `{"code":"`+code.Code+`","label":"laptop"}`, &login), http.StatusCreated)
+	if login.User.Email != "root@acme.test" || login.Token.Kind != "human" || login.Token.ExpiresAt == nil {
+		t.Fatalf("login = %+v", login)
+	}
+	a.wantStatus(a.call("POST", "/v1/login", "", `{"code":"`+code.Code+`","label":"again"}`, nil), http.StatusUnauthorized)
+}
+
+func TestLoginOptions(t *testing.T) {
+	a := newAPI(t, nil)
+	var opts dto.LoginOptions
+	a.wantStatus(a.call("GET", "/v1/login/options", "", "", &opts), http.StatusOK)
+	if opts.SSO {
+		t.Error("SSO offered without a provider")
+	}
+}
+
+func TestWebPageIsMounted(t *testing.T) {
+	a := newAPI(t, nil)
+	if got := a.call("GET", "/web/proposals", "", "", nil).header.Get("X-Web-Page"); got != "/web/proposals" {
+		t.Fatalf("X-Web-Page = %q", got)
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, err := http.NewRequestWithContext(t.Context(), "GET", a.server.URL+"/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/web/" {
+		t.Fatalf("GET / = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
 }

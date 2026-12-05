@@ -211,3 +211,29 @@ func (i Invite) State(now time.Time) InviteState {
 	}
 	return InvitePending
 }
+
+// SignInPrefix marks sign-in codes.
+const SignInPrefix = "dps_"
+
+// NewSignInCode returns a new random sign-in code.
+func NewSignInCode() string { return SignInPrefix + rand.Text() }
+
+// SignInCode is a one-time code, valid for a few minutes, that a person
+// trades for a token: to open the web page from the command line, or to
+// finish a single sign-on started by the command line.
+type SignInCode struct {
+	UserID    ID
+	OrgID     ID
+	ExpiresAt time.Time
+}
+
+// Identity is who a single sign-on provider says signed in.
+type Identity struct {
+	// Issuer and Subject identify the person at the provider.
+	Issuer, Subject string
+	Email           string
+	// EmailVerified reports whether the provider checked the email
+	// address belongs to the person.
+	EmailVerified bool
+	Name          string
+}

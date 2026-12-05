@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/manab-pr/dolphin/internal/adapter/out/webhook"
 	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
@@ -37,6 +38,144 @@ type Config struct {
 	// Embeddings configures finding knowledge by meaning. Its zero value
 	// turns that off.
 	Embeddings EmbeddingsConfig
+	// Notify configures notices about proposals. Its zero value turns
+	// them off.
+	Notify NotifyConfig
+	// PublicURL is the address people reach the hub at, such as
+	// https://hub.acme.com. Notices link to the web page with it. Empty
+	// means unknown.
+	PublicURL string
+	// OIDC configures single sign-on. Its zero value turns it off.
+	OIDC OIDCConfig
+}
+
+// OIDCConfig locates an OpenID Connect provider and says who it lets in.
+type OIDCConfig struct {
+	Issuer       string
+	ClientID     string
+	ClientSecret string
+	// Org is the slug of the org people sign in to; empty means the only
+	// one.
+	Org string
+	// AllowedDomains are email domains, in lower case, whose people get
+	// an account when they first sign in.
+	AllowedDomains []string
+	// TrustEmail accepts email addresses the provider does not say it
+	// verified.
+	TrustEmail bool
+}
+
+// Enabled reports whether single sign-on is on.
+func (o OIDCConfig) Enabled() bool { return o.Issuer != "" }
+
+// RedirectPath is the hub's callback for the provider, under its public
+// URL.
+const RedirectPath = "/web/sso/callback"
+
+// emailDomain is a lower-case DNS name.
+var emailDomain = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+
+// loadOIDC reads and checks the single sign-on settings. They need the
+// public URL, which the provider sends people back to.
+func loadOIDC(getenv func(string) string, publicURL string) (OIDCConfig, error) {
+	o := OIDCConfig{
+		Issuer:       strings.TrimRight(strings.TrimSpace(getenv("DOLPHIN_OIDC_ISSUER")), "/"),
+		ClientID:     strings.TrimSpace(getenv("DOLPHIN_OIDC_CLIENT_ID")),
+		ClientSecret: getenv("DOLPHIN_OIDC_CLIENT_SECRET"),
+		Org:          strings.TrimSpace(getenv("DOLPHIN_OIDC_ORG")),
+	}
+	for d := range strings.SplitSeq(getenv("DOLPHIN_OIDC_ALLOWED_DOMAINS"), ",") {
+		d = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d), "@"))
+		if d == "" {
+			continue
+		}
+		if !emailDomain.MatchString(d) {
+			return OIDCConfig{}, fmt.Errorf(errmsg.OIDCDomainInvalid, d)
+		}
+		o.AllowedDomains = append(o.AllowedDomains, d)
+	}
+	if raw := strings.TrimSpace(getenv("DOLPHIN_OIDC_TRUST_EMAIL")); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			return OIDCConfig{}, fmt.Errorf(errmsg.OIDCTrustEmailInvalid, raw)
+		}
+		o.TrustEmail = v
+	}
+	if o.Issuer == "" {
+		if o.ClientID != "" || o.ClientSecret != "" || o.Org != "" || len(o.AllowedDomains) > 0 || o.TrustEmail {
+			return OIDCConfig{}, errors.New(errmsg.OIDCIssuerRequired)
+		}
+		return OIDCConfig{}, nil
+	}
+	u, err := url.Parse(o.Issuer)
+	loopback := err == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		(u.Scheme != "https" && (u.Scheme != "http" || !loopback)) {
+		shown := o.Issuer
+		if err == nil {
+			// Never repeat a password someone put in the URL.
+			shown = u.Redacted()
+		}
+		return OIDCConfig{}, fmt.Errorf(errmsg.OIDCIssuerInvalid, shown)
+	}
+	if o.ClientID == "" {
+		return OIDCConfig{}, errors.New(errmsg.OIDCClientIDRequired)
+	}
+	if publicURL == "" {
+		return OIDCConfig{}, errors.New(errmsg.OIDCPublicURLRequired)
+	}
+	return o, nil
+}
+
+// loadPublicURL reads DOLPHIN_PUBLIC_URL: a scheme and host, and no path,
+// since the hub serves at the root.
+func loadPublicURL(raw string) (string, error) {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
+		u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		if err == nil {
+			raw = u.Redacted()
+		}
+		return "", fmt.Errorf(errmsg.PublicURLInvalid, raw)
+	}
+	return raw, nil
+}
+
+// NotifyConfig locates the webhook that is told about proposals.
+type NotifyConfig struct {
+	// WebhookURL turns notices on when set. It usually holds a secret.
+	WebhookURL string
+	// Format is the body the webhook takes: slack, discord, teams or json.
+	Format webhook.Format
+}
+
+// Enabled reports whether notices are on.
+func (n NotifyConfig) Enabled() bool { return n.WebhookURL != "" }
+
+// loadNotify reads and checks the notice settings.
+func loadNotify(getenv func(string) string) (NotifyConfig, error) {
+	raw := strings.TrimSpace(getenv("DOLPHIN_NOTIFY_WEBHOOK_URL"))
+	format := strings.ToLower(strings.TrimSpace(getenv("DOLPHIN_NOTIFY_WEBHOOK_FORMAT")))
+	if raw == "" {
+		if format != "" {
+			return NotifyConfig{}, errors.New(errmsg.NotifyFormatWithoutURL)
+		}
+		return NotifyConfig{}, nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		// The URL usually holds a secret, so the message does not repeat it.
+		return NotifyConfig{}, errors.New(errmsg.NotifyURLInvalid)
+	}
+	f, ok := webhook.ParseFormat(cmp.Or(format, string(webhook.FormatSlack)))
+	if !ok {
+		return NotifyConfig{}, fmt.Errorf(errmsg.NotifyFormatInvalid, format)
+	}
+	return NotifyConfig{WebhookURL: raw, Format: f}, nil
 }
 
 // EmbeddingsConfig locates an OpenAI-compatible embeddings API.
@@ -132,5 +271,14 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	cfg.Embeddings = emb
+	if cfg.Notify, err = loadNotify(getenv); err != nil {
+		return Config{}, err
+	}
+	if cfg.PublicURL, err = loadPublicURL(getenv("DOLPHIN_PUBLIC_URL")); err != nil {
+		return Config{}, err
+	}
+	if cfg.OIDC, err = loadOIDC(getenv, cfg.PublicURL); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
