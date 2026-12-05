@@ -1,18 +1,22 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 func (a *app) usersCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "users",
-		Short:   "List the org's users, or add one (org admins)",
+		Short:   "List the org's users; add, disable or enable one (org admins)",
 		GroupID: groupAdmin,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -22,13 +26,16 @@ func (a *app) usersCmd() *cobra.Command {
 			}
 			rows := make([][]string, 0, len(res.Items))
 			for _, u := range res.Items {
-				admin := ""
+				admin, status := "", "active"
 				if u.OrgAdmin {
 					admin = "org admin"
 				}
-				rows = append(rows, []string{u.ID, u.Email, u.Name, admin})
+				if u.DisabledAt != nil {
+					status = "disabled"
+				}
+				rows = append(rows, []string{u.ID, u.Email, u.Name, status, admin})
 			}
-			return a.table([]string{"ID", "EMAIL", "NAME", ""}, rows)
+			return a.table([]string{"ID", "EMAIL", "NAME", "STATUS", ""}, rows)
 		},
 	}
 	var req dto.CreateUserRequest
@@ -50,8 +57,63 @@ func (a *app) usersCmd() *cobra.Command {
 	add.Flags().BoolVar(&req.OrgAdmin, "org-admin", false, "make the user an org admin")
 	_ = add.MarkFlagRequired("email")
 	_ = add.MarkFlagRequired("name")
-	cmd.AddCommand(add)
+	disable := &cobra.Command{
+		Use:   "disable <user-id|email>",
+		Short: "Cut someone off: their tokens stop working and they cannot log in",
+		Long: `disable cuts someone off at once, for when they leave or a machine is
+lost. Every token of theirs, their agents' included, is revoked, and they
+cannot log in again with an invite, a sign-in link or single sign-on.
+What they wrote stays. ` + "`dolphin users enable`" + ` lets them log in again,
+with new tokens. You cannot disable yourself.`,
+		Example: `  dolphin users disable alice@acme.com`,
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			u, err := a.findUser(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			var res dto.DisabledUser
+			if err := a.client.do(cmd.Context(), "POST", "/v1/users/"+url.PathEscape(u.ID)+"/disable", nil, nil, &res); err != nil {
+				return err
+			}
+			return a.printf("Disabled %s <%s> and revoked %d of their tokens.\n", res.User.Name, res.User.Email, res.TokensRevoked)
+		},
+	}
+	enable := &cobra.Command{
+		Use:   "enable <user-id|email>",
+		Short: "Let a disabled user log in again",
+		Long: `enable lets a disabled user log in again. Their old tokens stay revoked:
+they log in afresh with an invite or single sign-on, and run
+` + "`dolphin connect`" + ` again for their agents.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			u, err := a.findUser(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			var res dto.User
+			if err := a.client.do(cmd.Context(), "POST", "/v1/users/"+url.PathEscape(u.ID)+"/enable", nil, nil, &res); err != nil {
+				return err
+			}
+			return a.printf("Enabled %s <%s>. They can log in again, with an invite or single sign-on.\n", res.Name, res.Email)
+		},
+	}
+	cmd.AddCommand(add, disable, enable)
 	return cmd
+}
+
+// findUser finds a user of the org by ID or email address.
+func (a *app) findUser(ctx context.Context, ref string) (dto.User, error) {
+	var res dto.List[dto.User]
+	if err := a.client.do(ctx, "GET", "/v1/users", nil, nil, &res); err != nil {
+		return dto.User{}, err
+	}
+	for _, u := range res.Items {
+		if u.ID == ref || strings.EqualFold(u.Email, strings.TrimSpace(ref)) {
+			return u, nil
+		}
+	}
+	return dto.User{}, fmt.Errorf(errmsg.UserRefNotFound, ref)
 }
 
 func (a *app) projectCmd() *cobra.Command {

@@ -171,9 +171,9 @@ It prints a one-time code. Send it to Alice privately, with the hub's URL and th
 
 **Change or remove access.** `dolphin project add-member <user-id> --role approver` changes a role; `dolphin project remove-member <user-id>` removes it.
 
-**A laptop is lost.** `dolphin disconnect` cannot help, because it only revokes the tokens of the machine it runs on. From another machine, the owner runs `dolphin token list`, where tokens from `connect` are labelled with the machine's name and the agent, such as `alice-mbp codex`, and revokes each with `dolphin token revoke <token-id>`. Revoke the human token from that laptop too.
+**A laptop is lost.** `dolphin disconnect` cannot help, because it only revokes the tokens of the machine it runs on. From another machine, the owner runs `dolphin token list`, where tokens from `connect` are labelled with the machine's name and the agent, such as `alice-mbp codex`, and revokes each with `dolphin token revoke <token-id>`. Revoke the human token from that laptop too. An org admin can do the same for them: `dolphin token list --user alice@acme.com`, then `dolphin token revoke <token-id>`.
 
-**When someone leaves.** Remove them from every project: from that moment none of their tokens, human or agent, can read or change anything. Then revoke the tokens themselves. A person sees their own with `dolphin token list` and revokes them with `dolphin token revoke <token-id>`; an org admin can revoke anyone's token by its id, which appears in the audit log next to everything the token did.
+**When someone leaves.** `dolphin users disable alice@acme.com`. From that moment none of their tokens works, human or agent, web sessions included, and they cannot log in again with an invite, a sign-in link or single sign-on. Their tokens are revoked too. What they wrote, proposed and approved stays, with its history. `dolphin users` shows who is disabled; `dolphin users enable alice@acme.com` lets someone back in, with new tokens. You cannot disable yourself.
 
 **Audit.** Every read by an agent, every proposal and every decision is in the audit log: `GET /v1/audit` with an org admin token.
 
@@ -212,8 +212,8 @@ dolphin web [proposal-id] [--print]
 dolphin notes [--status S]                     dolphin note <text> [--tags a,b]
 dolphin dismiss <note-id> [--reason R]
 dolphin login [--sso] [hub-url] | logout       dolphin init
-dolphin connect | disconnect [agent...]        dolphin token issue | list | revoke
-dolphin invites [add | revoke]                 dolphin users [add]
+dolphin connect | disconnect [agent...]        dolphin token issue | list [--user U] | revoke
+dolphin invites [add | revoke]                 dolphin users [add | disable | enable]
 dolphin project create | members | add-member | remove-member
 ```
 

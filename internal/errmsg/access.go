@@ -17,7 +17,8 @@ const (
 	// UserNotFound: the user id.
 	UserNotFound = "user %s"
 	// UserDisabled: the user id.
-	UserDisabled = "user %s is disabled"
+	UserDisabled    = "user %s is disabled"
+	UserDisableSelf = "you cannot disable yourself; ask another org admin"
 	// TokenNotFound: the token id.
 	TokenNotFound         = "token %s"
 	TokenForOtherUser     = "only an org admin can issue a token for another user"

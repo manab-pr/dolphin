@@ -442,11 +442,6 @@ func (s *Service) IssueToken(ctx context.Context, p domain.Principal, in IssueTo
 	return token, secret, nil
 }
 
-// ListTokens lists the caller's own tokens. Secrets are never included.
-func (s *Service) ListTokens(ctx context.Context, p domain.Principal) ([]domain.Token, error) {
-	return s.d.Tokens.TokensByUser(ctx, p.UserID)
-}
-
 // RevokeToken revokes one of the caller's tokens, or any token in the org
 // when the caller is an org admin. It needs a human token.
 func (s *Service) RevokeToken(ctx context.Context, p domain.Principal, tokenID domain.ID) error {

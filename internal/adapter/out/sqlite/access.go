@@ -67,6 +67,17 @@ func (s *AccessStore) UsersByOrg(ctx context.Context, orgID domain.ID) ([]domain
 	return queryAll(ctx, s.db, scanUser, `select `+userColumns+` from users where org_id = ? order by id`, idArg(orgID))
 }
 
+func (s *AccessStore) SetUserDisabled(ctx context.Context, id domain.ID, at *time.Time) error {
+	n, err := s.db.exec(ctx, `update users set disabled_at = ? where id = ?`, nullTimeArg(at), idArg(id))
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
 // --- projects ---
 
 const projectColumns = `id, org_id, slug, name, require_distinct_approver, created_at`

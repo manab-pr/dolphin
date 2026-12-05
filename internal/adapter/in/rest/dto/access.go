@@ -166,3 +166,10 @@ type LoginOptions struct {
 	// SSO reports whether the hub offers single sign-on.
 	SSO bool `json:"sso"`
 }
+
+// DisabledUser is a user who was just disabled, and how many of their
+// tokens that revoked.
+type DisabledUser struct {
+	User          User `json:"user"`
+	TokensRevoked int  `json:"tokens_revoked"`
+}

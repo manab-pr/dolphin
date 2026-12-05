@@ -81,6 +81,16 @@ About invite codes:
 
 With [single sign-on](#single-sign-on), people can log in without an invite. Without either, an admin can still add a user and issue their first token by hand: `dolphin users add`, `dolphin project add-member` and `dolphin token issue --kind human --user <user-id>`.
 
+### Offboard someone
+
+```sh
+dolphin users disable alice@acme.com     # or the user id
+```
+
+It takes effect at once. The hub refuses every token of a disabled user, human and agent, web sessions included, and revokes them all, so enabling the person later does not bring back an old token, such as one on a lost laptop. A disabled user cannot log in again: invites, sign-in links and single sign-on all refuse them, and an admin cannot issue them a token or invite them. Everything they wrote stays, with its history and audit trail. It needs an org admin with a human token, and nobody can disable themselves, so an org always keeps an admin. It is audited as `user.disable`, with the number of tokens revoked.
+
+`dolphin users` shows each person's status. `dolphin users enable alice@acme.com` lets them log in again (`user.enable`); they then log in afresh, with an invite or single sign-on, and run `dolphin connect` again. To see or revoke one person's tokens without disabling them, an org admin runs `dolphin token list --user alice@acme.com` and `dolphin token revoke <token-id>`.
+
 Roles, per project, each including the ones before it:
 
 | Role | Can |
@@ -142,7 +152,7 @@ Who gets in:
 - With more than one org on the hub, `DOLPHIN_OIDC_ORG` names the one people sign in to.
 - Signing in is audited as `sso.login`, with the provider's subject, and a new account as `user.create`.
 
-How it works: the hub uses the authorization code flow with PKCE and a nonce, and checks the ID token's signature, issuer, audience and expiry. A sign-in must finish within 10 minutes, in the browser that started it, which a short-lived cookie proves. For `dolphin login --sso`, the CLI listens on `127.0.0.1` on a random port, and the hub sends the browser there with a one-time sign-in code, which the CLI trades for a token valid for `--days` (90 by default). The web page gets a 12-hour session, as with `dolphin web`. Removing someone at the provider stops new sign-ins, but tokens they already have stay valid until they expire: 90 days for a CLI login, 12 hours for the web page, and their agents' tokens too. To cut someone off at once, remove them from their projects with `dolphin project remove-member`, which takes away what any token of theirs can reach.
+How it works: the hub uses the authorization code flow with PKCE and a nonce, and checks the ID token's signature, issuer, audience and expiry. A sign-in must finish within 10 minutes, in the browser that started it, which a short-lived cookie proves. For `dolphin login --sso`, the CLI listens on `127.0.0.1` on a random port, and the hub sends the browser there with a one-time sign-in code, which the CLI trades for a token valid for `--days` (90 by default). The web page gets a 12-hour session, as with `dolphin web`. Removing someone at the provider stops new sign-ins, but tokens they already have stay valid until they expire: 90 days for a CLI login, 12 hours for the web page, and their agents' tokens too. To cut someone off at once, [disable them](#offboard-someone) on the hub as well.
 
 ### Tell approvers in a chat channel
 
