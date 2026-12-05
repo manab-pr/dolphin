@@ -142,6 +142,8 @@ dolphin approve <proposal-id> --note "Matches what we agreed"
 dolphin reject <proposal-id> --reason "We decided against this; see decisions/0007"
 ```
 
+Or review in a browser: `dolphin web` opens the hub's web page, signed in as you, with the pending proposals of every project you belong to. `dolphin web <proposal-id>` opens one proposal, with its diff and buttons to approve or reject it. When a chat notice links to the page, open the link; if you are not signed in, the page asks you to run `dolphin web`. Signing in from the page lasts 12 hours, and **Sign out** ends it. On a machine without a browser, `dolphin web --print` prints a one-time link to open elsewhere within two minutes.
+
 Things to know:
 
 - **You cannot approve your own proposal** unless the project allows it (for projects with a single maintainer). Another approver must review it. This includes proposals your own agents made.
@@ -205,6 +207,7 @@ dolphin docs [--type T] [--tag X]              dolphin doc <id|path> [--revision
 dolphin search <words> [--notes]               dolphin push <file.md> [--id ID] ...
 dolphin rm <id|path> [--rationale R]
 dolphin proposals [--status S]                 dolphin review | approve | reject | withdraw <id>
+dolphin web [proposal-id] [--print]
 dolphin notes [--status S]                     dolphin note <text> [--tags a,b]
 dolphin dismiss <note-id> [--reason R]
 dolphin login [hub-url] | logout               dolphin init

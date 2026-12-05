@@ -17,7 +17,9 @@ const (
 	EmbeddingsURLInvalid    = "the embeddings URL must be an http(s) URL, got %q"
 	EmbeddingsModelRequired = "the embeddings URL is set but the model is not; set DOLPHIN_EMBEDDINGS_MODEL (or --model)"
 	// EmbeddingsKeyRequired: the URL.
-	EmbeddingsKeyRequired  = "%s needs an API key; set DOLPHIN_EMBEDDINGS_API_KEY"
+	EmbeddingsKeyRequired = "%s needs an API key; set DOLPHIN_EMBEDDINGS_API_KEY"
+	// PublicURLInvalid: the raw value.
+	PublicURLInvalid       = "DOLPHIN_PUBLIC_URL must be the hub's address, such as https://hub.acme.com, with no path; got %q"
 	NotifyURLInvalid       = "DOLPHIN_NOTIFY_WEBHOOK_URL must be an http(s) URL"
 	NotifyFormatWithoutURL = "DOLPHIN_NOTIFY_WEBHOOK_FORMAT is set but DOLPHIN_NOTIFY_WEBHOOK_URL is not"
 	// NotifyFormatInvalid: the raw value.

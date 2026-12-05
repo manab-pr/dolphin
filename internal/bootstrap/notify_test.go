@@ -56,6 +56,30 @@ func TestNotifyConfig(t *testing.T) {
 	}
 }
 
+func TestPublicURL(t *testing.T) {
+	load := func(v string) (bootstrap.Config, error) {
+		return bootstrap.LoadConfig(func(k string) string {
+			switch k {
+			case "DOLPHIN_DATABASE_URL":
+				return "postgres://x"
+			case "DOLPHIN_PUBLIC_URL":
+				return v
+			}
+			return ""
+		})
+	}
+	for in, want := range map[string]string{"": "", "https://hub.acme.test/": "https://hub.acme.test", "http://localhost:8080": "http://localhost:8080"} {
+		if cfg, err := load(in); err != nil || cfg.PublicURL != want {
+			t.Errorf("%q: PublicURL = %q, %v; want %q", in, cfg.PublicURL, err, want)
+		}
+	}
+	for _, bad := range []string{"hub.acme.test", "ftp://hub.acme.test", "https://hub.acme.test/dolphin", "https://u:p@hub.acme.test", "https://hub.acme.test?x=1"} {
+		if _, err := load(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
 func TestHubNotifiesAboutProposals(t *testing.T) {
 	got := make(chan string, 8)
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -41,6 +41,25 @@ type Config struct {
 	// Notify configures notices about proposals. Its zero value turns
 	// them off.
 	Notify NotifyConfig
+	// PublicURL is the address people reach the hub at, such as
+	// https://hub.acme.com. Notices link to the web page with it. Empty
+	// means unknown.
+	PublicURL string
+}
+
+// loadPublicURL reads DOLPHIN_PUBLIC_URL: a scheme and host, and no path,
+// since the hub serves at the root.
+func loadPublicURL(raw string) (string, error) {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
+		u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf(errmsg.PublicURLInvalid, raw)
+	}
+	return raw, nil
 }
 
 // NotifyConfig locates the webhook that is told about proposals.
@@ -170,6 +189,9 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	}
 	cfg.Embeddings = emb
 	if cfg.Notify, err = loadNotify(getenv); err != nil {
+		return Config{}, err
+	}
+	if cfg.PublicURL, err = loadPublicURL(getenv("DOLPHIN_PUBLIC_URL")); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil

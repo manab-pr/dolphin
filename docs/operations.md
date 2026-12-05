@@ -103,6 +103,20 @@ dolphin reject <proposal-id> --reason "..."
 
 An update records the document version it was based on. If the document changed since, approval fails with a conflict rather than silently undoing the other change; the proposer reads the current version and proposes again.
 
+### The web page
+
+The hub serves a page for reviewing proposals at `/web/` (and `/` sends you there). `dolphin web` opens it signed in; approvers list proposals, read the rationale and diff, and approve, reject or withdraw. It needs nothing to set up. Set `DOLPHIN_PUBLIC_URL` to the address people reach the hub at, such as `https://hub.acme.com`; `hub init --domain` does. Notices then link to the proposal's page.
+
+How signing in works, and why it is safe:
+
+- `dolphin web` asks the hub for a sign-in code with the person's own human token. The code works once, for two minutes, and is kept only in the hub's memory; a restart forgets it. Agent tokens and tokens limited to one project cannot make one.
+- Opening the link only shows a **Continue** button, so link previews and mail scanners cannot use the code up. Pressing it trades the code for a human token labelled `web session`, valid for 12 hours, which `dolphin token list` shows and `dolphin token revoke` ends. **Sign out** revokes it.
+- The token is kept in an HttpOnly, SameSite=Lax cookie for `/web/`. It is marked Secure when the request came over HTTPS, when the proxy says so with `X-Forwarded-Proto: https` (Caddy in the Compose file does), or when `DOLPHIN_PUBLIC_URL` starts with `https://`.
+- Forms refuse cross-site requests. The page has no JavaScript, and its Content-Security-Policy allows nothing but its own style sheet; it cannot be framed. Responses are not cached.
+- An invite code also works in the page's sign-in form, so someone can start reviewing without installing the CLI.
+
+Serve the hub over HTTPS for anyone but yourself, as with the CLI.
+
 ### Tell approvers in a chat channel
 
 The hub can post to a chat channel when a proposal waits for review, and again when it is approved, rejected or withdrawn. Create an incoming webhook for the channel, then set it in `.env` and run `docker compose up -d`:
@@ -119,7 +133,7 @@ DOLPHIN_NOTIFY_WEBHOOK_FORMAT=slack
 | `teams` | A Microsoft Teams workflow that posts webhook requests to a channel (an Adaptive Card) |
 | `json` | Your own service: the event, with the proposal's id, kind, path, title, status, rationale, review note and the person's name and email |
 
-A notice names the person, the document, the project and the reason, quoted up to 300 characters, and ends with `dolphin review <id>`. The chat messages carry no email address and no document text; the `json` format carries email addresses. Treat the webhook URL as a secret: anyone with it can post to the channel. The hub never logs it, only its host.
+A notice names the person, the document, the project and the reason, quoted up to 300 characters, and ends with a link to the proposal on [the web page](#the-web-page) when `DOLPHIN_PUBLIC_URL` is set, or else with `dolphin review <id>`. The chat messages carry no email address and no document text; the `json` format carries email addresses. Treat the webhook URL as a secret: anyone with it can post to the channel. The hub never logs it, only its host.
 
 Notices are best effort. The hub sends them in the background and retries a failure up to three times over about half a minute. It drops a notice if the service still fails, if more than 256 are waiting, or if the hub stops before sending it. The action itself never fails because of a notice. `dolphin proposals` stays the complete list. One webhook serves the whole hub: every org and project posts to it.
 
@@ -174,6 +188,7 @@ Run one hub instance. The repositories are on its local disk and writes are seri
 | `DOLPHIN_EMBEDDINGS_MODEL` | empty (off) | Embedding model; turns on [search by meaning](#search-by-meaning) |
 | `DOLPHIN_EMBEDDINGS_URL` | `https://api.openai.com/v1` | OpenAI-compatible embeddings API |
 | `DOLPHIN_EMBEDDINGS_API_KEY` | empty | Sent as a bearer token; required for OpenAI |
+| `DOLPHIN_PUBLIC_URL` | empty | The address people reach the hub at, such as `https://hub.acme.com`; notices link to [the web page](#the-web-page) with it |
 | `DOLPHIN_NOTIFY_WEBHOOK_URL` | empty (off) | Chat webhook to [tell approvers](#tell-approvers-in-a-chat-channel) about proposals |
 | `DOLPHIN_NOTIFY_WEBHOOK_FORMAT` | `slack` | `slack`, `discord`, `teams` or `json` |
 

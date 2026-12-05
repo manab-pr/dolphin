@@ -57,6 +57,9 @@ type Config struct {
 	// never logged.
 	URL    string
 	Format Format
+	// PublicURL, when set, is the hub's address; notices then link to the
+	// proposal on the web page.
+	PublicURL string
 	// Timeout bounds each attempt. Zero means 10 seconds.
 	Timeout time.Duration
 	// Backoff is the wait before each retry. Nil means 1 s, 5 s and 30 s.
@@ -151,7 +154,7 @@ func (n *Notifier) run() {
 
 // send posts one notice, retrying failures that may pass.
 func (n *Notifier) send(e port.ProposalEvent) {
-	body, err := render(n.cfg.Format, e)
+	body, err := render(n.cfg.Format, e, n.cfg.PublicURL)
 	if err != nil {
 		n.log.Error("notice not sent", "event", e.Kind, "proposal", e.Proposal.ID, "error", err)
 		return
@@ -209,8 +212,8 @@ func (n *Notifier) post(body []byte) (bool, error) {
 const maxExcerpt = 300
 
 // render builds the request body for a format.
-func render(f Format, e port.ProposalEvent) ([]byte, error) {
-	lines := message(e)
+func render(f Format, e port.ProposalEvent, publicURL string) ([]byte, error) {
+	lines := message(e, publicURL)
 	switch f {
 	case FormatSlack:
 		escaped := make([]string, len(lines))
@@ -233,13 +236,17 @@ func render(f Format, e port.ProposalEvent) ([]byte, error) {
 			},
 		}}})
 	case FormatJSON:
-		return json.Marshal(eventBody(e, strings.Join(lines, "\n")))
+		body := eventBody(e, strings.Join(lines, "\n"))
+		if publicURL != "" {
+			body.URL = proposalURL(publicURL, e.Proposal.ID)
+		}
+		return json.Marshal(body)
 	}
 	return nil, fmt.Errorf("unknown webhook format %q", f)
 }
 
 // message is the notice as lines of plain text: a summary, then details.
-func message(e port.ProposalEvent) []string {
+func message(e port.ProposalEvent, publicURL string) []string {
 	p := e.Proposal
 	doc := p.Document.Path
 	if p.Document.Title != "" {
@@ -257,8 +264,10 @@ func message(e port.ProposalEvent) []string {
 		if p.Rationale != "" {
 			lines = append(lines, "Why: "+excerpt(p.Rationale))
 		}
-		lines = append(lines, "Review it: dolphin review "+p.ID.String())
-		return lines
+		if publicURL != "" {
+			return append(lines, "Review it: "+proposalURL(publicURL, p.ID))
+		}
+		return append(lines, "Review it: dolphin review "+p.ID.String())
 	case port.ProposalApproved:
 		lines = append(lines, fmt.Sprintf("%s approved the change to %s in %s.", e.Actor.Name, doc, e.Project))
 		if p.ReviewNote != "" {
@@ -274,7 +283,15 @@ func message(e port.ProposalEvent) []string {
 	default:
 		lines = append(lines, fmt.Sprintf("Proposal %s in %s: %s.", p.ID, e.Project, e.Kind))
 	}
+	if publicURL != "" {
+		return append(lines, "Proposal: "+proposalURL(publicURL, p.ID))
+	}
 	return append(lines, "Proposal: "+p.ID.String())
+}
+
+// proposalURL is the proposal's page.
+func proposalURL(publicURL string, id domain.ID) string {
+	return publicURL + "/web/proposals/" + id.String()
 }
 
 func verb(k domain.ProposalKind) string {
@@ -346,6 +363,8 @@ type event struct {
 	Proposal eventProposal `json:"proposal"`
 	Actor    eventPerson   `json:"actor"`
 	Text     string        `json:"text"`
+	// URL is the proposal's web page, when the hub knows its address.
+	URL string `json:"url,omitempty"`
 }
 
 type eventProposal struct {

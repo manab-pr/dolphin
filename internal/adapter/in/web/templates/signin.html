@@ -1,0 +1,24 @@
+{{define "title"}}dolphin: sign in{{end}}
+{{define "content"}}
+{{with .Page}}
+<section class="narrow">
+<h1>Sign in</h1>
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+{{if .Code}}
+<form method="post" action="/web/signin">
+  <input type="hidden" name="code" value="{{.Code}}">
+  <input type="hidden" name="next" value="{{.Next}}">
+  <button type="submit">Continue</button>
+</form>
+{{else}}
+<p>In a terminal, run <code>dolphin web</code>. It opens this page, signed in as you.</p>
+<form method="post" action="/web/signin">
+  <label for="code">Or enter a sign-in or invite code</label>
+  <input id="code" name="code" autocomplete="off" spellcheck="false" required>
+  <input type="hidden" name="next" value="{{.Next}}">
+  <button type="submit">Sign in</button>
+</form>
+{{end}}
+</section>
+{{end}}
+{{end}}

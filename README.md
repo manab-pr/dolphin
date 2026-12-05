@@ -46,6 +46,8 @@ dolphin login https://hub.acme.com    # asks for the invite code
 dolphin connect                       # adds the hub to Claude Code, Codex, Cursor and Antigravity
 ```
 
+Approvers review proposals with `dolphin review`, or in a browser with `dolphin web`.
+
 Then:
 
 - [User guide: how developers, approvers and admins use it](docs/user-guide.md)

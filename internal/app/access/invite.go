@@ -186,15 +186,6 @@ func (s *Service) RevokeInvite(ctx context.Context, p domain.Principal, id domai
 	})
 }
 
-// RedeemInviteInput is what a person sends to redeem an invite.
-type RedeemInviteInput struct {
-	Code string
-	// Label names the machine the token is for.
-	Label string
-	// TTL is the token's lifetime. Zero means DefaultLoginTTL.
-	TTL time.Duration
-}
-
 // RedeemResult is what redeeming an invite created. Secret is shown once.
 type RedeemResult struct {
 	User   domain.User
@@ -205,7 +196,7 @@ type RedeemResult struct {
 // RedeemInvite trades an invite code for a human token. It creates the user
 // if needed and gives them the invite's project role, never lowering one
 // they already have. It takes no principal: the code is the credential.
-func (s *Service) RedeemInvite(ctx context.Context, in RedeemInviteInput) (RedeemResult, error) {
+func (s *Service) RedeemInvite(ctx context.Context, in LoginInput) (RedeemResult, error) {
 	invalid := domain.Unauthenticatedf(errmsg.InviteInvalid)
 	code := strings.TrimSpace(in.Code)
 	if !strings.HasPrefix(code, domain.InvitePrefix) {

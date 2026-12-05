@@ -48,3 +48,12 @@ const (
 	// InviteUserDisabled: the email.
 	InviteUserDisabled = "%s is disabled"
 )
+
+// Sign-in codes.
+const (
+	SignInCodeInvalid = "this sign-in code is not valid, was already used or has expired; sign in again"
+	SignInBusy        = "too many sign-ins are waiting; try again in a few minutes"
+	SignInScoped      = "a token limited to one project cannot sign in elsewhere; use your own human token"
+	// LoginCodeUnknown: the invite prefix, the sign-in prefix.
+	LoginCodeUnknown = "that is neither an invite code (%s...) nor a sign-in code (%s...)"
+)

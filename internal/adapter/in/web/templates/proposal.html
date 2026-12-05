@@ -1,0 +1,42 @@
+{{define "title"}}dolphin: {{.Page.View.Proposal.Document.Path}}{{end}}
+{{define "content"}}
+{{with .Page}}{{$p := .View.Proposal}}
+<p><a href="/web/proposals">&larr; Proposals</a></p>
+<h1>{{$p.Kind}} {{$p.Document.Path}}</h1>
+{{if .Done}}<p class="done">{{.Done}}</p>{{end}}
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+<dl class="facts">
+  <dt>Status</dt><dd><span class="status {{$p.Status}}">{{$p.Status}}</span></dd>
+  <dt>Project</dt><dd>{{$p.Document.Project}}</dd>
+  <dt>Title</dt><dd>{{$p.Document.Title}}</dd>
+  <dt>Proposed by</dt><dd>{{.View.Proposer.Name}} &lt;{{.View.Proposer.Email}}&gt;{{if eq (print $p.ProposedTokenKind) "agent"}} <span class="tag">through an agent</span>{{end}}, {{when $p.CreatedAt}}</dd>
+  {{with .View.Reviewer}}<dt>Decided by</dt><dd>{{.Name}} &lt;{{.Email}}&gt;, {{whenp $p.DecidedAt}}</dd>{{end}}
+  {{with $p.ReviewNote}}<dt>{{if eq (print $p.Status) "rejected"}}Reason{{else}}Note{{end}}</dt><dd class="text">{{.}}</dd>{{end}}
+  {{with $p.CommitRevision}}<dt>Commit</dt><dd><code>{{.}}</code></dd>{{end}}
+  <dt>Proposal</dt><dd><code>{{$p.ID}}</code></dd>
+</dl>
+<h2>Why</h2>
+<p class="text">{{if $p.Rationale}}{{$p.Rationale}}{{else}}<span class="muted">No reason given.</span>{{end}}</p>
+<h2>Change</h2>
+<pre class="diff">{{range .Diff}}<span class="{{.Class}}">{{.Text}}</span>
+{{end}}</pre>
+{{if .Pending}}
+<h2>Decide</h2>
+<div class="decide">
+  <form method="post" action="/web/proposals/{{$p.ID}}/approve">
+    <label for="note">Note (optional)</label>
+    <textarea id="note" name="note" rows="3">{{.Note}}</textarea>
+    <button type="submit">Approve</button>
+  </form>
+  <form method="post" action="/web/proposals/{{$p.ID}}/reject">
+    <label for="reason">Reason</label>
+    <textarea id="reason" name="reason" rows="3" required>{{.Reason}}</textarea>
+    <button class="danger" type="submit">Reject</button>
+  </form>
+</div>
+{{if .Mine}}
+<form method="post" action="/web/proposals/{{$p.ID}}/withdraw"><button class="link" type="submit">Withdraw my proposal</button></form>
+{{end}}
+{{end}}
+{{end}}
+{{end}}

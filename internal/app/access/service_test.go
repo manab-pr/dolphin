@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/manab-pr/dolphin/internal/adapter/out/ephemeral"
 	"github.com/manab-pr/dolphin/internal/adapter/out/memory"
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/port"
@@ -46,10 +47,13 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
+// codes is shared, like the hub's one process.
+var codes = ephemeral.NewSignInCodes()
+
 func newService(store *memory.Store, audit port.AuditLog, clock port.Clock) *access.Service {
 	return access.NewService(access.Deps{
 		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store, Invites: store,
-		Audit: audit, Clock: clock,
+		SignInCodes: codes, Audit: audit, Clock: clock,
 	})
 }
 

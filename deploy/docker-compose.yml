@@ -44,6 +44,8 @@ services:
       DOLPHIN_DATA_DIR: /data
       DOLPHIN_LOG_LEVEL: ${DOLPHIN_LOG_LEVEL:-info}
       DOLPHIN_RATE_LIMIT: ${DOLPHIN_RATE_LIMIT:-20}
+      # The address people reach the hub at; notices link to its web page.
+      DOLPHIN_PUBLIC_URL: ${DOLPHIN_PUBLIC_URL:-}
       # Find knowledge and notes by meaning with an OpenAI-compatible
       # embeddings API; an empty model keeps it off. See docs/operations.md.
       DOLPHIN_EMBEDDINGS_MODEL: ${DOLPHIN_EMBEDDINGS_MODEL:-}

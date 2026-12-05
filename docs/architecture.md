@@ -11,6 +11,8 @@ internal/adapter/in/rest       HTTP + JSON API
 internal/adapter/in/rest/dto   the REST API's request and response types; the CLI uses them too
 internal/adapter/in/mcp        MCP over streamable HTTP, for agents
 internal/adapter/in/mcp/dto    the MCP tools' argument types
+internal/adapter/in/web        the web page for reviewing proposals: HTML from the server, no JavaScript
+internal/adapter/in/review     what the REST API and the web page share, such as a proposal's diff
 internal/adapter/out/...       one package per provider; they never import each other
 internal/adapter/out/internal  helpers the providers share, such as vector maths
 internal/app/...               use cases: access, knowledge, note, assembly, embedding
@@ -36,6 +38,7 @@ migrations                     SQL schema, embedded in the binary
 | `ProposalRepo`, `NoteStore` | `postgres` | `sqlite` | `porttest.RunRecordStore` |
 | `OrgRepo`, `UserRepo`, `ProjectRepo`, `MembershipRepo`, `TokenRepo`, `InviteRepo`, `AuditLog`, `Transactor` | `postgres` | `sqlite` | `porttest.RunAccessStore` |
 | `Notifier` | `webhook`: posts to a chat webhook in the background; optional | none | `webhook`'s tests, against a fake server |
+| `SignInCodes` | `ephemeral`: in memory, for the two minutes a code lives | none | `access`'s tests |
 | `Locker` | `locallock`: in process | `filelock`: lock files, across processes | each adapter's tests |
 | all storage ports | `memory`: for use-case tests | | same contracts |
 

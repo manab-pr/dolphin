@@ -29,6 +29,8 @@ type Deps struct {
 	Assembly  *assembly.Service
 	// MCP, when set, is served at /mcp. It does its own authentication.
 	MCP http.Handler
+	// Web, when set, is served at /web/. It does its own authentication.
+	Web http.Handler
 	// Ready reports whether the hub can serve requests.
 	Ready  func(ctx context.Context) error
 	Logger *slog.Logger
@@ -70,6 +72,7 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("POST /v1/invites", s.authed(s.handleCreateInvite))
 	mux.HandleFunc("DELETE /v1/invites/{invite}", s.authed(s.handleRevokeInvite))
 	mux.HandleFunc("POST /v1/login", s.handleLogin)
+	mux.HandleFunc("POST /v1/signin-codes", s.authed(s.handleCreateSignInCode))
 
 	mux.HandleFunc("GET /v1/projects/{project}/documents", s.authed(s.handleListDocuments))
 	mux.HandleFunc("GET /v1/projects/{project}/documents/{document}", s.authed(s.handleGetDocument))
@@ -88,6 +91,10 @@ func NewHandler(d Deps) http.Handler {
 
 	if d.MCP != nil {
 		mux.Handle("/mcp", d.MCP)
+	}
+	if d.Web != nil {
+		mux.Handle("/web/", d.Web)
+		mux.Handle("GET /{$}", http.RedirectHandler("/web/", http.StatusFound))
 	}
 
 	var lim *limiter

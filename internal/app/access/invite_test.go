@@ -19,7 +19,7 @@ func (e *env) invite(in access.CreateInviteInput) (access.InviteView, string) {
 
 func (e *env) redeem(code string) access.RedeemResult {
 	e.t.Helper()
-	res, err := e.svc.RedeemInvite(e.t.Context(), access.RedeemInviteInput{Code: code, Label: "alice-mbp cli"})
+	res, err := e.svc.RedeemInvite(e.t.Context(), access.LoginInput{Code: code, Label: "alice-mbp cli"})
 	if err != nil {
 		e.t.Fatalf("redeem: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestInviteMakesAMemberWhoCanSignIn(t *testing.T) {
 	}
 
 	// The code works once.
-	_, err := e.svc.RedeemInvite(ctx, access.RedeemInviteInput{Code: code, Label: "again"})
+	_, err := e.svc.RedeemInvite(ctx, access.LoginInput{Code: code, Label: "again"})
 	wantErr(t, err, domain.ErrUnauthenticated)
 
 	invites, err := e.svc.ListInvites(ctx, e.admin)
@@ -162,7 +162,7 @@ func TestRedeemRefusals(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()
 	redeem := func(code string) error {
-		_, err := e.svc.RedeemInvite(ctx, access.RedeemInviteInput{Code: code, Label: "laptop"})
+		_, err := e.svc.RedeemInvite(ctx, access.LoginInput{Code: code, Label: "laptop"})
 		return err
 	}
 	wantErr(t, redeem("dph_notaninvite"), domain.ErrUnauthenticated)
@@ -187,9 +187,9 @@ func TestRedeemRefusals(t *testing.T) {
 	wantErr(t, e.svc.RevokeInvite(ctx, e.admin, domain.NewID()), domain.ErrNotFound)
 
 	_, code = e.invite(access.CreateInviteInput{Email: "x@acme.test", Name: "X"})
-	_, err := e.svc.RedeemInvite(ctx, access.RedeemInviteInput{Code: code, Label: ""})
+	_, err := e.svc.RedeemInvite(ctx, access.LoginInput{Code: code, Label: ""})
 	wantErr(t, err, domain.ErrInvalid)
-	_, err = e.svc.RedeemInvite(ctx, access.RedeemInviteInput{Code: code, Label: "l", TTL: -time.Hour})
+	_, err = e.svc.RedeemInvite(ctx, access.LoginInput{Code: code, Label: "l", TTL: -time.Hour})
 	wantErr(t, err, domain.ErrInvalid)
 	// Neither refusal used the invite up.
 	e.redeem(code)
@@ -213,12 +213,12 @@ func TestRedeemIsAllOrNothing(t *testing.T) {
 	}
 	// With the audit log down, nothing is created and the code still works.
 	broken := newService(store, failingAudit{store}, clock)
-	_, err = broken.RedeemInvite(ctx, access.RedeemInviteInput{Code: code, Label: "laptop"})
+	_, err = broken.RedeemInvite(ctx, access.LoginInput{Code: code, Label: "laptop"})
 	wantErr(t, err, errAuditDown)
 	if _, err := store.UserByEmail(ctx, admin.OrgID, "new@beta.test"); err == nil {
 		t.Error("the user was created although the redemption failed")
 	}
-	if _, err := svc.RedeemInvite(ctx, access.RedeemInviteInput{Code: code, Label: "laptop"}); err != nil {
+	if _, err := svc.RedeemInvite(ctx, access.LoginInput{Code: code, Label: "laptop"}); err != nil {
 		t.Errorf("redeem after the failure: %v", err)
 	}
 }

@@ -25,8 +25,10 @@ type Deps struct {
 	Members  port.MembershipRepo
 	Tokens   port.TokenRepo
 	Invites  port.InviteRepo
-	Audit    port.AuditLog
-	Clock    port.Clock
+	// SignInCodes keeps one-time sign-in codes.
+	SignInCodes port.SignInCodes
+	Audit       port.AuditLog
+	Clock       port.Clock
 }
 
 // Service implements the access use cases.

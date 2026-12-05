@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest"
+	"github.com/manab-pr/dolphin/internal/adapter/out/ephemeral"
 	"github.com/manab-pr/dolphin/internal/adapter/out/memory"
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/bootstrap"
@@ -34,7 +35,7 @@ func newRealHub(t *testing.T) *realHub {
 	store := memory.NewStore()
 	svc := access.NewService(access.Deps{
 		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store, Invites: store,
-		Audit: store, Clock: utcClock{},
+		SignInCodes: ephemeral.NewSignInCodes(), Audit: store, Clock: utcClock{},
 	})
 	res, err := svc.Bootstrap(t.Context(), access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "root@acme.test", Name: "Root"})
 	if err != nil {

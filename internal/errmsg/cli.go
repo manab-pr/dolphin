@@ -48,6 +48,7 @@ const (
 	LoginNeedsHuman    = "that is an agent token; log in with an invite code or your human token"
 	LoginNoSecret      = "no invite code or token given"
 	InvitesNeedHub     = "invites are for a team hub; local mode has one person"
+	WebNeedsHub        = "the web page is served by a team hub; in local mode, use dolphin proposals and dolphin review"
 )
 
 // dolphin embeddings.

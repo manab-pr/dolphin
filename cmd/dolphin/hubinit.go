@@ -401,7 +401,16 @@ DOLPHIN_PORT=%d
 DOLPHIN_DOMAIN=%s
 DOLPHIN_TLS=%s
 DOLPHIN_HTTPS_PORT=%d
-`, s.domain, tls, s.httpsPort)
+
+# The address people reach the hub at. Notices link to its web page.
+DOLPHIN_PUBLIC_URL=%s
+`, s.domain, tls, s.httpsPort, s.hubURL())
+	} else {
+		fmt.Fprintf(&b, `
+# The address people reach the hub at, such as https://hub.acme.com.
+# Notices link to its web page; an https address marks its cookie Secure.
+# DOLPHIN_PUBLIC_URL=
+`)
 	}
 	if s.embeddings.Enabled() {
 		fmt.Fprintf(&b, `

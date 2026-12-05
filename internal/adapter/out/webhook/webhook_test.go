@@ -105,6 +105,28 @@ func TestSlackMessage(t *testing.T) {
 	}
 }
 
+func TestLinksToTheWebPage(t *testing.T) {
+	for _, f := range []webhook.Format{webhook.FormatSlack, webhook.FormatJSON} {
+		t.Run(string(f), func(t *testing.T) {
+			r := &receiver{got: make(chan struct{}, 16)}
+			srv := httptest.NewServer(r)
+			t.Cleanup(srv.Close)
+			n := webhook.New(webhook.Config{URL: srv.URL, Format: f, PublicURL: "https://hub.acme.test"}, slog.New(slog.DiscardHandler))
+			t.Cleanup(func() { n.Close(t.Context()) })
+			e := proposed()
+			n.Notify(e)
+			body := r.wait(t, 1)[0]
+			link := "https://hub.acme.test/web/proposals/" + e.Proposal.ID.String()
+			if !strings.Contains(body, "Review it: "+link) {
+				t.Errorf("body lacks the link:\n%s", body)
+			}
+			if f == webhook.FormatJSON && !strings.Contains(body, `"url":"`+link+`"`) {
+				t.Errorf("body lacks the url field:\n%s", body)
+			}
+		})
+	}
+}
+
 func TestOtherFormats(t *testing.T) {
 	e := proposed()
 	e.Kind, e.Proposal.Status, e.Proposal.ReviewNote = port.ProposalRejected, domain.ProposalRejected, "Duplicates api.md"

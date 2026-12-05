@@ -8,12 +8,15 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	mcpadapter "github.com/manab-pr/dolphin/internal/adapter/in/mcp"
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest"
+	webadapter "github.com/manab-pr/dolphin/internal/adapter/in/web"
 	"github.com/manab-pr/dolphin/internal/adapter/out/embedhttp"
+	"github.com/manab-pr/dolphin/internal/adapter/out/ephemeral"
 	"github.com/manab-pr/dolphin/internal/adapter/out/gitstore"
 	"github.com/manab-pr/dolphin/internal/adapter/out/locallock"
 	"github.com/manab-pr/dolphin/internal/adapter/out/postgres"
@@ -125,18 +128,18 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*App, error) {
 		knowledge: repos,
 		locker:    locallock.New(),
 		embedder:  newEmbedder(cfg.Embeddings),
-		notifier:  newNotifier(cfg.Notify, log),
+		notifier:  newNotifier(cfg.Notify, cfg.PublicURL, log),
 		close:     db.Close,
 	}), nil
 }
 
 // newNotifier starts the webhook notifier the settings name, or returns nil
 // when they turn notices off.
-func newNotifier(cfg NotifyConfig, log *slog.Logger) *webhook.Notifier {
+func newNotifier(cfg NotifyConfig, publicURL string, log *slog.Logger) *webhook.Notifier {
 	if !cfg.Enabled() {
 		return nil
 	}
-	return webhook.New(webhook.Config{URL: cfg.WebhookURL, Format: cfg.Format}, log)
+	return webhook.New(webhook.Config{URL: cfg.WebhookURL, Format: cfg.Format, PublicURL: publicURL}, log)
 }
 
 // newEmbedder returns the embedder the settings name, or nil when they
@@ -159,8 +162,10 @@ func wire(cfg Config, log *slog.Logger, st storage) *App {
 		Members:  st.access,
 		Tokens:   st.access,
 		Invites:  st.access,
-		Audit:    st.audit,
-		Clock:    clock,
+		// The hub is one process, so codes kept in its memory suffice.
+		SignInCodes: ephemeral.NewSignInCodes(),
+		Audit:       st.audit,
+		Clock:       clock,
 	})
 	a := &App{cfg: cfg, log: log, db: st.db, locker: st.locker, closeDB: st.close, notifier: st.notifier, Access: acc}
 	// The interface must stay nil, not a nil *webhook.Notifier.
@@ -242,8 +247,12 @@ func (a *App) Handler() http.Handler {
 	mcp := mcpadapter.NewHandler(mcpadapter.Deps{
 		Access: a.Access, Knowledge: a.Knowledge, Notes: a.Notes, Assembly: a.Assembly, Logger: a.log, Version: Version,
 	})
+	page := webadapter.NewHandler(webadapter.Deps{
+		Access: a.Access, Knowledge: a.Knowledge, Logger: a.log,
+		SecureCookies: strings.HasPrefix(a.cfg.PublicURL, "https://"),
+	})
 	return rest.NewHandler(rest.Deps{
-		Access: a.Access, Knowledge: a.Knowledge, Notes: a.Notes, Assembly: a.Assembly, MCP: mcp,
+		Access: a.Access, Knowledge: a.Knowledge, Notes: a.Notes, Assembly: a.Assembly, MCP: mcp, Web: page,
 		Ready: a.db.Ping, Logger: a.log, RateLimit: a.cfg.RateLimit,
 	})
 }
