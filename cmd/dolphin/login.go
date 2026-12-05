@@ -45,17 +45,21 @@ func (a *app) useLogin() error {
 
 func (a *app) loginCmd() *cobra.Command {
 	var days int
+	var sso bool
 	cmd := &cobra.Command{
 		Use:   "login [hub-url]",
-		Short: "Sign in to your team's hub with an invite code",
+		Short: "Sign in to your team's hub with an invite code or single sign-on",
 		Long: `login signs you in to a team hub. It asks for the invite code an admin
-gave you, or a human token you already have. Commands then use that hub
-without DOLPHIN_URL or DOLPHIN_TOKEN; next, run ` + "`dolphin connect`" + `.
+gave you, or a human token you already have. With --sso, it signs you in
+through your company's single sign-on in a browser instead, if the hub
+offers it. Commands then use that hub without DOLPHIN_URL or
+DOLPHIN_TOKEN; next, run ` + "`dolphin connect`" + `.
 
-An invite code gives this machine a token of its own, valid for --days.
-Run login again, with a new invite, when it expires. The token is saved in
+An invite code or single sign-on gives this machine a token of its own,
+valid for --days. Run login again when it expires. The token is saved in
 login.json in ~/.dolphin (or DOLPHIN_HOME), readable only by you.`,
 		Example: `  dolphin login https://hub.acme.com
+  dolphin login --sso https://hub.acme.com
   dolphin login                         # again, to the same hub
   printf '%s\n' "$CODE" | dolphin login https://hub.acme.com`,
 		GroupID: groupSetup,
@@ -79,7 +83,12 @@ login.json in ~/.dolphin (or DOLPHIN_HOME), readable only by you.`,
 				return err
 			}
 			a.warnIfPlainHTTP(cmd, anon.base)
-			secret, err := readSecret(cmd, "Invite code or token: ")
+			var secret string
+			if sso {
+				secret, err = a.ssoCode(cmd, anon)
+			} else {
+				secret, err = readSecret(cmd, "Invite code or token: ")
+			}
 			if err != nil {
 				return err
 			}
@@ -88,7 +97,7 @@ login.json in ~/.dolphin (or DOLPHIN_HOME), readable only by you.`,
 			var user dto.User
 			var expires *time.Time
 			switch {
-			case strings.HasPrefix(secret, domain.InvitePrefix):
+			case strings.HasPrefix(secret, domain.InvitePrefix), strings.HasPrefix(secret, domain.SignInPrefix):
 				var res dto.Login
 				req := dto.LoginRequest{Code: secret, Label: a.machine() + " login", ExpiresInDays: days}
 				if err := anon.do(cmd.Context(), "POST", "/v1/login", nil, req, &res); err != nil {
@@ -135,7 +144,8 @@ login.json in ~/.dolphin (or DOLPHIN_HOME), readable only by you.`,
 			return a.printf("\nNext: dolphin connect\n")
 		},
 	}
-	cmd.Flags().IntVar(&days, "days", defaultLoginDays, "lifetime in days of the token an invite code gives")
+	cmd.Flags().IntVar(&days, "days", defaultLoginDays, "lifetime in days of the token an invite code or single sign-on gives")
+	cmd.Flags().BoolVar(&sso, "sso", false, "sign in with the hub's single sign-on, in a browser")
 	return cmd
 }
 

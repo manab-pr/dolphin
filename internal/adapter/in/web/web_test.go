@@ -17,6 +17,7 @@ import (
 	"github.com/manab-pr/dolphin/internal/adapter/out/memory"
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
+	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/domain"
 )
 
@@ -26,6 +27,7 @@ func (clock) Now() time.Time { return time.Now().UTC().Truncate(time.Microsecond
 
 type env struct {
 	t         *testing.T
+	sso       port.IdentityProvider
 	server    *httptest.Server
 	access    *access.Service
 	knowledge *knowledge.Service
@@ -34,7 +36,10 @@ type env struct {
 	approver, dev, reader domain.Principal
 }
 
-func newEnv(t *testing.T, secure bool) *env {
+func newEnv(t *testing.T, secure bool) *env { return newEnvWith(t, secure, nil, access.SSOPolicy{}) }
+
+// newEnvWith is newEnv with single sign-on through idp, when not nil.
+func newEnvWith(t *testing.T, secure bool, idp port.IdentityProvider, policy access.SSOPolicy) *env {
 	t.Helper()
 	ctx := t.Context()
 	store := memory.NewStore()
@@ -44,13 +49,13 @@ func newEnv(t *testing.T, secure bool) *env {
 	}
 	acc := access.NewService(access.Deps{
 		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store, Invites: store,
-		SignInCodes: ephemeral.NewSignInCodes(), Audit: store, Clock: clock{},
+		SignInCodes: ephemeral.NewSignInCodes(), Audit: store, Clock: clock{}, SSO: idp, SSOPolicy: policy,
 	})
 	kn := knowledge.NewService(knowledge.Deps{
 		Tx: store, Access: acc, Orgs: store, Users: store, Projects: store, Store: git, Index: store,
 		Proposals: store, Notes: store, Locker: locallock.New(), Clock: clock{}, Logger: slog.New(slog.DiscardHandler),
 	})
-	e := &env{t: t, access: acc, knowledge: kn}
+	e := &env{t: t, access: acc, knowledge: kn, sso: idp}
 	res, err := acc.Bootstrap(ctx, access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "root@acme.test", Name: "Root"})
 	if err != nil {
 		t.Fatal(err)

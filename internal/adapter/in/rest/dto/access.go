@@ -160,3 +160,9 @@ type SignInCode struct {
 	Code      string    `json:"code"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
+
+// LoginOptions says how people can log in to the hub.
+type LoginOptions struct {
+	// SSO reports whether the hub offers single sign-on.
+	SSO bool `json:"sso"`
+}

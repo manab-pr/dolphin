@@ -12,9 +12,11 @@ import (
 	"time"
 
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest"
+	"github.com/manab-pr/dolphin/internal/adapter/in/web"
 	"github.com/manab-pr/dolphin/internal/adapter/out/ephemeral"
 	"github.com/manab-pr/dolphin/internal/adapter/out/memory"
 	"github.com/manab-pr/dolphin/internal/app/access"
+	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/bootstrap"
 	"github.com/manab-pr/dolphin/internal/domain"
 )
@@ -30,12 +32,17 @@ type realHub struct {
 	admin string // the bootstrap admin's token
 }
 
-func newRealHub(t *testing.T) *realHub {
+func newRealHub(t *testing.T) *realHub { return newRealHubWith(t, nil) }
+
+// newRealHubWith is newRealHub with single sign-on through idp, when not
+// nil, and the web page that serves it.
+func newRealHubWith(t *testing.T, idp port.IdentityProvider) *realHub {
 	t.Helper()
 	store := memory.NewStore()
 	svc := access.NewService(access.Deps{
 		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store, Invites: store,
 		SignInCodes: ephemeral.NewSignInCodes(), Audit: store, Clock: utcClock{},
+		SSO: idp, SSOPolicy: access.SSOPolicy{AllowedDomains: []string{"acme.test"}},
 	})
 	res, err := svc.Bootstrap(t.Context(), access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "root@acme.test", Name: "Root"})
 	if err != nil {
@@ -43,6 +50,7 @@ func newRealHub(t *testing.T) *realHub {
 	}
 	srv := httptest.NewServer(rest.NewHandler(rest.Deps{
 		Access: svc, Ready: nil, Logger: slog.New(slog.DiscardHandler),
+		Web: web.NewHandler(web.Deps{Access: svc, Logger: slog.New(slog.DiscardHandler)}),
 	}))
 	t.Cleanup(srv.Close)
 	return &realHub{url: srv.URL, svc: svc, admin: res.Secret}

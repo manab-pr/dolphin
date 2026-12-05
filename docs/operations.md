@@ -79,7 +79,7 @@ About invite codes:
 - `dolphin invites` lists invites and their state (pending, used, revoked or expired); `dolphin invites revoke <id>` stops an unused one. Creating, revoking and redeeming an invite are all in the audit log.
 - The code is the only credential `POST /v1/login` needs, like a password reset link. Send it privately. The hub's rate limit applies to it per client address.
 
-Without invites, an admin can still add a user and issue their first token by hand: `dolphin users add`, `dolphin project add-member` and `dolphin token issue --kind human --user <user-id>`.
+With [single sign-on](#single-sign-on), people can log in without an invite. Without either, an admin can still add a user and issue their first token by hand: `dolphin users add`, `dolphin project add-member` and `dolphin token issue --kind human --user <user-id>`.
 
 Roles, per project, each including the ones before it:
 
@@ -116,6 +116,33 @@ How signing in works, and why it is safe:
 - An invite code also works in the page's sign-in form, so someone can start reviewing without installing the CLI.
 
 Serve the hub over HTTPS for anyone but yourself, as with the CLI.
+
+### Single sign-on
+
+The hub can sign people in through your company's identity provider with OpenID Connect: Okta, Microsoft Entra ID, Google Workspace, Keycloak, Authentik, Dex and others. People then run `dolphin login --sso <hub-url>`, or press **Sign in with single sign-on** on the web page. Invites keep working alongside it.
+
+1. At the provider, register a web application. Its redirect (callback) URI is your `DOLPHIN_PUBLIC_URL` followed by `/web/sso/callback`, such as `https://hub.acme.com/web/sso/callback`. Give it the `openid`, `email` and `profile` scopes.
+2. Set these in `.env`, then `docker compose up -d`:
+
+   ```sh
+   DOLPHIN_PUBLIC_URL=https://hub.acme.com
+   DOLPHIN_OIDC_ISSUER=https://acme.okta.com          # the provider's issuer URL
+   DOLPHIN_OIDC_CLIENT_ID=...
+   DOLPHIN_OIDC_CLIENT_SECRET=...
+   DOLPHIN_OIDC_ALLOWED_DOMAINS=acme.com              # optional; see below
+   ```
+
+   The hub logs `single sign-on is on` with the callback it uses. It reads the provider's settings the first time someone signs in, so it starts even if the provider is down.
+
+Who gets in:
+
+- A person is matched to their account by email address. Someone with an account, from an invite or `dolphin users add`, signs in as it. A disabled account cannot sign in.
+- Someone without an account gets one if their email's domain is in `DOLPHIN_OIDC_ALLOWED_DOMAINS` (exact domains, comma-separated; subdomains are not included). A new account belongs to no project: an admin adds them with `dolphin project add-member`, or sends an invite, which adds the role to the existing account. With no allowed domains, only people with an account can sign in.
+- The provider must say it verified the address (`email_verified`). Microsoft Entra ID never says so: set `DOLPHIN_OIDC_TRUST_EMAIL=true` for it, which is safe only if people cannot choose their own address there.
+- With more than one org on the hub, `DOLPHIN_OIDC_ORG` names the one people sign in to.
+- Signing in is audited as `sso.login`, with the provider's subject, and a new account as `user.create`.
+
+How it works: the hub uses the authorization code flow with PKCE and a nonce, and checks the ID token's signature, issuer, audience and expiry. A sign-in must finish within 10 minutes, in the browser that started it, which a short-lived cookie proves. For `dolphin login --sso`, the CLI listens on `127.0.0.1` on a random port, and the hub sends the browser there with a one-time sign-in code, which the CLI trades for a token valid for `--days` (90 by default). The web page gets a 12-hour session, as with `dolphin web`. Removing someone at the provider stops new sign-ins, but tokens they already have stay valid until they expire: 90 days for a CLI login, 12 hours for the web page, and their agents' tokens too. To cut someone off at once, remove them from their projects with `dolphin project remove-member`, which takes away what any token of theirs can reach.
 
 ### Tell approvers in a chat channel
 
@@ -189,6 +216,11 @@ Run one hub instance. The repositories are on its local disk and writes are seri
 | `DOLPHIN_EMBEDDINGS_URL` | `https://api.openai.com/v1` | OpenAI-compatible embeddings API |
 | `DOLPHIN_EMBEDDINGS_API_KEY` | empty | Sent as a bearer token; required for OpenAI |
 | `DOLPHIN_PUBLIC_URL` | empty | The address people reach the hub at, such as `https://hub.acme.com`; notices link to [the web page](#the-web-page) with it |
+| `DOLPHIN_OIDC_ISSUER` | empty (off) | OpenID Connect issuer URL; turns on [single sign-on](#single-sign-on) and needs `DOLPHIN_PUBLIC_URL` |
+| `DOLPHIN_OIDC_CLIENT_ID`, `DOLPHIN_OIDC_CLIENT_SECRET` | empty | The hub's client at the provider |
+| `DOLPHIN_OIDC_ORG` | the only org | Org people sign in to |
+| `DOLPHIN_OIDC_ALLOWED_DOMAINS` | empty | Email domains whose people get an account on first sign-in |
+| `DOLPHIN_OIDC_TRUST_EMAIL` | `false` | Accept addresses the provider does not mark verified |
 | `DOLPHIN_NOTIFY_WEBHOOK_URL` | empty (off) | Chat webhook to [tell approvers](#tell-approvers-in-a-chat-channel) about proposals |
 | `DOLPHIN_NOTIFY_WEBHOOK_FORMAT` | `slack` | `slack`, `discord`, `teams` or `json` |
 

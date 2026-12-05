@@ -242,6 +242,11 @@ func (s *server) handleCreateSignInCode(w http.ResponseWriter, r *http.Request, 
 	return nil
 }
 
+// handleLoginOptions says how to log in. It needs no token.
+func (s *server) handleLoginOptions(w http.ResponseWriter, _ *http.Request) {
+	s.writeJSON(w, http.StatusOK, dto.LoginOptions{SSO: s.access.SSOEnabled()})
+}
+
 // handleLogin trades an invite code or a sign-in code for a human token. It needs no bearer
 // token: the code is the credential.
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {

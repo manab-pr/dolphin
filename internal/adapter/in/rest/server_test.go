@@ -134,6 +134,7 @@ func TestEveryAPIRouteNeedsAValidToken(t *testing.T) {
 		{"GET", "/v1/invites"},
 		{"POST", "/v1/invites"},
 		{"DELETE", "/v1/invites/0190a6a0-0000-7000-8000-000000000000"},
+		{"POST", "/v1/signin-codes"},
 	}
 	for _, route := range routes {
 		for name, token := range map[string]string{"no token": "", "wrong token": "dph_WRONG"} {
@@ -417,6 +418,15 @@ func TestSignInCodes(t *testing.T) {
 		t.Fatalf("login = %+v", login)
 	}
 	a.wantStatus(a.call("POST", "/v1/login", "", `{"code":"`+code.Code+`","label":"again"}`, nil), http.StatusUnauthorized)
+}
+
+func TestLoginOptions(t *testing.T) {
+	a := newAPI(t, nil)
+	var opts dto.LoginOptions
+	a.wantStatus(a.call("GET", "/v1/login/options", "", "", &opts), http.StatusOK)
+	if opts.SSO {
+		t.Error("SSO offered without a provider")
+	}
 }
 
 func TestWebPageIsMounted(t *testing.T) {

@@ -226,3 +226,14 @@ type SignInCode struct {
 	OrgID     ID
 	ExpiresAt time.Time
 }
+
+// Identity is who a single sign-on provider says signed in.
+type Identity struct {
+	// Issuer and Subject identify the person at the provider.
+	Issuer, Subject string
+	Email           string
+	// EmailVerified reports whether the provider checked the email
+	// address belongs to the person.
+	EmailVerified bool
+	Name          string
+}

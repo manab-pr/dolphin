@@ -39,6 +39,7 @@ migrations                     SQL schema, embedded in the binary
 | `OrgRepo`, `UserRepo`, `ProjectRepo`, `MembershipRepo`, `TokenRepo`, `InviteRepo`, `AuditLog`, `Transactor` | `postgres` | `sqlite` | `porttest.RunAccessStore` |
 | `Notifier` | `webhook`: posts to a chat webhook in the background; optional | none | `webhook`'s tests, against a fake server |
 | `SignInCodes` | `ephemeral`: in memory, for the two minutes a code lives | none | `access`'s tests |
+| `IdentityProvider` | `oidc`: OpenID Connect, code flow with PKCE; optional | none | `oidc`'s tests, against a fake provider |
 | `Locker` | `locallock`: in process | `filelock`: lock files, across processes | each adapter's tests |
 | all storage ports | `memory`: for use-case tests | | same contracts |
 

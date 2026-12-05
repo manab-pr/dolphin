@@ -427,6 +427,13 @@ DOLPHIN_EMBEDDINGS_API_KEY=%s
 # json. Then: docker compose up -d
 # DOLPHIN_NOTIFY_WEBHOOK_URL=
 # DOLPHIN_NOTIFY_WEBHOOK_FORMAT=slack
+
+# Single sign-on with OpenID Connect. Register <DOLPHIN_PUBLIC_URL>/web/sso/callback
+# as the redirect URI at your provider; see docs/operations.md.
+# DOLPHIN_OIDC_ISSUER=https://acme.okta.com
+# DOLPHIN_OIDC_CLIENT_ID=
+# DOLPHIN_OIDC_CLIENT_SECRET=
+# DOLPHIN_OIDC_ALLOWED_DOMAINS=acme.com
 `)
 	fmt.Fprintf(&b, "\n# Optional parts: tls.\nCOMPOSE_PROFILES=%s\n", strings.Join(profiles, ","))
 	return b.Bytes(), nil

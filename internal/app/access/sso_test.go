@@ -1,0 +1,219 @@
+package access_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/manab-pr/dolphin/internal/app/access"
+	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
+)
+
+// fakeIdP signs in whoever it is told to, for the code "good".
+type fakeIdP struct {
+	id    domain.Identity
+	begun []string
+}
+
+func (f *fakeIdP) Begin(_ context.Context, state string) (string, string, error) {
+	f.begun = append(f.begun, state)
+	return "https://idp.test/authorize?state=" + state, "secret:" + state, nil
+}
+
+func (f *fakeIdP) Identify(_ context.Context, code, secret string) (domain.Identity, error) {
+	if code != "good" || !strings.HasPrefix(secret, "secret:") {
+		return domain.Identity{}, domain.Unauthenticatedf(errmsg.SSOFailed)
+	}
+	return f.id, nil
+}
+
+func newSSOEnv(t *testing.T, policy access.SSOPolicy) (*env, *fakeIdP) {
+	t.Helper()
+	e := newEnv(t)
+	idp := &fakeIdP{id: domain.Identity{Issuer: "https://idp.test", Subject: "u1", Email: "Ada@Acme.test", EmailVerified: true, Name: "Ada"}}
+	e.svc = access.NewService(access.Deps{
+		Tx: e.store, Orgs: e.store, Users: e.store, Projects: e.store, Members: e.store, Tokens: e.store, Invites: e.store,
+		SignInCodes: codes, Audit: e.store, Clock: e.clock, SSO: idp, SSOPolicy: policy,
+	})
+	return e, idp
+}
+
+// sso runs a whole sign-in and returns the session it gives.
+func (e *env) sso(code string) (access.RedeemResult, error) {
+	e.t.Helper()
+	ctx := e.t.Context()
+	attempt, err := e.svc.BeginSSO(ctx)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	signIn, err := e.svc.FinishSSO(ctx, attempt, code)
+	if err != nil {
+		return access.RedeemResult{}, err
+	}
+	return e.svc.Login(ctx, access.LoginInput{Code: signIn, Label: "web session", TTL: access.WebSessionTTL})
+}
+
+func TestSSOSignsInExistingUsers(t *testing.T) {
+	e, idp := newSSOEnv(t, access.SSOPolicy{})
+	if !e.svc.SSOEnabled() {
+		t.Fatal("SSO is off")
+	}
+	ada := e.user("ada@acme.test", domain.TokenHuman, "")
+	attempt, err := e.svc.BeginSSO(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(attempt.State) < 40 || attempt.URL != "https://idp.test/authorize?state="+attempt.State ||
+		attempt.ExpiresAt != e.clock.now.Add(access.SSOAttemptTTL) || idp.begun[0] != attempt.State {
+		t.Fatalf("attempt = %+v", attempt)
+	}
+	res, err := e.sso("good")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.User.ID != ada.UserID || res.Token.Kind != domain.TokenHuman {
+		t.Fatalf("signed in as %+v", res.User)
+	}
+	events, err := e.svc.ListAudit(t.Context(), e.admin, domain.AuditFilter{Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var login *domain.AuditEvent
+	for i := range events {
+		if events[i].Action == "sso.login" {
+			login = &events[i]
+		}
+	}
+	if login == nil || login.ActorUserID != ada.UserID || login.Detail["subject"] != "u1" || login.Detail["new_user"] != "false" {
+		t.Fatalf("audit = %+v", events)
+	}
+}
+
+func TestSSORefusals(t *testing.T) {
+	tests := []struct {
+		name   string
+		policy access.SSOPolicy
+		id     func(*domain.Identity)
+		code   string
+		want   error
+	}{
+		{"wrong code", access.SSOPolicy{}, nil, "bad", domain.ErrUnauthenticated},
+		{"no account", access.SSOPolicy{}, nil, "good", domain.ErrForbidden},
+		{"other domain", access.SSOPolicy{AllowedDomains: []string{"other.test"}}, nil, "good", domain.ErrForbidden},
+		{"subdomain is not the domain", access.SSOPolicy{AllowedDomains: []string{"acme.test"}}, func(id *domain.Identity) { id.Email = "ada@evil.acme.test" }, "good", domain.ErrForbidden},
+		{"unverified email", access.SSOPolicy{AllowedDomains: []string{"acme.test"}}, func(id *domain.Identity) { id.EmailVerified = false }, "good", domain.ErrUnauthenticated},
+		{"no email", access.SSOPolicy{AllowedDomains: []string{"acme.test"}}, func(id *domain.Identity) { id.Email = "" }, "good", domain.ErrUnauthenticated},
+		{"unknown org", access.SSOPolicy{OrgSlug: "nope"}, nil, "good", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e, idp := newSSOEnv(t, tt.policy)
+			if tt.id != nil {
+				tt.id(&idp.id)
+			}
+			_, err := e.sso(tt.code)
+			if err == nil {
+				t.Fatal("signed in")
+			}
+			if tt.want != nil && !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+			users, _ := e.store.UsersByOrg(t.Context(), e.admin.OrgID)
+			if len(users) != 1 {
+				t.Errorf("users = %d, want only the admin", len(users))
+			}
+		})
+	}
+}
+
+func TestSSOCreatesUsersOfAllowedDomains(t *testing.T) {
+	e, _ := newSSOEnv(t, access.SSOPolicy{AllowedDomains: []string{"acme.test"}})
+	res, err := e.sso("good")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.User.Email != "ada@acme.test" || res.User.Name != "Ada" || res.User.OrgAdmin {
+		t.Fatalf("user = %+v", res.User)
+	}
+	// They belong to no project until an admin adds them.
+	projects, err := e.svc.ListProjects(t.Context(), e.authenticate(res.Secret))
+	if err != nil || len(projects) != 0 {
+		t.Fatalf("projects = %v, %v", projects, err)
+	}
+	// The second time, they sign in to the same account.
+	again, err := e.sso("good")
+	if err != nil || again.User.ID != res.User.ID {
+		t.Fatalf("again = %+v, %v", again.User, err)
+	}
+
+	// A provider that never says whether it verified addresses.
+	e, idp := newSSOEnv(t, access.SSOPolicy{AllowedDomains: []string{"acme.test"}, TrustUnverifiedEmail: true})
+	idp.id.EmailVerified, idp.id.Name = false, ""
+	res, err = e.sso("good")
+	if err != nil || res.User.Name != "ada" {
+		t.Fatalf("trusted = %+v, %v", res.User, err)
+	}
+}
+
+func TestSSORefusesDisabledUsers(t *testing.T) {
+	e, _ := newSSOEnv(t, access.SSOPolicy{AllowedDomains: []string{"acme.test"}})
+	err := e.store.CreateUser(t.Context(), domain.User{
+		ID: domain.NewID(), OrgID: e.admin.OrgID, Email: "ada@acme.test", Name: "Ada",
+		CreatedAt: e.clock.now, DisabledAt: new(e.clock.now),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.sso("good")
+	wantErr(t, err, domain.ErrForbidden)
+}
+
+func TestSSOAttemptsExpire(t *testing.T) {
+	e, _ := newSSOEnv(t, access.SSOPolicy{AllowedDomains: []string{"acme.test"}})
+	attempt, err := e.svc.BeginSSO(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.clock.now = e.clock.now.Add(access.SSOAttemptTTL)
+	_, err = e.svc.FinishSSO(t.Context(), attempt, "good")
+	wantErr(t, err, domain.ErrUnauthenticated)
+	// An attempt the hub did not make.
+	_, err = e.svc.FinishSSO(t.Context(), access.SSOAttempt{State: "x", ExpiresAt: e.clock.now.Add(time.Hour)}, "good")
+	wantErr(t, err, domain.ErrUnauthenticated)
+}
+
+func TestSSOOff(t *testing.T) {
+	e := newEnv(t)
+	if e.svc.SSOEnabled() {
+		t.Fatal("SSO is on")
+	}
+	_, err := e.svc.BeginSSO(t.Context())
+	wantErr(t, err, domain.ErrNotFound)
+}
+
+func TestSSOPicksTheOrg(t *testing.T) {
+	e, _ := newSSOEnv(t, access.SSOPolicy{AllowedDomains: []string{"acme.test"}})
+	// A second org makes the choice ambiguous.
+	if _, err := e.svc.Bootstrap(t.Context(), access.BootstrapInput{OrgSlug: "beta", OrgName: "Beta", Email: "root@beta.test", Name: "Root"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.sso("good"); err == nil || !strings.Contains(err.Error(), "DOLPHIN_OIDC_ORG") {
+		t.Fatalf("err = %v", err)
+	}
+
+	e2, _ := newSSOEnv(t, access.SSOPolicy{OrgSlug: "beta", AllowedDomains: []string{"acme.test"}})
+	if _, err := e2.svc.Bootstrap(t.Context(), access.BootstrapInput{OrgSlug: "beta", OrgName: "Beta", Email: "root@beta.test", Name: "Root"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := e2.sso("good")
+	if err != nil {
+		t.Fatal(err)
+	}
+	beta, err := e2.store.OrgBySlug(t.Context(), "beta")
+	if err != nil || res.User.OrgID != beta.ID {
+		t.Fatalf("org = %v, want beta (%v)", res.User.OrgID, err)
+	}
+}

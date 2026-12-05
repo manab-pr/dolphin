@@ -19,6 +19,7 @@ import (
 	"github.com/manab-pr/dolphin/internal/adapter/out/ephemeral"
 	"github.com/manab-pr/dolphin/internal/adapter/out/gitstore"
 	"github.com/manab-pr/dolphin/internal/adapter/out/locallock"
+	"github.com/manab-pr/dolphin/internal/adapter/out/oidc"
 	"github.com/manab-pr/dolphin/internal/adapter/out/postgres"
 	"github.com/manab-pr/dolphin/internal/adapter/out/webhook"
 	"github.com/manab-pr/dolphin/internal/app/access"
@@ -151,6 +152,18 @@ func newEmbedder(cfg EmbeddingsConfig) port.Embedder {
 	return embedhttp.New(embedhttp.Config{URL: cfg.URL, APIKey: cfg.APIKey, Model: cfg.Model})
 }
 
+// newIdentityProvider returns the single sign-on provider, or nil when
+// single sign-on is off. The interface must stay nil, not a nil pointer.
+func newIdentityProvider(cfg Config) port.IdentityProvider {
+	if !cfg.OIDC.Enabled() {
+		return nil
+	}
+	return oidc.New(oidc.Config{
+		Issuer: cfg.OIDC.Issuer, ClientID: cfg.OIDC.ClientID, ClientSecret: cfg.OIDC.ClientSecret,
+		RedirectURL: cfg.PublicURL + RedirectPath,
+	})
+}
+
 // wire builds the use cases on top of the chosen adapters.
 func wire(cfg Config, log *slog.Logger, st storage) *App {
 	clock := systemClock{}
@@ -166,6 +179,10 @@ func wire(cfg Config, log *slog.Logger, st storage) *App {
 		SignInCodes: ephemeral.NewSignInCodes(),
 		Audit:       st.audit,
 		Clock:       clock,
+		SSO:         newIdentityProvider(cfg),
+		SSOPolicy: access.SSOPolicy{
+			OrgSlug: cfg.OIDC.Org, AllowedDomains: cfg.OIDC.AllowedDomains, TrustUnverifiedEmail: cfg.OIDC.TrustEmail,
+		},
 	})
 	a := &App{cfg: cfg, log: log, db: st.db, locker: st.locker, closeDB: st.close, notifier: st.notifier, Access: acc}
 	// The interface must stay nil, not a nil *webhook.Notifier.
@@ -285,6 +302,9 @@ func (a *App) Serve(ctx context.Context) error {
 	}
 	if a.cfg.Notify.Enabled() {
 		a.log.InfoContext(ctx, "notices about proposals go to a webhook", "format", a.cfg.Notify.Format)
+	}
+	if a.cfg.OIDC.Enabled() {
+		a.log.InfoContext(ctx, "single sign-on is on", "issuer", a.cfg.OIDC.Issuer, "callback", a.cfg.PublicURL+RedirectPath)
 	}
 	srv := &http.Server{
 		Handler:           a.Handler(),
