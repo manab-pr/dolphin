@@ -61,6 +61,25 @@ docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt ./dolphin-roo
 
 Install `dolphin-root.crt` in each developer's system trust store, or point `NODE_EXTRA_CA_CERTS` at it for Node-based agents.
 
+### On Render
+
+`render.yaml` at the repository's root is a [Render Blueprint](https://render.com/docs/infrastructure-as-code). It builds the hub from `deploy/Dockerfile` and runs one instance with a 1 GB persistent disk at `/data`, next to a Render Postgres 17 database that only Render services can reach. Render serves it over HTTPS at `https://<service>.onrender.com`.
+
+1. In Render, choose **New > Blueprint** and pick this repository (or your fork).
+2. Render asks for the first org and admin: `DOLPHIN_BOOTSTRAP_ORG_SLUG`, `_ORG_NAME`, `_ADMIN_EMAIL` and `_ADMIN_NAME`.
+3. When the deploy finishes, find this line in the service's logs: `the first admin can log in`. It gives the command, `dolphin login https://<service>.onrender.com`, and a one-time invite code. Run the command on your machine and enter the code. Then [onboard people](#onboard-people) as usual.
+
+What to know:
+
+- **Cost.** The hub needs a paid instance (`starter`), because free web services have no persistent disk, and the approved knowledge lives on it as Git repositories. Add the disk (0.25 USD per GB a month) and the database (`basic-256mb`). Free Render databases expire after 30 days.
+- **One instance.** A Render disk belongs to one instance, which is what the hub needs anyway. Adding a disk also means deploys have a short downtime.
+- **The first admin.** With the `DOLPHIN_BOOTSTRAP_*` settings, the hub creates the org and its admin when it first starts, which needs no shell. It logs an invite code rather than a token: the code works once, within 7 days, so once you have used it, it is useless to anyone who reads the logs. Whenever the admin has no usable token and no pending invite, such as after the code expired unused, a restart logs a new one. Once you are logged in, you may remove the settings.
+- **Addresses.** The hub listens on the `PORT` Render gives it. Links in notices and the single sign-on callback use the service's address (`RENDER_EXTERNAL_URL`). With a custom domain, set `DOLPHIN_PUBLIC_URL` to it.
+- **Backups.** Render snapshots the disk every 24 hours and keeps each snapshot for 7 days; restore one from the service's **Disk** page. Paid databases get point-in-time recovery (3 days on the Hobby workspace plan, 7 on Pro). Restore both to about the same time: if the repositories are ahead of the database, the hub records the missing approvals when it starts (see [Consistency and recovery](#consistency-and-recovery)). For longer retention, keep your own copies, as in [Back up and restore](#back-up-and-restore).
+- **Root in the container.** Render mounts the disk owned by root, so `render.yaml` builds the image on `gcr.io/distroless/static-debian12` (setting `HUB_RUNTIME_IMAGE`), which runs as root, instead of the default unprivileged image.
+- **No shell.** The image has no shell, so Render's shell and SSH do not work with it; use the logs, and the `dolphin` CLI from your machine.
+- Set other settings, such as [embeddings](#search-by-meaning), [chat notices](#tell-approvers-in-a-chat-channel) or [single sign-on](#single-sign-on), in the service's **Environment** page.
+
 ## Onboard people
 
 As an org admin, logged in with `dolphin login <hub-url>` (paste the admin token that `hub init` or `hub bootstrap` printed):
@@ -217,7 +236,7 @@ Run one hub instance. The repositories are on its local disk and writes are seri
 |---|---|---|
 | `DOLPHIN_DATABASE_URL` | required | PostgreSQL connection URL |
 | `DOLPHIN_DATA_DIR` | `./data` (`/data` in the image) | Where the knowledge repositories live |
-| `DOLPHIN_HTTP_ADDR` | `:8080` | Listen address |
+| `DOLPHIN_HTTP_ADDR` | `:$PORT`, or `:8080` | Listen address. Hosts such as Render set `PORT`. |
 | `DOLPHIN_AUTO_MIGRATE` | `true` | Apply schema migrations at startup |
 | `DOLPHIN_RATE_LIMIT` | `20` | Requests per second per token, bursts of twice that; `0` turns it off |
 | `DOLPHIN_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
@@ -225,12 +244,13 @@ Run one hub instance. The repositories are on its local disk and writes are seri
 | `DOLPHIN_EMBEDDINGS_MODEL` | empty (off) | Embedding model; turns on [search by meaning](#search-by-meaning) |
 | `DOLPHIN_EMBEDDINGS_URL` | `https://api.openai.com/v1` | OpenAI-compatible embeddings API |
 | `DOLPHIN_EMBEDDINGS_API_KEY` | empty | Sent as a bearer token; required for OpenAI |
-| `DOLPHIN_PUBLIC_URL` | empty | The address people reach the hub at, such as `https://hub.acme.com`; notices link to [the web page](#the-web-page) with it |
+| `DOLPHIN_PUBLIC_URL` | `RENDER_EXTERNAL_URL`, or empty | The address people reach the hub at, such as `https://hub.acme.com`; notices link to [the web page](#the-web-page) with it |
 | `DOLPHIN_OIDC_ISSUER` | empty (off) | OpenID Connect issuer URL; turns on [single sign-on](#single-sign-on) and needs `DOLPHIN_PUBLIC_URL` |
 | `DOLPHIN_OIDC_CLIENT_ID`, `DOLPHIN_OIDC_CLIENT_SECRET` | empty | The hub's client at the provider |
 | `DOLPHIN_OIDC_ORG` | the only org | Org people sign in to |
 | `DOLPHIN_OIDC_ALLOWED_DOMAINS` | empty | Email domains whose people get an account on first sign-in |
 | `DOLPHIN_OIDC_TRUST_EMAIL` | `false` | Accept addresses the provider does not mark verified |
+| `DOLPHIN_BOOTSTRAP_ORG_SLUG`, `_ORG_NAME`, `_ADMIN_EMAIL`, `_ADMIN_NAME` | empty | The first org and admin, created at start, with a one-time invite in the log; for hosts with no shell, such as [Render](#on-render) |
 | `DOLPHIN_NOTIFY_WEBHOOK_URL` | empty (off) | Chat webhook to [tell approvers](#tell-approvers-in-a-chat-channel) about proposals |
 | `DOLPHIN_NOTIFY_WEBHOOK_FORMAT` | `slack` | `slack`, `discord`, `teams` or `json` |
 

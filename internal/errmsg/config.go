@@ -33,6 +33,7 @@ const (
 	OIDCDomainInvalid = "DOLPHIN_OIDC_ALLOWED_DOMAINS has %q, which is not an email domain such as acme.com"
 	// OIDCTrustEmailInvalid: the raw value.
 	OIDCTrustEmailInvalid = "DOLPHIN_OIDC_TRUST_EMAIL must be true or false, got %q"
+	FirstAdminIncomplete  = "set all of DOLPHIN_BOOTSTRAP_ORG_SLUG, _ORG_NAME, _ADMIN_EMAIL and _ADMIN_NAME, or none"
 	// EmbeddingsModelInvalid: the raw value.
 	EmbeddingsModelInvalid = "the embeddings model %q is not a valid model name"
 )

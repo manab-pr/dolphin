@@ -30,7 +30,9 @@ curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | 
 dolphin hub init --domain hub.acme.com --acme-email ops@acme.com
 ```
 
-It asks for your org and the first admin, writes a deployment directory with generated secrets, pulls the published images, starts PostgreSQL, the hub and HTTPS, and prints the admin's token. See [operations.md](docs/operations.md#run-it).
+Or deploy it on Render with the Blueprint in `render.yaml`; see [On Render](docs/operations.md#on-render).
+
+`hub init` asks for your org and the first admin, writes a deployment directory with generated secrets, pulls the published images, starts PostgreSQL, the hub and HTTPS, and prints the admin's token. See [operations.md](docs/operations.md#run-it).
 
 The admin invites each developer, which prints a one-time code to send them:
 

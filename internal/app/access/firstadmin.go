@@ -1,0 +1,113 @@
+package access
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
+)
+
+// EnsureFirstAdmin makes sure the org and its first admin exist, for hosts
+// where nobody can run `hub bootstrap`, such as Render. Unlike Bootstrap,
+// it gives the admin a one-time invite instead of a token, because the code
+// is shown in the hub's log: once used, or after it expires, it is useless.
+//
+// It returns a new invite code whenever the admin cannot log in yet: the
+// org was just created, or the admin has no usable token and no pending
+// invite, for example because the last one expired unused. Otherwise it
+// returns "". Run it at every start. Like Bootstrap, it takes no
+// principal, so only the operator may reach it.
+func (s *Service) EnsureFirstAdmin(ctx context.Context, in BootstrapInput) (string, error) {
+	email, err := in.check()
+	if err != nil {
+		return "", err
+	}
+	now := s.d.Clock.Now()
+	org, err := s.d.Orgs.OrgBySlug(ctx, in.OrgSlug)
+	if errors.Is(err, domain.ErrNotFound) {
+		org = domain.Org{ID: domain.NewID(), Slug: in.OrgSlug, Name: in.OrgName, CreatedAt: now}
+		admin := domain.User{ID: domain.NewID(), OrgID: org.ID, Email: email, Name: in.Name, OrgAdmin: true, CreatedAt: now}
+		var code string
+		err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+			if err := s.d.Orgs.CreateOrg(ctx, org); err != nil {
+				return fmt.Errorf("create org: %w", err)
+			}
+			if err := s.d.Users.CreateUser(ctx, admin); err != nil {
+				return fmt.Errorf("create admin: %w", err)
+			}
+			p := domain.Principal{UserID: admin.ID, OrgID: org.ID, OrgAdmin: true, TokenKind: domain.TokenHuman}
+			if err := s.record(ctx, p, "org.bootstrap", domain.AuditOK, nil, "org", org.Slug, nil); err != nil {
+				return err
+			}
+			code, err = s.firstAdminInvite(ctx, admin)
+			return err
+		})
+		if err != nil {
+			return "", err
+		}
+		return code, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("look up org: %w", err)
+	}
+
+	admin, err := s.d.Users.UserByEmail(ctx, org.ID, email)
+	if errors.Is(err, domain.ErrNotFound) {
+		return "", fmt.Errorf(errmsg.FirstAdminMissing, email, org.Slug)
+	}
+	if err != nil {
+		return "", fmt.Errorf("look up admin: %w", err)
+	}
+	if admin.DisabledAt != nil || !admin.OrgAdmin {
+		return "", fmt.Errorf(errmsg.FirstAdminUnusable, email)
+	}
+	tokens, err := s.d.Tokens.TokensByUser(ctx, admin.ID)
+	if err != nil {
+		return "", fmt.Errorf("list tokens: %w", err)
+	}
+	for _, t := range tokens {
+		if t.Usable(now) {
+			return "", nil
+		}
+	}
+	invites, err := s.d.Invites.InvitesByOrg(ctx, org.ID)
+	if err != nil {
+		return "", fmt.Errorf("list invites: %w", err)
+	}
+	for _, inv := range invites {
+		if inv.Email == email && inv.State(now) == domain.InvitePending {
+			return "", nil
+		}
+	}
+	var code string
+	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		code, err = s.firstAdminInvite(ctx, admin)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return code, nil
+}
+
+// firstAdminInvite creates an org-admin invite for the admin, from
+// themselves, inside the caller's transaction.
+func (s *Service) firstAdminInvite(ctx context.Context, admin domain.User) (string, error) {
+	now := s.d.Clock.Now()
+	code := domain.NewInviteCode()
+	invite := domain.Invite{
+		ID: domain.NewID(), OrgID: admin.OrgID, Email: admin.Email, Name: admin.Name, OrgAdmin: true,
+		Hash: domain.HashTokenSecret(code), CreatedBy: admin.ID, CreatedAt: now, ExpiresAt: now.Add(DefaultInviteTTL),
+	}
+	if err := s.d.Invites.CreateInvite(ctx, invite); err != nil {
+		return "", fmt.Errorf("create invite: %w", err)
+	}
+	p := domain.Principal{UserID: admin.ID, OrgID: admin.OrgID, OrgAdmin: true, TokenKind: domain.TokenHuman}
+	if err := s.record(ctx, p, "invite.create", domain.AuditOK, nil, "invite", invite.ID.String(),
+		map[string]string{"email": admin.Email, "org_admin": "true", "via": "first_admin"}); err != nil {
+		return "", err
+	}
+	return code, nil
+}

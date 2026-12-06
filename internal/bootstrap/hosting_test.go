@@ -1,0 +1,67 @@
+package bootstrap_test
+
+import (
+	"testing"
+
+	"github.com/manab-pr/dolphin/internal/app/access"
+	"github.com/manab-pr/dolphin/internal/bootstrap"
+)
+
+// env is a getenv over a map, with a database URL.
+func env(m map[string]string) func(string) string {
+	return func(k string) string {
+		if k == "DOLPHIN_DATABASE_URL" && m[k] == "" {
+			return "postgres://x"
+		}
+		return m[k]
+	}
+}
+
+func TestListenAddress(t *testing.T) {
+	for _, tt := range []struct {
+		env  map[string]string
+		want string
+	}{
+		{nil, ":8080"},
+		{map[string]string{"PORT": "10000"}, ":10000"},
+		{map[string]string{"PORT": "10000", "DOLPHIN_HTTP_ADDR": "127.0.0.1:9000"}, "127.0.0.1:9000"},
+	} {
+		cfg, err := bootstrap.LoadConfig(env(tt.env))
+		if err != nil || cfg.HTTPAddr != tt.want || bootstrap.HTTPAddr(env(tt.env)) != tt.want {
+			t.Errorf("%v: addr = %q, %v; want %q", tt.env, cfg.HTTPAddr, err, tt.want)
+		}
+	}
+}
+
+func TestPublicURLOnRender(t *testing.T) {
+	cfg, err := bootstrap.LoadConfig(env(map[string]string{"RENDER_EXTERNAL_URL": "https://dolphin-hub.onrender.com"}))
+	if err != nil || cfg.PublicURL != "https://dolphin-hub.onrender.com" {
+		t.Errorf("public URL = %q, %v", cfg.PublicURL, err)
+	}
+	cfg, err = bootstrap.LoadConfig(env(map[string]string{
+		"RENDER_EXTERNAL_URL": "https://dolphin-hub.onrender.com", "DOLPHIN_PUBLIC_URL": "https://hub.acme.test",
+	}))
+	if err != nil || cfg.PublicURL != "https://hub.acme.test" {
+		t.Errorf("public URL = %q, %v; want the setting to win", cfg.PublicURL, err)
+	}
+}
+
+func TestFirstAdminConfig(t *testing.T) {
+	cfg, err := bootstrap.LoadConfig(env(nil))
+	if err != nil || cfg.FirstAdmin != nil {
+		t.Fatalf("default = %+v, %v", cfg.FirstAdmin, err)
+	}
+	all := map[string]string{
+		"DOLPHIN_BOOTSTRAP_ORG_SLUG": "acme", "DOLPHIN_BOOTSTRAP_ORG_NAME": "Acme",
+		"DOLPHIN_BOOTSTRAP_ADMIN_EMAIL": "lead@acme.test", "DOLPHIN_BOOTSTRAP_ADMIN_NAME": "Lead",
+	}
+	cfg, err = bootstrap.LoadConfig(env(all))
+	want := access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "lead@acme.test", Name: "Lead"}
+	if err != nil || cfg.FirstAdmin == nil || *cfg.FirstAdmin != want {
+		t.Fatalf("first admin = %+v, %v", cfg.FirstAdmin, err)
+	}
+	delete(all, "DOLPHIN_BOOTSTRAP_ADMIN_NAME")
+	if _, err := bootstrap.LoadConfig(env(all)); err == nil {
+		t.Error("three of four settings accepted")
+	}
+}

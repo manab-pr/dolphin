@@ -132,6 +132,20 @@ type BootstrapInput struct {
 	Name    string
 }
 
+// check validates the input and returns the normalized email.
+func (in BootstrapInput) check() (string, error) {
+	if err := domain.ValidateSlug(in.OrgSlug); err != nil {
+		return "", err
+	}
+	if err := domain.ValidateName("org name", in.OrgName); err != nil {
+		return "", err
+	}
+	if err := domain.ValidateName("name", in.Name); err != nil {
+		return "", err
+	}
+	return domain.NormalizeEmail(in.Email)
+}
+
 // BootstrapResult is what Bootstrap created. Secret is shown once.
 type BootstrapResult struct {
 	Org    domain.Org
@@ -144,16 +158,7 @@ type BootstrapResult struct {
 // admin. It takes no principal, so it must only be reachable by an operator
 // with direct access to the hub, never over the network.
 func (s *Service) Bootstrap(ctx context.Context, in BootstrapInput) (BootstrapResult, error) {
-	if err := domain.ValidateSlug(in.OrgSlug); err != nil {
-		return BootstrapResult{}, err
-	}
-	if err := domain.ValidateName("org name", in.OrgName); err != nil {
-		return BootstrapResult{}, err
-	}
-	if err := domain.ValidateName("name", in.Name); err != nil {
-		return BootstrapResult{}, err
-	}
-	email, err := domain.NormalizeEmail(in.Email)
+	email, err := in.check()
 	if err != nil {
 		return BootstrapResult{}, err
 	}

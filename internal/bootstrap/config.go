@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/manab-pr/dolphin/internal/adapter/out/webhook"
+	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
@@ -47,6 +48,38 @@ type Config struct {
 	PublicURL string
 	// OIDC configures single sign-on. Its zero value turns it off.
 	OIDC OIDCConfig
+	// FirstAdmin, when set, is the org and admin the hub makes sure exist
+	// when it starts, for hosts where nobody can run `hub bootstrap`.
+	FirstAdmin *access.BootstrapInput
+}
+
+// HTTPAddr is the listen address: DOLPHIN_HTTP_ADDR, or else the port in
+// PORT, which hosts such as Render, Heroku and Railway set, or else :8080.
+func HTTPAddr(getenv func(string) string) string {
+	if addr := getenv("DOLPHIN_HTTP_ADDR"); addr != "" {
+		return addr
+	}
+	if port := strings.TrimSpace(getenv("PORT")); port != "" {
+		return ":" + port
+	}
+	return ":8080"
+}
+
+// loadFirstAdmin reads DOLPHIN_BOOTSTRAP_*: all four, or none.
+func loadFirstAdmin(getenv func(string) string) (*access.BootstrapInput, error) {
+	in := access.BootstrapInput{
+		OrgSlug: strings.TrimSpace(getenv("DOLPHIN_BOOTSTRAP_ORG_SLUG")),
+		OrgName: strings.TrimSpace(getenv("DOLPHIN_BOOTSTRAP_ORG_NAME")),
+		Email:   strings.TrimSpace(getenv("DOLPHIN_BOOTSTRAP_ADMIN_EMAIL")),
+		Name:    strings.TrimSpace(getenv("DOLPHIN_BOOTSTRAP_ADMIN_NAME")),
+	}
+	if in == (access.BootstrapInput{}) {
+		return nil, nil
+	}
+	if in.OrgSlug == "" || in.OrgName == "" || in.Email == "" || in.Name == "" {
+		return nil, errors.New(errmsg.FirstAdminIncomplete)
+	}
+	return &in, nil
 }
 
 // OIDCConfig locates an OpenID Connect provider and says who it lets in.
@@ -230,7 +263,7 @@ func (c Config) KnowledgeDir() string { return filepath.Join(c.DataDir, "knowled
 // tests.
 func LoadConfig(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		HTTPAddr:    cmp.Or(getenv("DOLPHIN_HTTP_ADDR"), ":8080"),
+		HTTPAddr:    HTTPAddr(getenv),
 		DatabaseURL: getenv("DOLPHIN_DATABASE_URL"),
 		AutoMigrate: true,
 		LogFormat:   cmp.Or(strings.ToLower(getenv("DOLPHIN_LOG_FORMAT")), "json"),
@@ -274,10 +307,14 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if cfg.Notify, err = loadNotify(getenv); err != nil {
 		return Config{}, err
 	}
-	if cfg.PublicURL, err = loadPublicURL(getenv("DOLPHIN_PUBLIC_URL")); err != nil {
+	// Render gives each web service its address.
+	if cfg.PublicURL, err = loadPublicURL(cmp.Or(getenv("DOLPHIN_PUBLIC_URL"), getenv("RENDER_EXTERNAL_URL"))); err != nil {
 		return Config{}, err
 	}
 	if cfg.OIDC, err = loadOIDC(getenv, cfg.PublicURL); err != nil {
+		return Config{}, err
+	}
+	if cfg.FirstAdmin, err = loadFirstAdmin(getenv); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
