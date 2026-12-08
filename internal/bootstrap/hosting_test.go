@@ -65,3 +65,22 @@ func TestFirstAdminConfig(t *testing.T) {
 		t.Error("three of four settings accepted")
 	}
 }
+
+func TestTrustedProxies(t *testing.T) {
+	cfg, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_TRUSTED_PROXIES": " 10.0.0.0/8, 192.168.1.7 ,fd00::/8,"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"10.0.0.0/8", "192.168.1.7/32", "fd00::/8"}
+	if len(cfg.TrustedProxies) != len(want) {
+		t.Fatalf("trusted = %v", cfg.TrustedProxies)
+	}
+	for i, p := range cfg.TrustedProxies {
+		if p.String() != want[i] {
+			t.Errorf("trusted[%d] = %s, want %s", i, p, want[i])
+		}
+	}
+	if _, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_TRUSTED_PROXIES": "10.0.0.0/8, loadbalancer"})); err == nil {
+		t.Error("a name was accepted")
+	}
+}

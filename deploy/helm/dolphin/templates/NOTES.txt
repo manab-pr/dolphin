@@ -1,0 +1,40 @@
+dolphin {{ .Chart.AppVersion }} is starting as {{ include "dolphin.fullname" . }}-0 in namespace {{ .Release.Namespace }}.
+
+{{- if .Values.postgresql.enabled }}
+
+Note: it uses the bundled PostgreSQL, which is for trying dolphin out. Use
+a managed database with pgvector, such as Amazon RDS, in production.
+{{- end }}
+
+1. Wait until it is ready:
+
+     kubectl -n {{ .Release.Namespace }} rollout status statefulset/{{ include "dolphin.fullname" . }}
+
+2. Reach it:
+{{- if .Values.ingress.enabled }}
+
+     {{ .Values.publicURL | default (printf "https://%s" .Values.ingress.host) }}
+{{- else }}
+
+     kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "dolphin.fullname" . }} 8080:{{ .Values.service.port }}
+     # then http://127.0.0.1:8080
+{{- end }}
+
+3. Create the first admin:
+{{- if .Values.bootstrap.adminEmail }}
+
+   The hub creates org "{{ .Values.bootstrap.orgSlug }}" and its admin {{ .Values.bootstrap.adminEmail }}
+   and logs a one-time invite code:
+
+     kubectl -n {{ .Release.Namespace }} logs {{ include "dolphin.fullname" . }}-0 | grep "first admin"
+
+   Then, on your machine: dolphin login <hub-url>, and enter the code.
+{{- else }}
+
+     kubectl -n {{ .Release.Namespace }} exec {{ include "dolphin.fullname" . }}-0 -- \
+       hub bootstrap --org-slug acme --org-name "Acme" --email you@acme.com --name "You"
+
+   It prints the admin's token once. Then: dolphin login <hub-url>.
+{{- end }}
+
+Docs: https://manab-pr.github.io/dolphin/hub/kubernetes/

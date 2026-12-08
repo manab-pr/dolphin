@@ -54,6 +54,21 @@ func Open(ctx context.Context, url string) (*DB, error) {
 	return &DB{pool: pool}, nil
 }
 
+// Unreachable reports whether Open failed because it could not reach a
+// database, which may still be starting, as opposed to a wrong URL,
+// password or database name, which waiting does not fix.
+func Unreachable(err error) bool {
+	if _, ok := errors.AsType[*pgconn.ConnectError](err); !ok {
+		return false
+	}
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
+		// 28: invalid authorization; 3D: no such database. Others, such
+		// as 57P03 "the database system is starting up", pass with time.
+		return !strings.HasPrefix(pgErr.Code, "28") && !strings.HasPrefix(pgErr.Code, "3D")
+	}
+	return true
+}
+
 // Close releases every connection.
 func (db *DB) Close() { db.pool.Close() }
 

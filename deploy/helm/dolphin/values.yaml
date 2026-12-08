@@ -1,0 +1,109 @@
+# Values for the dolphin hub. See
+# https://manab-pr.github.io/dolphin/hub/kubernetes/ for a walkthrough.
+
+image:
+  repository: ghcr.io/manab-pr/dolphin
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# The address people reach the hub at, such as https://dolphin.acme.com.
+# Notices link to the web page with it, single sign-on needs it, and an
+# https address marks the web page's cookie Secure.
+publicURL: ""
+
+# The PostgreSQL database, which needs the pgvector extension (Amazon RDS
+# and Aurora PostgreSQL have it). Give the connection URL in a Secret you
+# manage, for example with External Secrets from AWS Secrets Manager:
+database:
+  existingSecret: ""
+  secretKey: DOLPHIN_DATABASE_URL
+  # Or the URL itself, which the chart puts in a Secret. Fine for trying it
+  # out; prefer existingSecret in production.
+  url: ""
+
+# A PostgreSQL with pgvector inside the cluster, for trying dolphin out.
+# One pod, no backups or tuning: use a managed database in production.
+postgresql:
+  enabled: false
+  image: pgvector/pgvector:pg17-trixie
+  # Generated and kept across upgrades when empty.
+  password: ""
+  persistence:
+    size: 5Gi
+    storageClass: ""
+  resources: {}
+
+# The approved knowledge lives in Git repositories on this volume, the
+# source of truth for documents. It must persist; back it up with the
+# database (EBS snapshots, for example).
+persistence:
+  size: 10Gi
+  # Empty uses the cluster's default storage class, such as gp3 on EKS.
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+
+# Settings of the hub, as DOLPHIN_* environment variables. Every key is
+# documented at https://manab-pr.github.io/dolphin/reference/configuration/
+config:
+  DOLPHIN_LOG_LEVEL: info
+  DOLPHIN_LOG_FORMAT: json
+  DOLPHIN_RATE_LIMIT: "20"
+  # The load balancer's addresses (for example the VPC's CIDR), so that
+  # rate limits apply per client rather than per load balancer.
+  DOLPHIN_TRUSTED_PROXIES: ""
+
+# Secrets for the hub, such as DOLPHIN_OIDC_CLIENT_SECRET,
+# DOLPHIN_NOTIFY_WEBHOOK_URL or DOLPHIN_EMBEDDINGS_API_KEY, from Secrets you
+# manage. Each is added with envFrom.
+extraSecrets: []
+#  - dolphin-sso
+
+# Any other environment variables.
+extraEnv: []
+
+# The first org and its admin. At its first start the hub creates them and
+# logs a one-time invite code for the admin; find it with
+#   kubectl logs <release>-0 | grep "first admin"
+# Leave empty to run `hub bootstrap` yourself instead (see NOTES).
+bootstrap:
+  orgSlug: ""
+  orgName: ""
+  adminEmail: ""
+  adminName: ""
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  # alb with the AWS Load Balancer Controller, nginx, traefik...
+  className: ""
+  annotations: {}
+  host: ""
+  tls: []
+  #  - secretName: dolphin-tls
+  #    hosts: [dolphin.acme.com]
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}

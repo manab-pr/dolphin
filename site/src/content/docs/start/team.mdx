@@ -22,6 +22,17 @@ dolphin hub init --domain hub.acme.com --acme-email ops@acme.com
 It asks for the org's name and the first admin, writes a deployment directory with generated secrets, starts PostgreSQL, the hub and HTTPS, and prints the admin's token. Details: [Self-host with hub init](../../hub/self-host/).
 
 </TabItem>
+<TabItem label="Kubernetes">
+
+Install the Helm chart, pointing it at a PostgreSQL with pgvector, such as Amazon RDS:
+
+```sh
+helm install dolphin deploy/helm/dolphin -n dolphin --create-namespace -f values.yaml
+```
+
+The first admin's login code is in the pod's logs. Details, including EKS with an ALB: [Deploy on Kubernetes](../../hub/kubernetes/).
+
+</TabItem>
 <TabItem label="Render">
 
 Create a Blueprint from the repository's `render.yaml`. Render builds the hub, adds a database and a disk, and serves it at `https://<service>.onrender.com`. The first admin's login code is in the logs. Details: [Deploy on Render](../../hub/render/).

@@ -27,6 +27,10 @@ Claude Code, Codex, Cursor and Antigravity are configured by `dolphin connect`. 
 
 Yes. Local mode needs only the `dolphin` binary. A hub is the `hub` binary and PostgreSQL with pgvector, which you can run however you like; see [Run a hub](../../hub/overview/).
 
+## Can I run it on Kubernetes or EKS?
+
+Yes, with the Helm chart in the repository. See [Deploy on Kubernetes](../../hub/kubernetes/).
+
 ## Can I run several hub instances?
 
 Not yet. Run one: the knowledge repositories live on its disk and writes are serialised in the process. [Architecture](../architecture/#replacing-a-provider) describes what replacing that would take.

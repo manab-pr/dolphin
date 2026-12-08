@@ -17,6 +17,7 @@ The hub reads its settings from environment variables. With `hub init`, they liv
 | `DOLPHIN_PUBLIC_URL` | `RENDER_EXTERNAL_URL`, or empty | The address people reach the hub at, such as `https://hub.acme.com`: scheme and host, no path. Links in notices and the single sign-on callback use it; an `https` address marks the web page's cookie Secure. |
 | `DOLPHIN_AUTO_MIGRATE` | `true` | Apply schema migrations at startup |
 | `DOLPHIN_RATE_LIMIT` | `20` | Requests per second per token (or per address without one), bursts of twice that; `0` turns it off |
+| `DOLPHIN_TRUSTED_PROXIES` | empty | Comma-separated addresses or CIDR ranges of proxies in front of the hub, such as a load balancer's subnet. For requests from them, the client's address is taken from `X-Forwarded-For`, so rate limits apply per client. |
 | `DOLPHIN_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `DOLPHIN_LOG_FORMAT` | `json` | `json` or `text` |
 
@@ -31,7 +32,7 @@ For hosts with no shell, such as [Render](../../hub/render/). All four, or none.
 | `DOLPHIN_BOOTSTRAP_ADMIN_EMAIL` | Email of the first admin |
 | `DOLPHIN_BOOTSTRAP_ADMIN_NAME` | Name of the first admin |
 
-At each start, the hub creates the org and admin if they do not exist, and logs a one-time invite code for the admin whenever they have no usable token and no pending invite.
+At each start, the hub creates the org and admin if they do not exist, and logs a one-time invite code for the admin until they have logged in. Each start's code cancels the previous one.
 
 ### Search by meaning
 

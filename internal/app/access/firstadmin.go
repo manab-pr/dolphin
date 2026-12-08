@@ -15,10 +15,11 @@ import (
 // is shown in the hub's log: once used, or after it expires, it is useless.
 //
 // It returns a new invite code whenever the admin cannot log in yet: the
-// org was just created, or the admin has no usable token and no pending
-// invite, for example because the last one expired unused. Otherwise it
-// returns "". Run it at every start. Like Bootstrap, it takes no
-// principal, so only the operator may reach it.
+// org was just created, or the admin has no usable token. A new code
+// revokes the previous one, which only an old log still shows: logs are
+// often lost with a restarted container, and the code itself is not kept.
+// Once the admin has a token, it returns "". Run it at every start. Like
+// Bootstrap, it takes no principal, so only the operator may reach it.
 func (s *Service) EnsureFirstAdmin(ctx context.Context, in BootstrapInput) (string, error) {
 	email, err := in.check()
 	if err != nil {
@@ -76,13 +77,18 @@ func (s *Service) EnsureFirstAdmin(ctx context.Context, in BootstrapInput) (stri
 	if err != nil {
 		return "", fmt.Errorf("list invites: %w", err)
 	}
-	for _, inv := range invites {
-		if inv.Email == email && inv.State(now) == domain.InvitePending {
-			return "", nil
-		}
-	}
 	var code string
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		// The admin's earlier first-admin invites, which they made for
+		// themselves; another admin's invite for them is left alone.
+		for _, inv := range invites {
+			if inv.Email != email || inv.CreatedBy != admin.ID || inv.State(now) != domain.InvitePending {
+				continue
+			}
+			if err := s.d.Invites.RevokeInvite(ctx, inv.ID, now); err != nil {
+				return fmt.Errorf("revoke invite: %w", err)
+			}
+		}
 		code, err = s.firstAdminInvite(ctx, admin)
 		return err
 	})
