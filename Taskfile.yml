@@ -51,6 +51,13 @@ tasks:
     cmds:
       - golangci-lint run ./...
 
+  lint:helm:
+    desc: Lint the Helm chart and render it the ways the docs use it
+    cmds:
+      - helm lint deploy/helm/dolphin --set postgresql.enabled=true
+      - helm template t deploy/helm/dolphin --set postgresql.enabled=true >/dev/null
+      - helm template t deploy/helm/dolphin --set database.existingSecret=db --set ingress.enabled=true --set ingress.className=alb --set ingress.host=dolphin.acme.com >/dev/null
+
   fmt:
     desc: Format the code
     cmds:

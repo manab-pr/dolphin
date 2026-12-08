@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
@@ -34,6 +35,9 @@ type Deps struct {
 	// Ready reports whether the hub can serve requests.
 	Ready  func(ctx context.Context) error
 	Logger *slog.Logger
+	// TrustedProxies are the addresses of proxies in front of the hub, such
+	// as a load balancer, whose X-Forwarded-For header names the client.
+	TrustedProxies []netip.Prefix
 	// RateLimit is the sustained requests per second allowed per client.
 	// Zero turns limiting off.
 	RateLimit float64
@@ -46,11 +50,14 @@ type server struct {
 	assembly  *assembly.Service
 	ready     func(ctx context.Context) error
 	log       *slog.Logger
+	// trustedProxies name the client in X-Forwarded-For.
+	trustedProxies []netip.Prefix
 }
 
 // NewHandler returns the hub's HTTP API.
 func NewHandler(d Deps) http.Handler {
-	s := &server{access: d.Access, knowledge: d.Knowledge, notes: d.Notes, assembly: d.Assembly, ready: d.Ready, log: d.Logger}
+	s := &server{access: d.Access, knowledge: d.Knowledge, notes: d.Notes, assembly: d.Assembly, ready: d.Ready, log: d.Logger,
+		trustedProxies: d.TrustedProxies}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)

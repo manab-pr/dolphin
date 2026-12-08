@@ -1,0 +1,155 @@
+---
+title: Deploy on Kubernetes
+description: Run the hub on Kubernetes with the Helm chart, including Amazon EKS with RDS, EBS and an ALB.
+---
+
+import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+The repository has a Helm chart in [`deploy/helm/dolphin`](https://github.com/manab-pr/dolphin/tree/main/deploy/helm/dolphin). It runs the hub as a one-replica StatefulSet with a persistent volume for the knowledge repositories, and points it at a PostgreSQL with pgvector.
+
+```
+Users and agents ──HTTPS──▶ Ingress (ALB, NGINX…)
+                               │
+                               ▼
+                     Service ──▶ StatefulSet "dolphin" (1 replica)
+                                  ├─ ghcr.io/manab-pr/dolphin
+                                  ├─ volume at /data: the Git repositories
+                                  └─ DOLPHIN_DATABASE_URL ──▶ PostgreSQL with pgvector
+```
+
+<Aside>
+**One replica, always.** The hub writes the knowledge repositories on its own volume and serialises those writes in the process, so the chart fixes `replicas: 1`. A restart means a few seconds of downtime; run it on a node pool that is not scaled down aggressively.
+</Aside>
+
+## Try it on any cluster
+
+With the bundled PostgreSQL, which is for trying dolphin out only:
+
+```sh
+git clone https://github.com/manab-pr/dolphin && cd dolphin
+helm install dolphin deploy/helm/dolphin -n dolphin --create-namespace \
+  --set postgresql.enabled=true \
+  --set bootstrap.orgSlug=acme,bootstrap.orgName=Acme \
+  --set bootstrap.adminEmail=you@acme.com,bootstrap.adminName=You
+
+kubectl -n dolphin rollout status statefulset/dolphin
+kubectl -n dolphin port-forward svc/dolphin 8080:80 &
+kubectl -n dolphin logs dolphin-0 | grep "first admin"     # the one-time code
+dolphin login http://127.0.0.1:8080                         # enter the code
+```
+
+This works on [kind](https://kind.sigs.k8s.io), minikube or k3d on a laptop.
+
+## Production on Amazon EKS
+
+<Steps>
+
+1. **A database.** Create an Amazon RDS (or Aurora) for PostgreSQL 17 instance in the cluster's VPC, reachable from the nodes' security group. pgvector is built in; the hub enables it on first start (`create extension vector`). Keep the connection URL in AWS Secrets Manager and sync it into the namespace, for example with [External Secrets](https://external-secrets.io), as a Secret holding `DOLPHIN_DATABASE_URL`:
+
+   ```
+   postgres://dolphin:<password>@<instance>.<region>.rds.amazonaws.com:5432/dolphin?sslmode=require
+   ```
+
+2. **Storage.** The [EBS CSI driver](https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.html) with a `gp3` StorageClass. The chart's pod runs as user 65532 and sets `fsGroup`, so a fresh EBS volume is writable without running as root.
+
+3. **A load balancer.** The [AWS Load Balancer Controller](https://kubernetes-sigs.github.io/aws-load-balancer-controller/) and a certificate in ACM for your domain.
+
+4. **Values.** In a `values.yaml` of your own:
+
+   ```yaml
+   publicURL: https://dolphin.acme.com
+
+   database:
+     existingSecret: dolphin-database        # holds DOLPHIN_DATABASE_URL
+
+   persistence:
+     storageClass: gp3
+     size: 20Gi
+
+   ingress:
+     enabled: true
+     className: alb
+     host: dolphin.acme.com
+     annotations:
+       alb.ingress.kubernetes.io/scheme: internal          # or internet-facing
+       alb.ingress.kubernetes.io/target-type: ip
+       alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+       alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:<region>:<account>:certificate/<id>
+       alb.ingress.kubernetes.io/healthcheck-path: /readyz
+
+   config:
+     # The VPC's CIDR: the ALB's addresses, so rate limits apply per client.
+     DOLPHIN_TRUSTED_PROXIES: 10.0.0.0/16
+
+   bootstrap:
+     orgSlug: acme
+     orgName: Acme
+     adminEmail: lead@acme.com
+     adminName: Lead
+   ```
+
+5. **Install.**
+
+   ```sh
+   helm install dolphin deploy/helm/dolphin -n dolphin --create-namespace -f values.yaml
+   kubectl -n dolphin logs dolphin-0 | grep "first admin"
+   ```
+
+   Run the `dolphin login https://dolphin.acme.com` command it shows and enter the code. Then [onboard people](../../guides/admin/).
+
+</Steps>
+
+## The first admin
+
+- **From the values** (`bootstrap.*`): the hub creates the org and admin on its first start and logs a one-time invite code. Until the admin has logged in, every restart logs a new code and cancels the previous one, so a code lost with an old pod's logs is no dead end.
+- **By hand:** the image has no shell, but `kubectl exec` runs the binary directly. It prints the admin's token once:
+
+  ```sh
+  kubectl -n dolphin exec dolphin-0 -- hub bootstrap \
+    --org-slug acme --org-name "Acme" --email lead@acme.com --name "Lead"
+  ```
+
+## Secrets and other settings
+
+Non-secret settings go in `config`, as `DOLPHIN_*` keys; see [Configuration](../../reference/configuration/). Secrets go in Secrets you manage, listed in `extraSecrets`, each added to the pod with `envFrom`:
+
+```yaml
+extraSecrets:
+  - dolphin-sso          # DOLPHIN_OIDC_CLIENT_SECRET
+  - dolphin-notify       # DOLPHIN_NOTIFY_WEBHOOK_URL
+config:
+  DOLPHIN_OIDC_ISSUER: https://acme.okta.com
+  DOLPHIN_OIDC_CLIENT_ID: 0oa...
+  DOLPHIN_OIDC_ALLOWED_DOMAINS: acme.com
+```
+
+[Single sign-on](../sso/) works with Okta, Entra ID, Google or Amazon Cognito; its callback is `<publicURL>/web/sso/callback`.
+
+## Operating it
+
+- **Health.** `/healthz` (liveness) and `/readyz` (readiness, checks the database) are wired to the pod's probes. At start the hub waits up to a minute for a database it cannot reach yet, rather than crash-looping while RDS or the bundled PostgreSQL comes up.
+- **Upgrades.** `helm upgrade dolphin deploy/helm/dolphin -n dolphin -f values.yaml --set image.tag=<version>`. The hub applies schema migrations as it starts.
+- **Backups.** Back up both together: RDS automated backups (point-in-time recovery) and snapshots of the hub's EBS volume, for example with AWS Backup or a Kubernetes `VolumeSnapshot`. See [Backups and recovery](../backups/).
+- **Security.** The pod runs as a non-root user with a read-only root filesystem, no capabilities and no Kubernetes API token. It needs no IAM role.
+- **Logs** are JSON lines on standard output, ready for CloudWatch or any log shipper.
+
+## Chart values
+
+| Value | Default | Meaning |
+|---|---|---|
+| `image.repository`, `image.tag` | `ghcr.io/manab-pr/dolphin`, the chart's app version | The hub's image |
+| `publicURL` | empty | The address people reach the hub at |
+| `database.existingSecret`, `database.secretKey` | empty, `DOLPHIN_DATABASE_URL` | Secret holding the database URL |
+| `database.url` | empty | Or the URL itself, which the chart stores in a Secret |
+| `postgresql.enabled` | `false` | A PostgreSQL with pgvector in the cluster, for trying it out |
+| `persistence.size`, `persistence.storageClass` | `10Gi`, the default class | The knowledge volume |
+| `config` | log, rate-limit settings | `DOLPHIN_*` settings |
+| `extraSecrets` | none | Secrets added with `envFrom` |
+| `extraEnv` | none | Other environment variables |
+| `bootstrap.orgSlug`, `orgName`, `adminEmail`, `adminName` | empty | The first org and admin |
+| `ingress.enabled`, `className`, `host`, `annotations`, `tls` | off | The Ingress |
+| `service.type`, `service.port` | `ClusterIP`, `80` | The Service |
+| `resources` | 100m CPU, 128Mi to 512Mi memory | The hub's resources |
+| `nodeSelector`, `tolerations`, `affinity`, `podAnnotations`, `podLabels` | none | Scheduling and metadata |
+
+`values.yaml` in the chart documents each one.

@@ -110,10 +110,42 @@ type storage struct {
 	close    func()
 }
 
+// databaseStartupWait is how long the hub waits for a database it cannot
+// reach yet. On Kubernetes or Compose the hub often starts first, and a
+// managed database may be failing over.
+const databaseStartupWait = time.Minute
+
+// openDatabase connects to PostgreSQL, waiting up to databaseStartupWait
+// while the database cannot be reached. A wrong password or database name
+// fails at once.
+func openDatabase(ctx context.Context, url string, log *slog.Logger) (*postgres.DB, error) {
+	deadline := time.Now().Add(databaseStartupWait)
+	for waited := false; ; waited = true {
+		db, err := postgres.Open(ctx, url)
+		if err == nil {
+			if waited {
+				log.InfoContext(ctx, "the database answers")
+			}
+			return db, nil
+		}
+		if !postgres.Unreachable(err) || time.Now().After(deadline) {
+			return nil, err
+		}
+		if !waited {
+			log.WarnContext(ctx, "waiting for the database", "error", err, "for_at_most", databaseStartupWait.String())
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
 // New connects to PostgreSQL and wires the hub's use cases. Call Close
 // when done.
 func New(ctx context.Context, cfg Config, log *slog.Logger) (*App, error) {
-	db, err := postgres.Open(ctx, cfg.DatabaseURL)
+	db, err := openDatabase(ctx, cfg.DatabaseURL, log)
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +304,7 @@ func (a *App) Handler() http.Handler {
 	})
 	return rest.NewHandler(rest.Deps{
 		Access: a.Access, Knowledge: a.Knowledge, Notes: a.Notes, Assembly: a.Assembly, MCP: mcp, Web: page,
-		Ready: a.db.Ping, Logger: a.log, RateLimit: a.cfg.RateLimit,
+		Ready: a.db.Ping, Logger: a.log, RateLimit: a.cfg.RateLimit, TrustedProxies: a.cfg.TrustedProxies,
 	})
 }
 

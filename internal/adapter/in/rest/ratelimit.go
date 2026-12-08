@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -68,9 +69,9 @@ func (l *limiter) allow(key string, now time.Time) bool {
 const webSessionCookie = "dolphin_session"
 
 // clientKey identifies the caller without keeping the secret in memory: by
-// bearer token, by web session, or else by address. Behind a proxy every
-// address is the proxy's, so only sign-ins share a bucket.
-func clientKey(r *http.Request) string {
+// bearer token, by web session, or else by address. Behind a proxy that is
+// not trusted, every address is the proxy's, so sign-ins share a bucket.
+func clientKey(r *http.Request, trusted []netip.Prefix) string {
 	if secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		sum := sha256.Sum256([]byte(strings.TrimSpace(secret)))
 		return "t:" + string(sum[:16])
@@ -79,11 +80,50 @@ func clientKey(r *http.Request) string {
 		sum := sha256.Sum256([]byte(c.Value))
 		return "t:" + string(sum[:16])
 	}
+	return "a:" + clientAddr(r, trusted)
+}
+
+// clientAddr is the address the request came from. When it came through
+// trusted proxies, such as a load balancer, it is the last address in
+// X-Forwarded-For that is not one of them: a client can put anything at
+// the start of that header, but each trusted proxy appends what it saw.
+func clientAddr(r *http.Request, trusted []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	return "a:" + host
+	addr, err := netip.ParseAddr(host)
+	if err != nil || !isTrusted(addr, trusted) {
+		return host
+	}
+	var hops []string
+	for _, v := range r.Header.Values("X-Forwarded-For") {
+		for h := range strings.SplitSeq(v, ",") {
+			hops = append(hops, strings.TrimSpace(h))
+		}
+	}
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop, err := netip.ParseAddr(hops[i])
+		if err != nil {
+			// Not an address: stop trusting the header here.
+			return host
+		}
+		if !isTrusted(hop, trusted) {
+			return hop.Unmap().String()
+		}
+		host = hop.Unmap().String()
+	}
+	return host
+}
+
+func isTrusted(addr netip.Addr, trusted []netip.Prefix) bool {
+	addr = addr.Unmap()
+	for _, p := range trusted {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 // withRateLimit refuses requests beyond the client's rate with 429. Health
@@ -93,7 +133,7 @@ func (s *server) withRateLimit(l *limiter, next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" && !l.allow(clientKey(r), time.Now()) {
+		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" && !l.allow(clientKey(r, s.trustedProxies), time.Now()) {
 			w.Header().Set("Retry-After", "1")
 			s.writeJSON(w, http.StatusTooManyRequests,
 				dto.Error{Error: dto.ErrorDetail{Code: dto.CodeRateLimited, Message: errmsg.RateLimited}})

@@ -22,10 +22,16 @@ func TestEnsureFirstAdmin(t *testing.T) {
 	if err != nil || !strings.HasPrefix(code, domain.InvitePrefix) {
 		t.Fatalf("code = %q, %v", code, err)
 	}
-	// Later starts change nothing while that invite is pending.
-	if again, err := svc.EnsureFirstAdmin(ctx, in); err != nil || again != "" {
+	// The next start, before the admin logged in, gives a new code and
+	// cancels the old one, which may only survive in a lost log.
+	again, err := svc.EnsureFirstAdmin(ctx, in)
+	if err != nil || again == "" || again == code {
 		t.Fatalf("again = %q, %v", again, err)
 	}
+	if _, err := svc.Login(ctx, access.LoginInput{Code: code, Label: "old"}); err == nil {
+		t.Fatal("the previous code still works")
+	}
+	code = again
 
 	// The code logs the admin in, as an org admin.
 	res, err := svc.Login(ctx, access.LoginInput{Code: code, Label: "laptop"})

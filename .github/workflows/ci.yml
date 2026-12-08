@@ -38,3 +38,15 @@ jobs:
       # Includes the dependency-rule test in internal/archtest.
       - name: Test
         run: go test -race -count=1 ./...
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+      - name: Lint and render the chart
+        run: |
+          helm lint deploy/helm/dolphin --set postgresql.enabled=true
+          helm template t deploy/helm/dolphin --set postgresql.enabled=true >/dev/null
+          helm template t deploy/helm/dolphin --set database.existingSecret=db \
+            --set ingress.enabled=true --set ingress.className=alb --set ingress.host=dolphin.acme.com >/dev/null

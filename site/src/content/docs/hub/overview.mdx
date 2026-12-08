@@ -17,11 +17,12 @@ It serves the [REST API](../../reference/rest-api/) at `/v1`, [MCP](../../refere
 
 <CardGrid>
 	<LinkCard title="Self-host with hub init" description="One command on any server with Docker: PostgreSQL, the hub and HTTPS with Caddy." href="../self-host/" />
+	<LinkCard title="Deploy on Kubernetes" description="A Helm chart: Amazon EKS with RDS and an ALB, or any cluster." href="../kubernetes/" />
 	<LinkCard title="Deploy on Render" description="A Blueprint builds the hub with a database and a disk. Nothing to manage." href="../render/" />
 	<LinkCard title="Run from source" description="Build and run the stack from the repository while developing." href="../from-source/" />
 </CardGrid>
 
-To run it some other way (Kubernetes, a VM, another platform), use the container image or the `hub` binary with the settings in [Configuration](../../reference/configuration/), give it a persistent directory for `DOLPHIN_DATA_DIR`, and run `hub bootstrap` once, or set the `DOLPHIN_BOOTSTRAP_*` settings.
+To run it some other way (a VM, another platform), use the container image or the `hub` binary with the settings in [Configuration](../../reference/configuration/), give it a persistent directory for `DOLPHIN_DATA_DIR`, and run `hub bootstrap` once, or set the `DOLPHIN_BOOTSTRAP_*` settings.
 
 ## Optional parts
 

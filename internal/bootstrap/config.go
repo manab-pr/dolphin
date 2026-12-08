@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -48,6 +49,9 @@ type Config struct {
 	PublicURL string
 	// OIDC configures single sign-on. Its zero value turns it off.
 	OIDC OIDCConfig
+	// TrustedProxies are the proxies in front of the hub, such as a load
+	// balancer, whose X-Forwarded-For header names the client.
+	TrustedProxies []netip.Prefix
 	// FirstAdmin, when set, is the org and admin the hub makes sure exist
 	// when it starts, for hosts where nobody can run `hub bootstrap`.
 	FirstAdmin *access.BootstrapInput
@@ -63,6 +67,28 @@ func HTTPAddr(getenv func(string) string) string {
 		return ":" + port
 	}
 	return ":8080"
+}
+
+// loadTrustedProxies reads DOLPHIN_TRUSTED_PROXIES: comma-separated
+// addresses or CIDR ranges, such as 10.0.0.0/8.
+func loadTrustedProxies(raw string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for v := range strings.SplitSeq(raw, ",") {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(v)
+		if err != nil {
+			a, aerr := netip.ParseAddr(v)
+			if aerr != nil {
+				return nil, fmt.Errorf(errmsg.TrustedProxyInvalid, v)
+			}
+			p = netip.PrefixFrom(a, a.BitLen())
+		}
+		out = append(out, p.Masked())
+	}
+	return out, nil
 }
 
 // loadFirstAdmin reads DOLPHIN_BOOTSTRAP_*: all four, or none.
@@ -312,6 +338,9 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	if cfg.OIDC, err = loadOIDC(getenv, cfg.PublicURL); err != nil {
+		return Config{}, err
+	}
+	if cfg.TrustedProxies, err = loadTrustedProxies(getenv("DOLPHIN_TRUSTED_PROXIES")); err != nil {
 		return Config{}, err
 	}
 	if cfg.FirstAdmin, err = loadFirstAdmin(getenv); err != nil {

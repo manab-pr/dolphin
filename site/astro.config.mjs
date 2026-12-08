@@ -59,6 +59,7 @@ export default defineConfig({
 					items: [
 						{ label: 'Overview', slug: 'hub/overview' },
 						{ label: 'Self-host with hub init', slug: 'hub/self-host' },
+						{ label: 'Deploy on Kubernetes', slug: 'hub/kubernetes' },
 						{ label: 'Deploy on Render', slug: 'hub/render' },
 						{ label: 'Run from source', slug: 'hub/from-source' },
 						{ label: 'The web page', slug: 'hub/web' },

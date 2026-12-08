@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | 
 dolphin hub init --domain hub.acme.com --acme-email ops@acme.com
 ```
 
-Or deploy it on Render with the Blueprint in `render.yaml`; see [Deploy on Render](https://manab-pr.github.io/dolphin/hub/render/).
+On Kubernetes, including Amazon EKS, use the Helm chart in `deploy/helm/dolphin`; see [Deploy on Kubernetes](https://manab-pr.github.io/dolphin/hub/kubernetes/). Or deploy it on Render with the Blueprint in `render.yaml`; see [Deploy on Render](https://manab-pr.github.io/dolphin/hub/render/).
 
 `hub init` asks for your org and the first admin, writes a deployment directory with generated secrets, pulls the published images, starts PostgreSQL, the hub and HTTPS, and prints the admin's token. See [Self-host with hub init](https://manab-pr.github.io/dolphin/hub/self-host/).
 
@@ -56,7 +56,7 @@ Then:
 
 - [Daily workflow](https://manab-pr.github.io/dolphin/guides/workflow/), [reviewing proposals](https://manab-pr.github.io/dolphin/guides/review/) and [managing people](https://manab-pr.github.io/dolphin/guides/admin/)
 - [Connect your agents](https://manab-pr.github.io/dolphin/agents/connect/)
-- [Run a hub](https://manab-pr.github.io/dolphin/hub/overview/): self-hosting, Render, single sign-on, notifications, backups
+- [Run a hub](https://manab-pr.github.io/dolphin/hub/overview/): self-hosting, Kubernetes, Render, single sign-on, notifications, backups
 - Reference: [CLI](https://manab-pr.github.io/dolphin/reference/cli/), [configuration](https://manab-pr.github.io/dolphin/reference/configuration/), [MCP tools](https://manab-pr.github.io/dolphin/reference/mcp/), [REST API](https://manab-pr.github.io/dolphin/reference/rest-api/)
 - [Architecture](https://manab-pr.github.io/dolphin/project/architecture/) and [contributing](https://manab-pr.github.io/dolphin/project/contributing/)
 
