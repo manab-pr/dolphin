@@ -1,0 +1,61 @@
+---
+title: Contributing
+description: Build, test and change dolphin.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+dolphin is written in Go. The repository is [github.com/manab-pr/dolphin](https://github.com/manab-pr/dolphin).
+
+## Set up
+
+You need Go 1.27 or newer, [Task](https://taskfile.dev), [golangci-lint](https://golangci-lint.run), and Docker for the tests that need PostgreSQL.
+
+```sh
+git clone https://github.com/manab-pr/dolphin && cd dolphin
+task build      # bin/hub and bin/dolphin
+```
+
+## Test
+
+| Task | Does |
+|---|---|
+| `task test` | Every test that needs no Docker. Tests that need PostgreSQL are skipped unless `DOLPHIN_TEST_DATABASE_URL` is set. |
+| `task test:db` | Every test, against a throwaway PostgreSQL with pgvector in Docker |
+| `task lint` | The linters |
+| `task check` | What CI runs: lint, then `task test:db` |
+| `task eval` | Search quality on a fixed set of questions |
+| `task release:snapshot` | Every release archive into `dist/`, without publishing |
+
+Tests that use PostgreSQL create and drop their own databases on the server you point them at. Tests never touch your real `~/.dolphin` or agent settings: they run with a temporary home.
+
+## Rules the code follows
+
+- **Dependencies point inward.** Domain, then use cases, then adapters; `internal/archtest` fails the build if a package breaks this. See [Architecture](../architecture/).
+- **Ports have contract tests.** A new storage adapter runs the same `porttest` suite as the others.
+- **Every message a person or agent sees lives in `internal/errmsg`.**
+- **Nothing outside a `dto` package is sent or received as JSON.**
+- **Modern Go.** The code uses current idioms (`errors.AsType`, `t.Context()`, `omitzero`, `encoding/json/v2`).
+
+## Documentation
+
+This site lives in `site/` and is built with [Starlight](https://starlight.astro.build). Pages are Markdown in `site/src/content/docs/`.
+
+```sh
+cd site
+npm ci
+npm run dev       # http://localhost:4321/dolphin/
+npm run build     # into site/dist/
+```
+
+The [CLI reference](../../reference/cli/) is generated from the command definitions. After changing a command, regenerate it, or `task check` fails:
+
+```sh
+go test ./cmd/dolphin -run TestCLIReference -update-docs
+```
+
+Every push to `main` that changes `site/` publishes the site to GitHub Pages.
+
+<Aside>
+Please open an issue to discuss a larger change before you start on it.
+</Aside>

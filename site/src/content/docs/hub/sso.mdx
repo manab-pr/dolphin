@@ -1,0 +1,48 @@
+---
+title: Single sign-on
+description: Let people sign in with your company's identity provider over OpenID Connect.
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+The hub can sign people in through your company's identity provider with OpenID Connect: Okta, Microsoft Entra ID, Google Workspace, Keycloak, Authentik, Dex and others. People then run `dolphin login --sso <hub-url>`, or press **Sign in with single sign-on** on the [web page](../web/). Invites keep working alongside it.
+
+## Set it up
+
+<Steps>
+
+1. At the provider, register a **web application**. Its redirect (callback) URI is your public URL followed by `/web/sso/callback`, such as `https://hub.acme.com/web/sso/callback`. Give it the `openid`, `email` and `profile` scopes.
+
+2. Set these on the hub (`.env`, then `docker compose up -d`; or the service's environment on Render):
+
+   ```sh
+   DOLPHIN_PUBLIC_URL=https://hub.acme.com            # on Render, the onrender.com address is the default
+   DOLPHIN_OIDC_ISSUER=https://acme.okta.com          # the provider's issuer URL
+   DOLPHIN_OIDC_CLIENT_ID=...
+   DOLPHIN_OIDC_CLIENT_SECRET=...
+   DOLPHIN_OIDC_ALLOWED_DOMAINS=acme.com              # optional; see below
+   ```
+
+3. The hub logs `single sign-on is on` with the callback it uses. Check that it matches the one you registered.
+
+</Steps>
+
+The hub reads the provider's settings the first time someone signs in, so it starts even if the provider is down.
+
+## Who gets in
+
+- People are matched to accounts by **email address**. Someone with an account, from an invite or `dolphin users add`, signs in as it. A disabled account cannot sign in.
+- Someone without an account gets one if their email's domain is in `DOLPHIN_OIDC_ALLOWED_DOMAINS`: exact domains, comma-separated, subdomains not included. A new account belongs to no project; an admin adds them with `dolphin project add-member`, or sends an invite, which adds the role to the existing account. With no allowed domains, only people with an account can sign in.
+- The provider must say it verified the address (`email_verified`). Microsoft Entra ID never says so: set `DOLPHIN_OIDC_TRUST_EMAIL=true` for it, which is safe only if people cannot choose their own address there.
+- With more than one org on the hub, `DOLPHIN_OIDC_ORG` names the one people sign in to.
+- Signing in is audited as `sso.login`, with the provider's subject, and a new account as `user.create`.
+
+## How it works
+
+The hub uses the authorization code flow with PKCE and a nonce, and checks the ID token's signature, issuer, audience and expiry. A sign-in must finish within 10 minutes, in the browser that started it, which a short-lived cookie proves; nobody can sign someone else in to their own account.
+
+For `dolphin login --sso`, the CLI listens on `127.0.0.1` on a random port, and the hub sends the browser there with a one-time sign-in code and the state the CLI chose. The CLI trades the code for a token valid for `--days` (90 by default). The web page gets a 12-hour session, as with `dolphin web`.
+
+<Aside type="caution">
+Removing someone at the provider stops new sign-ins, but tokens they already have stay valid until they expire: 90 days for a CLI login, 12 hours for the web page, and their agents' tokens too. To cut someone off at once, [disable them](../../guides/admin/#when-someone-leaves) on the hub as well.
+</Aside>

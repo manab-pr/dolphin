@@ -1,4 +1,7 @@
-# Architecture
+---
+title: Architecture
+description: How dolphin is built. Layers, ports and adapters, the two ways it runs, and how knowledge, notes and search flow.
+---
 
 ## Layers
 

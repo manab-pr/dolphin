@@ -308,13 +308,14 @@ func TestInstructionsAreAddedOnce(t *testing.T) {
 	}
 }
 
-// The instructions connect writes are the ones docs/agents.md shows.
+// The instructions connect writes are the ones the documentation shows.
 func TestInstructionsMatchTheDocs(t *testing.T) {
-	raw, err := os.ReadFile("../../docs/agents.md")
+	const page = "../../site/src/content/docs/agents/instructions.mdx"
+	raw, err := os.ReadFile(page)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(raw), agentInstructions) {
-		t.Error("docs/agents.md and agentInstructions in connect.go differ; keep them the same")
+		t.Errorf("%s and agentInstructions in connect.go differ; keep them the same", page)
 	}
 }

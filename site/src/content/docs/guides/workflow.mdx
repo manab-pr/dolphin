@@ -1,0 +1,80 @@
+---
+title: Daily workflow
+description: How developers and their agents use dolphin day to day.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Once you have [logged in and connected your agents](../../start/team/), most of dolphin happens without you. This page covers what to do when you need it.
+
+## Starting a task
+
+Ask your agent to do the work. Its instructions tell it to call `get_context` first, which returns the pinned documents, the approved sections that match the task and any matching notes, all with citations. To see what it saw:
+
+```sh
+dolphin search "retry policy for webhooks" --notes
+```
+
+Set the project you work in most once, so you rarely need `-p`:
+
+```sh
+export DOLPHIN_PROJECT=core
+```
+
+## You or your agent learned something
+
+If other people's agents should know it, share it as a note:
+
+```sh
+dolphin note "The payments sandbox rejects amounts above 10000 cents" --tags payments
+```
+
+Agents do this themselves with `add_note`. Codex and some other clients ask you to confirm first; that is expected. A note reaches every agent at once, marked unverified.
+
+## A document is wrong or missing
+
+Propose a change. Ask your agent ("propose an update to the error-handling convention that adds the 422 rule"), or do it yourself:
+
+```sh
+dolphin doc errors.md --body > errors.md     # the current text; edit the file
+dolphin push errors.md --id <document-id> --rationale "Agreed in API review on 2 Dec"
+
+dolphin push deploy.md --title "Deploying" --type runbook --tags deploy --pin   # a new document
+dolphin rm <document-id> --rationale "Replaced by runbooks/deploy.md"           # a deletion
+```
+
+Nothing changes until an approver approves. Follow your proposals with `dolphin proposals --status all`, and withdraw one with `dolphin withdraw <id>`.
+
+<Aside type="tip">
+Write documents an agent can act on: "return 422 for validation errors" beats "use proper status codes". One topic per document; pin only what every task needs.
+</Aside>
+
+## A note is wrong or stale
+
+Dismiss it so agents stop seeing it:
+
+```sh
+dolphin dismiss <note-id> --reason "fixed in v2"
+```
+
+You can dismiss your own notes; approvers can dismiss anyone's.
+
+## Turning a good note into a document
+
+Propose a document from it: an agent's `propose_change` with `from_note`, or ask your agent to. When the proposal is approved, the note is marked promoted and agents see only the approved document.
+
+## Reading what is there
+
+```sh
+dolphin docs                              # documents in the project
+dolphin docs --type runbook --tag deploy  # filtered
+dolphin doc runbooks/deploy.md            # one document, by path or id
+dolphin doc runbooks/deploy.md --revision 9d51a7ac   # as it was then
+dolphin notes                             # active notes
+```
+
+## Logging in again
+
+Your login lasts 90 days. When it expires, or on another machine, run `dolphin login` again, with `--sso` or a new invite; the old token is revoked. `dolphin whoami` shows who you are and which hub you use. `dolphin logout` revokes the token and forgets the hub.
+
+`DOLPHIN_URL` and `DOLPHIN_TOKEN`, if set, take precedence over the login. The saved token is only ever sent to the hub it came from.

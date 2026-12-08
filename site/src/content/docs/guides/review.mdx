@@ -1,0 +1,54 @@
+---
+title: Reviewing proposals
+description: How approvers review, approve and reject proposals, in the CLI or the web page.
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+Approvers keep the approved knowledge correct. Every change an agent or a developer proposes waits for one of them.
+
+## Find what waits
+
+If your admin set up [chat notices](../../hub/notifications/), new proposals appear in your team's channel, with a link. Either way, check the queue regularly.
+
+<Tabs syncKey="review">
+<TabItem label="CLI">
+
+```sh
+dolphin proposals                        # pending ones in your project
+dolphin review <proposal-id>             # who proposed it, why, and the diff
+dolphin approve <proposal-id> --note "Matches what we agreed"
+dolphin reject <proposal-id> --reason "We decided against this; see decisions/0007"
+```
+
+</TabItem>
+<TabItem label="Web page">
+
+```sh
+dolphin web                  # the pending proposals of every project you belong to
+dolphin web <proposal-id>    # one proposal
+```
+
+`dolphin web` opens the hub's [web page](../../hub/web/) signed in as you. Each proposal shows its rationale and diff, with buttons to approve or reject. Signing in lasts 12 hours; **Sign out** ends it. On a machine without a browser, `dolphin web --print` prints a one-time link to open elsewhere within two minutes.
+
+</TabItem>
+</Tabs>
+
+## Rules
+
+- **You cannot approve your own proposal** unless the project allows it (for a single maintainer). That includes proposals your own agents made. Another approver must review it.
+- **Agents can never approve.** Approving needs your human token.
+- **A rejection needs a reason.** The proposer and their agent read it.
+- **Stale proposals are refused.** An update records the document version it was based on. If someone changed the document since, approval fails with a conflict instead of silently undoing their change. Ask the proposer to propose again from the current version.
+
+## What to approve
+
+Good knowledge is specific, current, and written so an agent can act on it. Prefer one document per topic, and pin only what every task needs. A note that keeps proving right is a good candidate for a document.
+
+## After approval
+
+Approving commits the change to the knowledge repository, with the proposer as author and you as committer, and updates the search index. Every agent gets the new version on its next `get_context`. The full history is kept: `dolphin doc <path> --revision <commit>` shows any earlier version.
+
+<Aside>
+The proposer can withdraw a pending proposal with `dolphin withdraw <id>`.
+</Aside>

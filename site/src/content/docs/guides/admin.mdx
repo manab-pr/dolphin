@@ -1,0 +1,82 @@
+---
+title: Managing people
+description: For org and project admins. Projects, invites, roles, tokens, offboarding and the audit log.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Org admins manage people, projects and tokens for the whole org. Project admins manage their project's members. Everything here needs a human token.
+
+## Create a project
+
+```sh
+dolphin project create web --name "Web app"
+```
+
+Add `--allow-self-approval` only if one person maintains it alone. For team-wide conventions shared by all projects, create a shared project (for example `eng`) and add everyone as a reader.
+
+## Add a person
+
+```sh
+dolphin invites add alice@acme.com --name "Alice" -p core --role contributor
+```
+
+It prints a one-time code. Send it to Alice privately, with the hub's address and the [team quick start](../../start/team/#4-everyone-connects). She runs `dolphin login <hub-url>` and enters it, which creates her user, gives her the role and gives her machine a human token of its own.
+
+- A code works once, for 7 days unless `--days` says otherwise (at most 30). Only its SHA-256 is stored; it is shown once.
+- The token a login gives lasts 90 days (`dolphin login --days`).
+- `--org-admin` makes the person an org admin.
+- `dolphin invites` lists invites and their state (pending, used, revoked or expired); `dolphin invites revoke <id>` stops an unused one.
+- The code is the only credential logging in needs, like a password reset link. Send it privately.
+
+With [single sign-on](../../hub/sso/), people whose email domain is allowed can log in without an invite.
+
+**Without invites,** an admin can still add a user and issue their first token by hand: `dolphin users add`, `dolphin project add-member` and `dolphin token issue --kind human --user <user-id>`.
+
+## Someone needs to log in again
+
+A new machine, or their token expired: `dolphin invites add alice@acme.com`. No name is needed for an existing user, and the role, if you give one, never lowers theirs.
+
+## Change or remove access
+
+```sh
+dolphin project members -p core
+dolphin project add-member <user-id> --role approver -p core     # add or change a role
+dolphin project remove-member <user-id> -p core
+dolphin users                                                    # everyone, with their ids and status
+```
+
+## A laptop is lost
+
+`dolphin disconnect` cannot help, because it only revokes the tokens of the machine it runs on. From another machine, the owner runs `dolphin token list`, where tokens from `connect` are labelled with the machine and agent, such as `alice-mbp codex`, and revokes each with `dolphin token revoke <token-id>`, the human token from that laptop too.
+
+An org admin can do the same for them:
+
+```sh
+dolphin token list --user alice@acme.com
+dolphin token revoke <token-id>
+```
+
+## When someone leaves
+
+```sh
+dolphin users disable alice@acme.com
+```
+
+From that moment none of their tokens works, human or agent, web sessions included, and they cannot log in again with an invite, a sign-in link or single sign-on. Their tokens are revoked too, so enabling them later does not bring an old one back. What they wrote, proposed and approved stays, with its history.
+
+`dolphin users` shows who is disabled; `dolphin users enable alice@acme.com` lets someone back in, and they log in afresh. Nobody can disable themselves, so an org always keeps an admin.
+
+<Aside type="caution">
+Removing someone at your identity provider stops new sign-ins, but not the tokens they already have. Disable them on the hub too.
+</Aside>
+
+## Audit
+
+Every change, every decision, every refusal and every read by an agent is in the audit log. Read it with an org admin's token:
+
+```sh
+curl -H "Authorization: Bearer $DOLPHIN_TOKEN" "https://hub.acme.com/v1/audit?limit=50"
+```
+
+See [Audit events](../../reference/audit/) for what is recorded.

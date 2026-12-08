@@ -1,5 +1,7 @@
 # dolphin
 
+**Documentation: [manab-pr.github.io/dolphin](https://manab-pr.github.io/dolphin/)**
+
 A self-hosted context hub that keeps every developer's AI agents in sync: shared, governed, versioned engineering context that Claude Code, Codex, Cursor or any MCP client can use.
 
 - **Approved knowledge** (architecture, decisions, conventions, runbooks) lives in Git. Every change is a proposal that a human approves, so history, diff and revert come for free.
@@ -19,7 +21,7 @@ dolphin init       # sets up ~/.dolphin
 dolphin connect    # adds it to Claude Code, Codex, Cursor and Antigravity
 ```
 
-Your agents now share approved knowledge and notes on this machine. They propose changes; you approve them with `dolphin proposals` and `dolphin approve`. See [the user guide](docs/user-guide.md#on-your-own-local-mode).
+Your agents now share approved knowledge and notes on this machine. They propose changes; you approve them with `dolphin proposals` and `dolphin approve`. See [Local mode](https://manab-pr.github.io/dolphin/guides/local-mode/).
 
 ## For a team
 
@@ -30,7 +32,9 @@ curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | 
 dolphin hub init --domain hub.acme.com --acme-email ops@acme.com
 ```
 
-It asks for your org and the first admin, writes a deployment directory with generated secrets, pulls the published images, starts PostgreSQL, the hub and HTTPS, and prints the admin's token. See [operations.md](docs/operations.md#run-it).
+Or deploy it on Render with the Blueprint in `render.yaml`; see [Deploy on Render](https://manab-pr.github.io/dolphin/hub/render/).
+
+`hub init` asks for your org and the first admin, writes a deployment directory with generated secrets, pulls the published images, starts PostgreSQL, the hub and HTTPS, and prints the admin's token. See [Self-host with hub init](https://manab-pr.github.io/dolphin/hub/self-host/).
 
 The admin invites each developer, which prints a one-time code to send them:
 
@@ -50,10 +54,11 @@ Approvers review proposals with `dolphin review`, or in a browser with `dolphin 
 
 Then:
 
-- [User guide: how developers, approvers and admins use it](docs/user-guide.md)
-- [Connect your agents](docs/agents.md)
-- [Run, onboard, review, back up](docs/operations.md)
-- [Architecture and how to replace a provider](docs/architecture.md)
+- [Daily workflow](https://manab-pr.github.io/dolphin/guides/workflow/), [reviewing proposals](https://manab-pr.github.io/dolphin/guides/review/) and [managing people](https://manab-pr.github.io/dolphin/guides/admin/)
+- [Connect your agents](https://manab-pr.github.io/dolphin/agents/connect/)
+- [Run a hub](https://manab-pr.github.io/dolphin/hub/overview/): self-hosting, Render, single sign-on, notifications, backups
+- Reference: [CLI](https://manab-pr.github.io/dolphin/reference/cli/), [configuration](https://manab-pr.github.io/dolphin/reference/configuration/), [MCP tools](https://manab-pr.github.io/dolphin/reference/mcp/), [REST API](https://manab-pr.github.io/dolphin/reference/rest-api/)
+- [Architecture](https://manab-pr.github.io/dolphin/project/architecture/) and [contributing](https://manab-pr.github.io/dolphin/project/contributing/)
 
 ## Development
 
@@ -73,5 +78,7 @@ Pushing a tag `v*` makes a release:
 - with the `HOMEBREW_TAP_TOKEN` secret set, a Homebrew cask in `manab-pr/homebrew-tap`.
 
 `task up` builds the images from source (`deploy/docker-compose.build.yml`); deployments pull the published ones (`deploy/docker-compose.yml`).
+
+The documentation site is in `site/` ([Starlight](https://starlight.astro.build)): `cd site && npm ci && npm run dev`. It is published to GitHub Pages on every push to `main`. The CLI reference is generated: after changing a command, run `go test ./cmd/dolphin -run TestCLIReference -update-docs`.
 
 `task test` runs without Docker; tests that need PostgreSQL are then skipped unless `DOLPHIN_TEST_DATABASE_URL` is set. They create and drop their own databases on that server.

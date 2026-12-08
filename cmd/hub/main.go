@@ -10,7 +10,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"net"
@@ -139,10 +138,10 @@ func healthcheckCmd() *cobra.Command {
 		Short: "Exit 0 if the hub on this machine answers its health check",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			addr := cmp.Or(os.Getenv("DOLPHIN_HTTP_ADDR"), ":8080")
+			addr := bootstrap.HTTPAddr(os.Getenv)
 			_, port, err := net.SplitHostPort(addr)
 			if err != nil {
-				return fmt.Errorf("DOLPHIN_HTTP_ADDR %q: %w", addr, err)
+				return fmt.Errorf("listen address %q: %w", addr, err)
 			}
 			ctx, cancel := context.WithTimeout(cmd.Context(), 3*time.Second)
 			defer cancel()

@@ -1,0 +1,36 @@
+---
+title: Run a hub
+description: What a team hub is made of, what it needs, and the ways to run it.
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+A **hub** is the server a team shares. It is one Go program, `hub`, with:
+
+- **PostgreSQL with pgvector** for people, tokens, proposals, notes, the audit log, the search index and its vectors;
+- **a data directory** holding the approved knowledge as one Git repository per org, the source of truth for documents;
+- **HTTPS in front**, from Caddy, Render, or your own proxy.
+
+It serves the [REST API](../../reference/rest-api/) at `/v1`, [MCP](../../reference/mcp/) for agents at `/mcp`, and the [web page](../web/) at `/web/`. Run **one instance**: the repositories are on its local disk and writes are serialised in the process.
+
+## Ways to run it
+
+<CardGrid>
+	<LinkCard title="Self-host with hub init" description="One command on any server with Docker: PostgreSQL, the hub and HTTPS with Caddy." href="../self-host/" />
+	<LinkCard title="Deploy on Render" description="A Blueprint builds the hub with a database and a disk. Nothing to manage." href="../render/" />
+	<LinkCard title="Run from source" description="Build and run the stack from the repository while developing." href="../from-source/" />
+</CardGrid>
+
+To run it some other way (Kubernetes, a VM, another platform), use the container image or the `hub` binary with the settings in [Configuration](../../reference/configuration/), give it a persistent directory for `DOLPHIN_DATA_DIR`, and run `hub bootstrap` once, or set the `DOLPHIN_BOOTSTRAP_*` settings.
+
+## Optional parts
+
+- [Single sign-on](../sso/) with your identity provider, besides invite codes.
+- [Chat notifications](../notifications/) for approvers.
+- [Search by meaning](../../guides/embeddings/) with an embedding model.
+
+## Keeping it healthy
+
+- `GET /healthz` answers when the process is up; `GET /readyz` also checks the database. `hub healthcheck` calls the first from inside the container.
+- Logs are JSON lines on standard output, one per request with its id, status and duration, never with tokens or codes.
+- [Back up](../backups/) the database and the data directory together, and [upgrade](../upgrading/) by changing the image version.

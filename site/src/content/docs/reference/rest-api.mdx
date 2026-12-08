@@ -1,0 +1,205 @@
+---
+title: REST API
+description: The hub's HTTP API, which the dolphin CLI uses. Every endpoint, its parameters and its responses.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The hub serves a JSON API under `/v1`. The `dolphin` CLI uses nothing else, so anything it does, your own tools can do too.
+
+## Conventions
+
+- **Authentication.** Send `Authorization: Bearer <token>` on every request, except the few marked _no token_. A missing or bad token gets `401` with `WWW-Authenticate: Bearer realm="dolphin"`.
+- **Bodies.** Requests and responses are JSON. Unknown fields in a request are refused. A request body may be at most 1 MiB.
+- **Lists** are `{"items": [...]}`. Lists that page take `limit` and `before` (the last id of the previous page); ids sort by time, newest first.
+- **Ids** are UUIDv7 strings. Times are RFC 3339.
+- **Request ids.** Every response has an `X-Request-ID` header. Send your own (letters, digits, `.`, `_`, `-`, at most 64) to follow a request through the logs and the audit log.
+- **Rate limit.** 20 requests per second per token by default; over it, `429` with `Retry-After: 1`.
+- **Secrets** (a token's `secret`, an invite's `code`) appear only in the response that creates them, which is never cached.
+
+### Errors
+
+Every error has the same body:
+
+```json
+{ "error": { "code": "forbidden", "message": "this needs the approver role in project \"core\"" } }
+```
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `invalid` | The request is malformed or breaks a rule; the message says which |
+| 401 | `unauthenticated` | No token, or the token or code is wrong, expired or revoked |
+| 403 | `forbidden` | Authenticated, but not allowed |
+| 404 | `not_found` | It does not exist, or you cannot see it |
+| 409 | `conflict` | It already exists, or changed since you read it |
+| 429 | `rate_limited` | Too many requests |
+| 500 | `internal` | Something failed on the hub; its log has the details under the request id |
+
+## Health
+
+| Endpoint | Token | Returns |
+|---|---|---|
+| `GET /healthz` | no token | `200 {"status":"ok"}` when the process is up |
+| `GET /readyz` | no token | `200 {"status":"ok"}` when the database answers, else `503 {"status":"unavailable"}` |
+
+## You
+
+### `GET /v1/me`
+
+Who the token belongs to.
+
+```json
+{
+  "user": { "id": "…", "email": "alice@acme.com", "name": "Alice", "org_admin": false, "created_at": "…" },
+  "token": { "id": "…", "kind": "human", "label": "alice-mbp login", "project_id": "…" }
+}
+```
+
+## Logging in
+
+### `POST /v1/login` (no token)
+
+Trade an invite code (`dpi_…`) or a one-time sign-in code (`dps_…`) for a human token.
+
+| Field | Meaning |
+|---|---|
+| `code` | The code, required |
+| `label` | Names the machine the token is for, such as `alice-mbp cli`, required |
+| `expires_in_days` | The token's lifetime; default 90 |
+
+`201` with `{"user": User, "token": Token}`; the token's `secret` is shown once.
+
+### `GET /v1/login/options` (no token)
+
+`{"sso": true}` when the hub offers [single sign-on](../../hub/sso/).
+
+### `POST /v1/signin-codes`
+
+A one-time code that signs you in elsewhere, such as on the web page, valid for two minutes: `201 {"code": "dps_…", "expires_at": "…"}`. Needs a human token not limited to a project.
+
+## Users
+
+| Endpoint | Who | Does |
+|---|---|---|
+| `GET /v1/users` | anyone | List the org's users |
+| `POST /v1/users` | org admin | Add a user: `{"email", "name", "org_admin"}`; `201` with the User |
+| `POST /v1/users/{user}/disable` | org admin | Disable a user and revoke their tokens: `{"user": User, "tokens_revoked": 2}` |
+| `POST /v1/users/{user}/enable` | org admin | Let a disabled user log in again; returns the User |
+
+A **User** is `{"id", "email", "name", "org_admin", "created_at", "disabled_at"}`; `disabled_at` only when disabled.
+
+## Projects and members
+
+| Endpoint | Who | Does |
+|---|---|---|
+| `GET /v1/projects` | anyone | Projects you can use |
+| `POST /v1/projects` | org admin | Create one: `{"slug", "name", "allow_self_approval"}`; `201` |
+| `GET /v1/projects/{project}/members` | reader | `[{"user_id", "role", "created_at"}]` |
+| `PUT /v1/projects/{project}/members/{user}` | project admin | Set a role: `{"role": "approver"}` |
+| `DELETE /v1/projects/{project}/members/{user}` | project admin | Remove from the project; `204` |
+
+A **Project** is `{"id", "slug", "name", "allow_self_approval", "created_at"}`. Roles are `reader`, `contributor`, `approver` and `admin`.
+
+## Tokens
+
+| Endpoint | Who | Does |
+|---|---|---|
+| `GET /v1/tokens` | anyone | Your tokens; `?user=<id>` someone else's, for an org admin |
+| `POST /v1/tokens` | human token | Issue a token; `201` with its `secret`, shown once |
+| `DELETE /v1/tokens/{token}` | human token | Revoke one of yours, or any in the org as an org admin; `204` |
+
+`POST /v1/tokens` takes:
+
+| Field | Meaning |
+|---|---|
+| `kind` | `human` or `agent`, required |
+| `label` | What it is for, such as `alice-mbp codex`, required |
+| `user_id` | Issue for someone else (org admins only) |
+| `project` | Limit it to one project slug |
+| `expires_in_days` | Lifetime; omit or `0` for no expiry |
+
+A **Token** is `{"id", "user_id", "kind", "label", "project_id", "created_at", "expires_at", "revoked_at", "last_used_at"}`, plus `secret` when created.
+
+## Invites
+
+| Endpoint | Who | Does |
+|---|---|---|
+| `GET /v1/invites` | org admin | The org's invites, newest first |
+| `POST /v1/invites` | org admin | Create one; `201` with its `code`, shown once |
+| `DELETE /v1/invites/{invite}` | org admin | Revoke an unused invite; `204` |
+
+`POST /v1/invites` takes `email` (required), `name` (for someone not yet a user), `org_admin`, `project` and `role` (together), and `expires_in_days` (default 7, at most 30). An **Invite** is `{"id", "email", "name", "org_admin", "project", "role", "state", "created_by", "created_at", "expires_at", "used_at", "used_by", "revoked_at"}`, where `state` is `pending`, `used`, `revoked` or `expired`.
+
+## Audit log
+
+### `GET /v1/audit`
+
+Org admins only. The newest events first; `limit` (default 50, at most 200) and `before` page through them. Each event is `{"id", "occurred_at", "actor_user_id", "token_id", "token_kind", "action", "outcome", "project_id", "target_type", "target_id", "detail", "request_id"}`. See [Audit events](../audit/).
+
+## Documents
+
+| Endpoint | Role | Does |
+|---|---|---|
+| `GET /v1/projects/{project}/documents` | reader | List documents, without bodies: `{"items": [...], "revision"}` |
+| `GET /v1/projects/{project}/documents/{document}` | reader | One document with its body |
+| `GET /v1/projects/{project}/documents/{document}/history` | reader | The approved proposals that changed it, oldest first |
+
+- The list takes `type`, `tag` and `pinned=true`.
+- `{document}` is an id, or a path ending in `.md` with its slashes escaped (`runbooks%2Fdeploy.md`). Add `?revision=<commit>` to read an older version.
+- A **Document** is `{"id", "project", "path", "title", "type", "owner", "tags", "pinned", "version", "body"}`. Reading one returns `{"document", "revision", "citation"}`.
+
+## Search and context
+
+### `GET /v1/projects/{project}/search`
+
+`q` (the words), `limit` and `notes=true`. Returns `{"revision", "sections": [Section], "notes": [Note]}`, where a **Section** is `{"document", "heading", "text", "citation", "score"}`.
+
+### `POST /v1/projects/{project}/context`
+
+What an agent gets from `get_context`. Takes `{"task", "max_tokens"}` and returns:
+
+```json
+{
+  "project": "core",
+  "revision": "9d51a7ac…",
+  "pinned": [{ "document": {}, "citation": "projects/core/conventions/errors.md@9d51a7ac" }],
+  "sections": [],
+  "notes": [],
+  "omitted": [{ "kind": "section", "id": "…", "path": "runbooks/deploy.md", "title": "Deploying" }],
+  "estimated_tokens": 3120
+}
+```
+
+## Notes
+
+| Endpoint | Role | Does |
+|---|---|---|
+| `GET /v1/projects/{project}/notes` | reader | Notes; `status`, `limit` and `before` |
+| `POST /v1/projects/{project}/notes` | contributor | Add one: `{"text", "tags"}`; `201` |
+| `POST /v1/projects/{project}/notes/{note}/dismiss` | author or approver | Dismiss one: `{"reason"}` |
+
+A **Note** is `{"id", "text", "tags", "status", "author_id", "author", "via", "label", "created_at", "status_changed_at"}`. `status` is `active`, `dismissed` or `promoted`; `via` is `human` or `agent`.
+
+## Proposals
+
+| Endpoint | Role | Does |
+|---|---|---|
+| `GET /v1/projects/{project}/proposals` | reader | Proposals; `status`, `limit` and `before` |
+| `POST /v1/projects/{project}/proposals` | contributor | Propose a change; `201` |
+| `GET /v1/proposals/{proposal}` | reader | One proposal, with the people and the diff |
+| `POST /v1/proposals/{proposal}/approve` | approver, human token | Approve: `{"note"}` |
+| `POST /v1/proposals/{proposal}/reject` | approver, human token | Reject: `{"reason"}`, required |
+| `POST /v1/proposals/{proposal}/withdraw` | the proposer | Withdraw a pending one |
+
+A proposal takes the same fields as the [`propose_change`](../mcp/#propose_change) tool: `action`, `document_id`, `base_version`, `path`, `title`, `type`, `owner`, `tags`, `pinned`, `body`, `rationale`, `from_note`.
+
+A **Proposal** is `{"id", "project", "action", "status", "document", "base_version", "base_path", "rationale", "from_note", "proposed_by", "proposed_via", "created_at", "reviewed_by", "review_note", "commit", "decided_at"}`. Reading one adds `proposer`, `reviewer` and `diff`, a unified diff of the document's fields and body.
+
+<Aside>
+Approving fails with `403` for your own proposal when the project does not allow self-approval, and with `409` when the document changed since the proposal's `base_version`.
+</Aside>
+
+## Other paths
+
+- `/mcp`: the [MCP endpoint](../mcp/) for agents.
+- `/web/`: the [web page](../../hub/web/); `/` redirects there.

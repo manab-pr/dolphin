@@ -1,0 +1,50 @@
+/* dolphin's colours: a deep sea blue accent, as on go.dev a single strong
+   hue, with Starlight's greys. */
+:root {
+	--sl-color-accent-low: #072f3b;
+	--sl-color-accent: #1aa3c4;
+	--sl-color-accent-high: #c9eef7;
+	--sl-content-width: 50rem;
+}
+:root[data-theme='light'] {
+	--sl-color-accent-low: #d4f1f8;
+	--sl-color-accent: #0b6e8a;
+	--sl-color-accent-high: #063c4b;
+}
+
+/* The landing page. */
+.hero h1 { letter-spacing: -0.02em; }
+.landing-install {
+	margin: 2rem auto 0;
+	max-width: 46rem;
+}
+.landing-section {
+	margin-top: 3.5rem;
+}
+/* Starlight shows a heading inline in a wrapper, beside its anchor link. */
+.landing-section .sl-heading-wrapper {
+	text-align: center;
+}
+.landing-section h2 {
+	border: none;
+}
+.landing-section > p.lead {
+	text-align: center;
+	max-width: 40rem;
+	margin-inline: auto;
+	color: var(--sl-color-gray-2);
+}
+.agents-row {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0.75rem 1.5rem;
+	margin-top: 1rem;
+	font-weight: 600;
+	color: var(--sl-color-gray-2);
+}
+.agents-row span {
+	padding: 0.35rem 0.9rem;
+	border: 1px solid var(--sl-color-gray-5);
+	border-radius: 999px;
+}

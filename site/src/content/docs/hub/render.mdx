@@ -1,0 +1,44 @@
+---
+title: Deploy on Render
+description: Run the hub on Render from the repository's Blueprint, with a database and a persistent disk.
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+`render.yaml` at the repository's root is a [Render Blueprint](https://render.com/docs/infrastructure-as-code). It builds the hub from `deploy/Dockerfile` and runs one instance with a 1 GB persistent disk at `/data`, next to a Render Postgres 17 database that only Render services can reach. Render serves it over HTTPS at `https://<service>.onrender.com`.
+
+<Steps>
+
+1. In Render, choose **New > Blueprint** and pick the repository (or your fork). The workspace needs a payment method: see the cost below.
+
+2. Render asks for the first org and admin:
+
+   | Setting | Example |
+   |---|---|
+   | `DOLPHIN_BOOTSTRAP_ORG_SLUG` | `acme` |
+   | `DOLPHIN_BOOTSTRAP_ORG_NAME` | `Acme` |
+   | `DOLPHIN_BOOTSTRAP_ADMIN_EMAIL` | `lead@acme.com` |
+   | `DOLPHIN_BOOTSTRAP_ADMIN_NAME` | `Lead` |
+
+3. When the deploy finishes, open the service's logs and find the line `the first admin can log in`. It gives the command, `dolphin login https://<service>.onrender.com`, and a one-time invite code.
+
+4. Run the command on your machine and enter the code. Then [onboard people](../../guides/admin/) as usual.
+
+</Steps>
+
+## What to know
+
+- **Cost.** The hub needs a paid instance (`starter`), because free web services have no persistent disk, and the approved knowledge lives on it as Git repositories. Add the disk (0.25 USD per GB a month) and the database (`basic-256mb`). Free Render databases expire after 30 days.
+- **One instance.** A Render disk belongs to one instance, which is what the hub needs anyway. Adding a disk also means deploys have a short downtime.
+- **The first admin.** With the `DOLPHIN_BOOTSTRAP_*` settings, the hub creates the org and its admin when it first starts, which needs no shell. It logs an invite code rather than a token: the code works once, within 7 days, so once you have used it, it is useless to anyone who reads the logs. Whenever the admin has no usable token and no pending invite, such as after the code expired unused, a restart logs a new one. Once you are logged in, you may remove the settings.
+- **Addresses.** The hub listens on the `PORT` Render gives it. Links in notices and the single sign-on callback use the service's address (`RENDER_EXTERNAL_URL`). With a custom domain, set `DOLPHIN_PUBLIC_URL` to it.
+- **Backups.** Render snapshots the disk every 24 hours and keeps each snapshot for 7 days; restore one from the service's **Disk** page. Paid databases get point-in-time recovery (3 days on the Hobby workspace plan, 7 on Pro). Restore both to about the same time: if the repositories are ahead of the database, the hub records the missing approvals when it starts.
+- **Root in the container.** Render mounts the disk owned by root, so `render.yaml` builds the image on `gcr.io/distroless/static-debian12` (setting `HUB_RUNTIME_IMAGE`), which runs as root, instead of the default unprivileged image.
+- **No shell.** The image has no shell, so Render's shell and SSH do not work with it; use the logs, and the `dolphin` CLI from your machine.
+- **Deploys.** The Blueprint deploys again on every push to its branch.
+
+Set other settings, such as [embeddings](../../guides/embeddings/), [chat notices](../notifications/) or [single sign-on](../sso/), on the service's **Environment** page.
+
+<Aside type="tip">
+Other platforms that build from a Dockerfile and set `PORT` (Railway, Fly.io, Heroku-like hosts) work the same way: give the hub a persistent volume for `DOLPHIN_DATA_DIR`, a PostgreSQL with pgvector, and the `DOLPHIN_BOOTSTRAP_*` settings.
+</Aside>

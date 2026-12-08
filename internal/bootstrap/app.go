@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,6 +29,7 @@ import (
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/app/note"
 	"github.com/manab-pr/dolphin/internal/app/port"
+	"github.com/manab-pr/dolphin/internal/domain"
 )
 
 // Version is the hub's version, set at build time with
@@ -279,11 +281,38 @@ const shutdownGrace = 15 * time.Second
 
 // Serve runs the HTTP server until ctx is cancelled, then shuts down
 // gracefully.
+// ensureFirstAdmin creates the org and admin of DOLPHIN_BOOTSTRAP_*, and
+// logs an invite while the admin cannot log in yet. A one-time invite is
+// safe to log where a token is not: it is useless once used or expired.
+func (a *App) ensureFirstAdmin(ctx context.Context) error {
+	if a.cfg.FirstAdmin == nil {
+		return nil
+	}
+	code, err := a.Access.EnsureFirstAdmin(ctx, *a.cfg.FirstAdmin)
+	if err != nil {
+		if errors.Is(err, domain.ErrInvalid) {
+			return fmt.Errorf("DOLPHIN_BOOTSTRAP_*: %w", err)
+		}
+		a.log.WarnContext(ctx, "first admin not checked", "error", err)
+		return nil
+	}
+	if code == "" {
+		return nil
+	}
+	login := "dolphin login " + cmp.Or(a.cfg.PublicURL, "<hub-url>")
+	a.log.InfoContext(ctx, "the first admin can log in: run the command and enter the code; it works once, within 7 days",
+		"admin", a.cfg.FirstAdmin.Email, "command", login, "code", code)
+	return nil
+}
+
 func (a *App) Serve(ctx context.Context) error {
 	if a.cfg.AutoMigrate {
 		if err := a.Migrate(ctx); err != nil {
 			return err
 		}
+	}
+	if err := a.ensureFirstAdmin(ctx); err != nil {
+		return err
 	}
 	// Records an approval that was committed but not recorded before the
 	// last stop, and brings the search index up to date. A failure leaves

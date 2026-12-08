@@ -47,7 +47,7 @@ services:
       # The address people reach the hub at; notices link to its web page.
       DOLPHIN_PUBLIC_URL: ${DOLPHIN_PUBLIC_URL:-}
       # Find knowledge and notes by meaning with an OpenAI-compatible
-      # embeddings API; an empty model keeps it off. See docs/operations.md.
+      # embeddings API; an empty model keeps it off. See https://manab-pr.github.io/dolphin/guides/embeddings/
       DOLPHIN_EMBEDDINGS_MODEL: ${DOLPHIN_EMBEDDINGS_MODEL:-}
       DOLPHIN_EMBEDDINGS_URL: ${DOLPHIN_EMBEDDINGS_URL:-}
       DOLPHIN_EMBEDDINGS_API_KEY: ${DOLPHIN_EMBEDDINGS_API_KEY:-}

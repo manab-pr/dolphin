@@ -1,0 +1,41 @@
+---
+title: Audit events
+description: What the audit log records, and the actions it names.
+---
+
+The audit log is append-only: the hub never updates or deletes an event. Each event records:
+
+| Field | Meaning |
+|---|---|
+| `occurred_at` | When |
+| `actor_user_id`, `token_id`, `token_kind` | Who, with which token, human or agent |
+| `action` | What, from the list below |
+| `outcome` | `ok`, or `denied` for a refusal |
+| `project_id`, `target_type`, `target_id` | What it was about |
+| `detail` | A few extra fields, such as an email, a label or the reason for a refusal |
+| `request_id` | The request's `X-Request-ID`, to match it with the logs |
+
+Org admins read it with [`GET /v1/audit`](../rest-api/#audit-log).
+
+## Actions
+
+| Action | When |
+|---|---|
+| `org.bootstrap` | The first org and admin were created |
+| `user.create` | A user was added, by an admin or by single sign-on (`via: sso`) |
+| `user.disable`, `user.enable` | A user was disabled (with `tokens_revoked`) or enabled again |
+| `project.create` | A project was created |
+| `project.access` | Someone was refused for lacking a role in a project |
+| `member.set`, `member.remove` | A role was given, changed or removed |
+| `token.issue`, `token.revoke` | A token was issued or revoked |
+| `invite.create`, `invite.revoke`, `invite.redeem` | An invite was created, revoked or used to log in |
+| `signin.code`, `signin.redeem` | A one-time sign-in code was made, or used (for the web page or `login --sso`) |
+| `sso.login` | Someone signed in with single sign-on (with the issuer and subject) |
+| `context.get` | An agent or person asked for context for a task |
+| `knowledge.search` | A search |
+| `document.read` | A document was read |
+| `note.add`, `note.dismiss` | A note was added or dismissed |
+| `proposal.create` | A change was proposed |
+| `proposal.approve`, `proposal.reject`, `proposal.withdraw` | A proposal was decided or withdrawn |
+
+Refused attempts at admin-only reads, such as `audit.list`, `invite.list` and `token.list`, are recorded as `denied`.

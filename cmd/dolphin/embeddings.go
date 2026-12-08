@@ -28,7 +28,7 @@ Ollama keeps every text on this machine; a hosted one such as OpenAI
 receives the text of your documents and notes.
 
 These commands set up local mode. A team hub is set up on the server; see
-docs/operations.md.`,
+https://manab-pr.github.io/dolphin/guides/embeddings/`,
 		Example: `  ollama pull nomic-embed-text
   dolphin embeddings set --model nomic-embed-text --url http://localhost:11434/v1
 

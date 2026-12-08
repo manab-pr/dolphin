@@ -1,0 +1,31 @@
+---
+title: The web page
+description: The hub's page for reviewing proposals in a browser, and how signing in to it works.
+---
+
+The hub serves a page for reviewing proposals at `/web/`, and `/` sends you there. Approvers list proposals across their projects, read the rationale and diff, and approve, reject or withdraw. It needs nothing to set up.
+
+```sh
+dolphin web                  # opens it, signed in as you
+dolphin web <proposal-id>    # opens one proposal
+dolphin web --print          # prints a one-time link instead of opening a browser
+```
+
+Set `DOLPHIN_PUBLIC_URL` to the address people reach the hub at, such as `https://hub.acme.com` (`hub init --domain` and Render do it for you). [Chat notices](../notifications/) then link to each proposal's page.
+
+## Signing in
+
+- **With `dolphin web`.** The CLI asks the hub for a sign-in code with your own human token and opens the page with it. The code works once, for two minutes, and is kept only in the hub's memory; a restart forgets it. Agent tokens and tokens limited to one project cannot make one.
+- **With single sign-on.** If the hub has [single sign-on](../sso/), the sign-in page shows **Sign in with single sign-on**.
+- **With an invite code.** The sign-in form also takes an invite code, so someone can start reviewing without installing the CLI.
+
+A session is a human token labelled `web session`, valid for 12 hours. `dolphin token list` shows it and `dolphin token revoke` ends it. **Sign out** revokes it.
+
+## Why it is safe
+
+- Opening a sign-in link only shows a **Continue** button, so link previews and mail scanners cannot use the code up.
+- The token is kept in an HttpOnly, SameSite=Lax cookie for `/web/`. It is marked Secure when the request came over HTTPS, when the proxy says so with `X-Forwarded-Proto: https` (Caddy in the Compose file does), or when `DOLPHIN_PUBLIC_URL` starts with `https://`.
+- Forms refuse cross-site requests. The page has no JavaScript, its Content-Security-Policy allows nothing but its own style sheet, and it cannot be framed. Responses are not cached.
+- After sign-in, it only ever sends you to a page under `/web/`, so a crafted link cannot send you elsewhere.
+
+Serve the hub over HTTPS for anyone but yourself, as with the CLI.

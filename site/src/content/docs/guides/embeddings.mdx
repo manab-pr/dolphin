@@ -1,0 +1,64 @@
+---
+title: Search by meaning
+description: Add an embedding model so agents find knowledge by meaning as well as by words.
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+By default, search and `get_context` match words. With an embedding model, dolphin also finds sections and notes by meaning, so "how do we ship?" finds the deploy runbook, and merges both rankings. No model is required; this is optional.
+
+Any OpenAI-compatible embeddings API works:
+
+| | Model | URL | Where text goes |
+|---|---|---|---|
+| OpenAI | `text-embedding-3-small` | empty (OpenAI's) | OpenAI; needs an API key |
+| Ollama | `nomic-embed-text` | `http://localhost:11434/v1` | Nowhere: your own machine |
+| vLLM, LM Studio, llama.cpp, others | the model's name | the server's `/v1` address | That server |
+
+## Turn it on
+
+<Tabs>
+<TabItem label="Local mode">
+
+```sh
+ollama pull nomic-embed-text
+dolphin embeddings set --model nomic-embed-text --url http://localhost:11434/v1
+
+# or OpenAI
+DOLPHIN_EMBEDDINGS_API_KEY=sk-... dolphin embeddings set --model text-embedding-3-small
+```
+
+`set` tries the API before saving it, embeds everything, and keeps the settings in `~/.dolphin/embeddings.json` (mode 0600). `dolphin embeddings status` shows what is in use, `dolphin embeddings sync` embeds anything missing, and `dolphin embeddings off` goes back to keywords.
+
+</TabItem>
+<TabItem label="Team hub">
+
+Set these on the hub (`.env`, or the service's environment on Render), then restart it:
+
+```sh
+DOLPHIN_EMBEDDINGS_MODEL=text-embedding-3-small
+DOLPHIN_EMBEDDINGS_URL=                     # empty for OpenAI
+DOLPHIN_EMBEDDINGS_API_KEY=sk-...
+```
+
+For Ollama on the same server as Docker Compose, use `http://host.docker.internal:11434/v1`. `dolphin hub init` takes the same settings as `--embeddings-model`, `--embeddings-url` and `--embeddings-key`.
+
+</TabItem>
+</Tabs>
+
+## How it behaves
+
+- The hub logs whether the API answers, embeds every approved section and active note in the background, and from then on embeds new ones within seconds.
+- Each text is embedded once per model. Changing the model embeds everything again and removes the old vectors.
+- Until a text is embedded, and whenever the API fails, search uses keywords alone. It never fails because of embeddings.
+- Matches by meaning far below the best one are left out, so a question nothing answers does not fill an agent's context.
+
+<Aside type="caution">
+With a hosted model, the text of every document, note and search goes to that provider. Use a local model if that is not acceptable.
+</Aside>
+
+## Choosing a model
+
+`task eval` in the repository measures search quality on a fixed set of questions: recall@5 and MRR, with keywords alone and, when `DOLPHIN_EVAL_EMBEDDINGS_MODEL` (and `_URL`, `_API_KEY`) are set, with that model. Use it to compare models before you choose one.
+
+Vectors are stored in PostgreSQL with [pgvector](https://github.com/pgvector/pgvector) on a hub, and in SQLite in local mode.

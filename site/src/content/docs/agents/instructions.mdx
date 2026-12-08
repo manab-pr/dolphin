@@ -1,0 +1,36 @@
+---
+title: Agent instructions
+description: The few lines that tell an agent when to call dolphin's tools.
+---
+
+Tools are only useful if the agent calls them at the right time. Without instructions, agents often forget to ask for context.
+
+## Add them
+
+In each repository, once:
+
+```sh
+dolphin connect --instructions
+```
+
+It adds the text below to `AGENTS.md` and `CLAUDE.md` in the current directory, between `<!-- dolphin:begin -->` and `<!-- dolphin:end -->` markers, so a second run updates it in place. Commit both files. You can also paste it into a Cursor rule or any agent's instructions by hand.
+
+## The text
+
+```markdown
+## Shared engineering context (dolphin MCP server)
+
+- Before starting any task, call `get_context` with a one-sentence description of the task. Follow the approved documents it returns; cite them by their citation when you rely on them.
+- Approved documents are canonical. Notes are unverified: check them before relying on them. If they conflict, approved documents win.
+- When you learn something other developers' agents should know (a gotcha, a fact about a system, a decision made in this conversation), call `add_note` with one short, self-contained fact.
+- When an approved document is wrong or missing, call `propose_change`. For an update, read the document with `get_document` first and pass its `version` as `base_version`. Tell the user that a human must approve it.
+- Never put secrets, credentials or customer data in notes or proposals.
+```
+
+## Why each line
+
+- **`get_context` first** puts pinned documents and the relevant sections in front of the agent before it makes choices.
+- **Citations** let you see exactly which version of which document an agent relied on.
+- **Notes are hints** so one agent's mistaken belief does not become a rule for everyone.
+- **`base_version`** lets the hub refuse a stale update instead of silently undoing someone else's change.
+- **No secrets** because what the hub stores reaches every agent, and their model providers.

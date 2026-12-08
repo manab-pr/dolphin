@@ -1,0 +1,54 @@
+# Render Blueprint: the dolphin hub with a Render Postgres database.
+# See https://manab-pr.github.io/dolphin/hub/render/
+#
+# The hub keeps approved knowledge as Git repositories on a persistent
+# disk, so it needs a paid instance: free web services have no disk and
+# would lose the knowledge at every deploy. Run one instance only.
+services:
+  - type: web
+    name: dolphin-hub
+    runtime: docker
+    dockerfilePath: ./deploy/Dockerfile
+    dockerContext: .
+    plan: starter
+    numInstances: 1
+    healthCheckPath: /healthz
+    autoDeploy: true
+    disk:
+      name: dolphin-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      # Render mounts the disk owned by root, so the hub runs as root in
+      # its container to write there. Render passes this to the build.
+      - key: HUB_RUNTIME_IMAGE
+        value: gcr.io/distroless/static-debian12
+      - key: DOLPHIN_DATABASE_URL
+        fromDatabase:
+          name: dolphin-db
+          property: connectionString
+      - key: DOLPHIN_DATA_DIR
+        value: /data
+      - key: DOLPHIN_LOG_FORMAT
+        value: json
+      # The first org and its admin. At the first start the hub creates
+      # them and logs a one-time invite code for the admin; see the docs.
+      - key: DOLPHIN_BOOTSTRAP_ORG_SLUG
+        sync: false
+      - key: DOLPHIN_BOOTSTRAP_ORG_NAME
+        sync: false
+      - key: DOLPHIN_BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: DOLPHIN_BOOTSTRAP_ADMIN_NAME
+        sync: false
+      # DOLPHIN_PUBLIC_URL defaults to the service's onrender.com address
+      # (RENDER_EXTERNAL_URL); set it when you add a custom domain.
+
+databases:
+  - name: dolphin-db
+    plan: basic-256mb
+    postgresMajorVersion: "17"
+    databaseName: dolphin
+    user: dolphin
+    # Reachable only from Render services in the same region.
+    ipAllowList: []

@@ -1,0 +1,25 @@
+---
+title: What not to share
+description: What belongs in the hub, what does not, and where the text goes.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+## Never put these in notes or documents
+
+- **Secrets.** No passwords, API keys, tokens or private keys. Write "the key is in Vault at `payments/sandbox`", not the key.
+- **Customer data.** No personal data, records or logs from production.
+
+Agents are told this in their [instructions](../../agents/instructions/), but people should know it too.
+
+## Where text goes
+
+The hub runs on your infrastructure, and so does local mode. But:
+
+- **Whatever the hub sends to an agent goes to that agent's model**, which for Claude Code, Codex and Cursor runs at that vendor. Give a project only the people and agents whose access is acceptable that way.
+- **With a hosted embedding model**, the text of every document, note and search goes to that provider. A local model such as Ollama keeps it on your machine.
+- **Chat notices** name people and documents and quote the reason, up to 300 characters. The `json` format also carries email addresses.
+
+<Aside type="tip">
+Keep each project's members to the people who need it. A token can be limited to one project, and `dolphin connect -p <project>` does that for your agents.
+</Aside>
