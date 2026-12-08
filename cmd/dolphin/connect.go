@@ -400,7 +400,7 @@ const (
 )
 
 // agentInstructions tells an agent when to use the hub's tools. It matches
-// docs/agents.md.
+// the documentation site's agents/instructions page.
 const agentInstructions = `## Shared engineering context (dolphin MCP server)
 
 - Before starting any task, call ` + "`get_context`" + ` with a one-sentence description of the task. Follow the approved documents it returns; cite them by their citation when you rely on them.

@@ -1,5 +1,5 @@
 # Render Blueprint: the dolphin hub with a Render Postgres database.
-# See docs/operations.md, "Run it on Render".
+# See https://manab-pr.github.io/dolphin/hub/render/
 #
 # The hub keeps approved knowledge as Git repositories on a persistent
 # disk, so it needs a paid instance: free web services have no disk and

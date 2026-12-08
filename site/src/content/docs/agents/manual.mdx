@@ -1,0 +1,107 @@
+---
+title: Set up by hand
+description: Configure Claude Code, Codex, Cursor, Antigravity or any MCP client without dolphin connect.
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+`dolphin connect` does all of this for you. Use this page for clients it does not support, or to configure a whole team from the repository.
+
+## 1. Get an agent token
+
+Each developer needs an agent token of their own, so the audit log shows whose agent did what.
+
+```sh
+dolphin login https://hub.example.com    # once
+dolphin token issue --kind agent --label "alice laptop claude-code" --project core --days 90
+```
+
+Keep the printed `dph_...` secret in your shell profile or password manager as `DOLPHIN_TOKEN_AGENT`. Do not commit it. Limiting it to one project (`--project`) means the agent never needs to name the project.
+
+## 2. Add the server
+
+The endpoint is `<hub-url>/mcp`: streamable HTTP, with `Authorization: Bearer <token>`.
+
+<Tabs>
+<TabItem label="Claude Code">
+
+For yourself:
+
+```sh
+claude mcp add --transport http dolphin https://hub.example.com/mcp \
+  --header "Authorization: Bearer $DOLPHIN_TOKEN_AGENT"
+```
+
+For the whole team, commit `.mcp.json` at the repository's root; each developer sets `DOLPHIN_TOKEN_AGENT` in their environment:
+
+```json
+{
+  "mcpServers": {
+    "dolphin": {
+      "type": "http",
+      "url": "https://hub.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${DOLPHIN_TOKEN_AGENT}" }
+    }
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Codex">
+
+In `~/.codex/config.toml`, or `.codex/config.toml` in a trusted project:
+
+```toml
+[mcp_servers.dolphin]
+url = "https://hub.example.com/mcp"
+bearer_token_env_var = "DOLPHIN_TOKEN_AGENT"
+```
+
+Or: `codex mcp add dolphin --url https://hub.example.com/mcp --bearer-token-env-var DOLPHIN_TOKEN_AGENT`.
+
+`DOLPHIN_TOKEN_AGENT` must be set where Codex starts. The read tools are marked read-only, so Codex runs them without asking. It asks before `add_note` and `propose_change`; in `codex exec`, where it cannot ask, those calls are refused.
+
+</TabItem>
+<TabItem label="Cursor">
+
+In `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global):
+
+```json
+{
+  "mcpServers": {
+    "dolphin": {
+      "url": "https://hub.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${env:DOLPHIN_TOKEN_AGENT}" }
+    }
+  }
+}
+```
+
+Set `DOLPHIN_TOKEN_AGENT` where Cursor can see it (your shell profile), then restart Cursor.
+
+</TabItem>
+<TabItem label="Antigravity">
+
+```sh
+agy mcp add --header "Authorization: Bearer $DOLPHIN_TOKEN_AGENT" dolphin https://hub.example.com/mcp
+```
+
+This configures both the `agy` CLI and the Antigravity editor. `agy` asks before it runs an MCP tool; in print mode (`agy -p`), where it cannot ask, add an allow rule for the `dolphin` server in its settings, or run it interactively.
+
+</TabItem>
+<TabItem label="Other clients">
+
+Any MCP client with streamable HTTP works. Send `Authorization: Bearer <token>` on every request. The hub is stateless, so there is no session to keep. The tools are listed in the [MCP tools reference](../../reference/mcp/).
+
+A client that only speaks standard input and output can run `dolphin mcp` in [local mode](../../guides/local-mode/).
+
+</TabItem>
+</Tabs>
+
+## 3. Tell the agent to use it
+
+Add the [agent instructions](../instructions/).
+
+<Aside type="caution">
+Whatever the hub returns goes into the agent's model, which for hosted agents runs at that vendor. Only give agents access to projects whose content may leave your infrastructure that way.
+</Aside>

@@ -1,0 +1,78 @@
+---
+title: Concepts
+description: Orgs, projects, documents, notes, proposals, pinning, citations, roles and tokens.
+---
+
+## Orgs and projects
+
+An **org** is a company or team on a hub. It has people and **projects**. A project is a body of knowledge with its own members, such as `core` or `payments`. Every document, note and proposal belongs to one project. For conventions every project shares, create a shared project such as `eng` and make everyone a reader.
+
+Local mode has one org, one person and one project, `default`.
+
+## Approved documents
+
+The canonical knowledge: architecture, decisions, conventions, runbooks and references. Each is a Markdown file in the org's Git repository, with a little front matter: an id, title, type, owner, tags and whether it is pinned. See [Knowledge repository format](../../reference/repository/).
+
+| Type | For |
+|---|---|
+| `architecture` | how the system is built |
+| `decision` | a decision and its reasons |
+| `convention` | a rule everyone follows |
+| `runbook` | how to operate something |
+| `reference` | anything else worth keeping |
+
+Documents change only through approved proposals. Every version is kept, and `dolphin doc <path> --revision <commit>` shows any earlier one.
+
+### Pinning
+
+A **pinned** document is sent to every agent at the start of every task, in full. Pin the few things nobody should ever miss, such as the error-handling convention. Everything else is found by search.
+
+### Citations
+
+Every document and section an agent receives comes with a **citation**, such as `projects/core/runbooks/deploy.md@9d51a7ac`: the file and the exact commit. You can always see what an agent was told.
+
+## Notes
+
+A **note** is a short, unverified fact that someone or some agent learned. Anyone with the contributor role adds one, and every agent in the project sees it at once, marked unverified. Notes are hints to check, never rules; where a note and a document disagree, the document wins.
+
+A note can be **dismissed** when it is wrong or stale (by its author, or by an approver), or **promoted**: a proposal made from it becomes a document, and when that is approved the note is marked promoted and agents see only the document.
+
+## Proposals
+
+A **proposal** is a suggested create, update or delete of a document, with a rationale. Contributors and agents propose; approvers approve or reject (with a reason); the proposer may withdraw.
+
+- **Base version.** An update or delete names the version it was based on. If the document changed since, approval fails with a conflict instead of silently undoing the other change.
+- **Self-approval.** By default nobody approves their own proposal, including proposals their own agents made. A project with a single maintainer can allow it.
+- **Approval commits.** Approving commits the change to Git with the proposer as author and the approver as committer.
+
+## Context
+
+`get_context` assembles what an agent needs for a task: pinned documents first, then the best-matching sections of other documents, then matching notes, within a size budget (4,000 tokens by default). What matched but did not fit is listed as omitted, so the agent can fetch it. Search ranks sections by words and, with [an embedding model](../../guides/embeddings/), also by meaning.
+
+## Roles
+
+Each person has a role in each project. Each role includes the ones before it.
+
+| Role | Typical person | Can |
+|---|---|---|
+| reader | anyone who needs the knowledge | read documents, notes and proposals |
+| contributor | developers | also add notes and propose changes |
+| approver | tech leads, owners of an area | also approve and reject proposals |
+| admin | whoever manages the project | also manage the project's members |
+
+An **org admin** can do everything in every project, and manages people, invites and tokens for the org.
+
+## Tokens
+
+Everything authenticates with a bearer token, `dph_...`. There are two kinds:
+
+- A **human token** is a person's own, used by the CLI and the web page. Only human tokens approve, reject, dismiss other people's notes, manage people or issue tokens.
+- An **agent token** is for one agent on one machine. It acts as its owner, with their role, but can never approve. `dolphin connect` gives each agent its own, labelled with the machine and agent, so the audit log shows which agent did what and you can revoke one without touching the others.
+
+A token can be limited to one project, and can expire. Only its SHA-256 hash is stored.
+
+People get their first human token by [logging in](../../guides/admin/#add-a-person) with an invite code, a one-time sign-in code or [single sign-on](../../hub/sso/).
+
+## Audit log
+
+Every change, every decision, every refusal and every read by an agent is written to the audit log, with who did it, with which token, and the request id. Org admins read it with `GET /v1/audit`. See [Audit events](../../reference/audit/).

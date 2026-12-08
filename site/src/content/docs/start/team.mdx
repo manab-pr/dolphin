@@ -1,0 +1,70 @@
+---
+title: 'Quick start: for a team'
+description: Run a hub, invite people, and connect everyone's agents.
+---
+
+import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+A team shares one **hub**: a server holding the approved knowledge, notes, proposals, people and tokens. Everyone's CLI and agents talk to it over HTTPS.
+
+## 1. Start the hub
+
+<Tabs>
+<TabItem label="Your own server">
+
+On a server with Docker and the Compose plugin:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | sh
+dolphin hub init --domain hub.acme.com --acme-email ops@acme.com
+```
+
+It asks for the org's name and the first admin, writes a deployment directory with generated secrets, starts PostgreSQL, the hub and HTTPS, and prints the admin's token. Details: [Self-host with hub init](../../hub/self-host/).
+
+</TabItem>
+<TabItem label="Render">
+
+Create a Blueprint from the repository's `render.yaml`. Render builds the hub, adds a database and a disk, and serves it at `https://<service>.onrender.com`. The first admin's login code is in the logs. Details: [Deploy on Render](../../hub/render/).
+
+</TabItem>
+</Tabs>
+
+## 2. Log in as the admin
+
+On your own machine, with the token (or the code, on Render) the hub gave you:
+
+```sh
+dolphin login https://hub.acme.com
+```
+
+## 3. Create a project and invite people
+
+```sh
+dolphin project create core --name "Core"
+dolphin invites add alice@acme.com --name "Alice" -p core --role contributor
+```
+
+`invites add` prints a one-time code. Send it to Alice privately with the hub's address. Roles are reader, contributor, approver and admin; see [Concepts](../concepts/#roles).
+
+<Aside>
+With [single sign-on](../../hub/sso/), people log in with their company account instead: `dolphin login --sso https://hub.acme.com`.
+</Aside>
+
+## 4. Everyone connects
+
+On each developer's machine:
+
+<Steps>
+
+1. Install the CLI: `curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | sh`
+2. Log in with the code: `dolphin login https://hub.acme.com`
+3. Connect their agents: `dolphin connect`
+4. In each repository, once: `dolphin connect --instructions`, then commit `AGENTS.md` and `CLAUDE.md`.
+
+</Steps>
+
+## 5. Fill it and review
+
+Write the first documents (`dolphin push`), pin the ones every task needs, and let approvers review what agents propose with `dolphin review` or in a browser with `dolphin web`. Approvers can get [chat notices](../../hub/notifications/) when something waits.
+
+Next: [Daily workflow](../../guides/workflow/) and [Reviewing proposals](../../guides/review/).

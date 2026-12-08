@@ -1,0 +1,38 @@
+---
+title: Chat notifications
+description: Post to a chat channel when a proposal waits for review or is decided.
+---
+
+The hub can post to a chat channel when a proposal waits for review, and again when it is approved, rejected or withdrawn. Create an incoming webhook for the channel, then set it on the hub (`.env`, then `docker compose up -d`; or the service's environment on Render):
+
+```sh
+DOLPHIN_NOTIFY_WEBHOOK_URL=https://hooks.slack.com/services/...
+DOLPHIN_NOTIFY_WEBHOOK_FORMAT=slack
+```
+
+| Format | For |
+|---|---|
+| `slack` (default) | Slack incoming webhooks; also Mattermost, Rocket.Chat and Google Chat, which take the same `{"text": ...}` |
+| `discord` | A Discord channel webhook. Mentions such as `@everyone` are turned off. |
+| `teams` | A Microsoft Teams workflow that posts webhook requests to a channel (an Adaptive Card) |
+| `json` | Your own service: the event, with the proposal's id, kind, path, title, status, rationale, review note, the person's name and email, and a `url` to the proposal's page |
+
+An example:
+
+> Dev proposes to update errors.md (Errors) in core, through an agent. It waits for review.
+> Why: Handlers return 422 for validation errors.
+> Review it: https://hub.acme.com/web/proposals/01a2…
+
+A notice names the person, the document, the project and the reason, quoted up to 300 characters. It ends with a link to the proposal on the [web page](../web/) when `DOLPHIN_PUBLIC_URL` is set, or else with `dolphin review <id>`.
+
+## Privacy and safety
+
+- The chat formats carry no email address and no document text; the `json` format carries email addresses.
+- Text is escaped, so a rationale cannot ping a channel.
+- Treat the webhook URL as a secret: anyone with it can post to the channel. The hub never logs it, only its host.
+
+## Delivery
+
+Notices are best effort. The hub sends them in the background and retries a failure (a network error, 429 or 5xx) up to three times over about half a minute. It drops a notice if the service still fails, if more than 256 are waiting, or if the hub stops before sending it; at shutdown it tries to send what is queued for up to 10 seconds. The action itself never fails because of a notice, and `dolphin proposals` stays the complete list.
+
+One webhook serves the whole hub: every org and project posts to it.

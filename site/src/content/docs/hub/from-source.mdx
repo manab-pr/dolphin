@@ -1,0 +1,35 @@
+---
+title: Run from source
+description: Build and run the hub's stack from the repository while developing.
+---
+
+You need Docker and [Task](https://taskfile.dev). `task up` adds `deploy/docker-compose.build.yml`, which builds the images instead of pulling them:
+
+```sh
+git clone https://github.com/manab-pr/dolphin && cd dolphin
+cp .env.example .env          # set POSTGRES_PASSWORD (letters and digits only)
+task up                       # hub on 127.0.0.1:8080, PostgreSQL internal only
+task bootstrap ORG=acme ORG_NAME="Acme" EMAIL=you@acme.com NAME="You"
+```
+
+`task bootstrap` prints the admin's token. Log in with it:
+
+```sh
+go run ./cmd/dolphin login http://127.0.0.1:8080
+```
+
+Other tasks:
+
+| Task | Does |
+|---|---|
+| `task build` | builds `bin/hub` and `bin/dolphin` |
+| `task backup`, `task restore DB=... DATA=...` | back up and restore, as `backup.sh` and `restore.sh` |
+| `task check` | lint and every test against a throwaway PostgreSQL, as CI does |
+
+Without Docker, run the `hub` binary against your own PostgreSQL with pgvector:
+
+```sh
+DOLPHIN_DATABASE_URL=postgres://... DOLPHIN_DATA_DIR=./data go run ./cmd/hub serve
+```
+
+See [Contributing](../../project/contributing/) for the development workflow.

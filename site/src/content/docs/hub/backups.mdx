@@ -1,0 +1,42 @@
+---
+title: Backups and recovery
+description: What to back up, how to restore, and how the hub stays consistent.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Back up both parts together:
+
+- **PostgreSQL** holds people, tokens, proposals, notes, the audit log, the search index and its vectors.
+- **The data directory** holds the approved knowledge as Git repositories, the source of truth for documents.
+
+## With hub init
+
+In the deployment directory:
+
+```sh
+./backup.sh                                   # writes to backups/
+./restore.sh backups/dolphin-<stamp>.sql.gz backups/dolphin-<stamp>-data.tar.gz
+```
+
+From the repository, `task backup` and `task restore DB=... DATA=...` run the same scripts. Copy backups off the server, for example with a nightly cron job running `./backup.sh` and then `rsync`. Back up `.env` too, somewhere safe: it holds the database password.
+
+The backup dumps the database first and then copies the repositories, so on restore the repositories can only be ahead; the hub records any approval it finds in the history and rebuilds the search index when it starts.
+
+## On Render
+
+Render snapshots the disk every 24 hours and keeps each snapshot for 7 days; restore one from the service's **Disk** page. Paid databases get point-in-time recovery. Restore both to about the same time. See [Deploy on Render](../render/#what-to-know).
+
+## In local mode
+
+Back up the whole `~/.dolphin` directory, or your `DOLPHIN_HOME`.
+
+<Aside type="tip">
+Test a restore before you need one.
+</Aside>
+
+## Consistency and recovery
+
+Every approval commits to the org's repository first, then records the approval and updates the index in one database transaction. If the hub stops between the two, the commit names its proposal (a `Proposal-ID` trailer), and the hub records the approval the next time it reconciles: at startup, every minute, and before every approval.
+
+You can lose the whole search index, and the hub rebuilds it from the repositories. Losing the repositories loses documents; losing the database loses people, tokens, proposals and notes. Hence: back up both.

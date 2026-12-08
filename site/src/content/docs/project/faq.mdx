@@ -1,0 +1,44 @@
+---
+title: FAQ
+description: Common questions about dolphin.
+---
+
+## Does dolphin need a language model?
+
+No. It stores, ranks and governs text. An optional [embedding model](../../guides/embeddings/), local or hosted, lets it find knowledge by meaning as well as by words.
+
+## Where does my data go?
+
+To your own server (or your own machine in local mode). But what the hub sends to an agent goes to that agent's model provider, and with a hosted embedding model, text goes to that provider too. See [What not to share](../../guides/data/).
+
+## How is this different from an AGENTS.md file?
+
+`AGENTS.md` is one file per repository that nobody reviews and agents cannot safely improve. dolphin holds the knowledge once for the whole team, versioned, reviewed by people, searchable, and assembled per task within a size budget. It still uses a few lines of `AGENTS.md` to tell agents to ask it; see [Agent instructions](../../agents/instructions/).
+
+## Can agents change approved knowledge?
+
+They can propose changes. Only a person with the approver role, using a human token, can approve them, and by default nobody approves their own proposal.
+
+## Which agents does it work with?
+
+Claude Code, Codex, Cursor and Antigravity are configured by `dolphin connect`. Any client that speaks MCP over streamable HTTP, or over standard input and output in local mode, works by hand. See [Set up by hand](../../agents/manual/).
+
+## Can I run it without Docker?
+
+Yes. Local mode needs only the `dolphin` binary. A hub is the `hub` binary and PostgreSQL with pgvector, which you can run however you like; see [Run a hub](../../hub/overview/).
+
+## Can I run several hub instances?
+
+Not yet. Run one: the knowledge repositories live on its disk and writes are serialised in the process. [Architecture](../architecture/#replacing-a-provider) describes what replacing that would take.
+
+## How much does it cost?
+
+dolphin is free and open source. Running a hub costs what its server costs: any small machine with Docker, or about 13 USD a month on [Render](../../hub/render/). Local mode costs nothing.
+
+## Can several orgs share one hub?
+
+Yes. Each org has its own people, projects and repository. Single sign-on and chat notices are configured once for the whole hub.
+
+## How do I move from local mode to a team hub?
+
+Log in to the hub and run `dolphin connect` again. There is no import yet: propose the documents you want to keep. See [Local mode](../../guides/local-mode/#moving-to-a-team-hub-later).

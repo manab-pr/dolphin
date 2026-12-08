@@ -1,0 +1,51 @@
+---
+title: Local mode
+description: dolphin on one machine, with no server. Where data lives, how agents start it, and moving to a team hub.
+---
+
+import { Aside, FileTree } from '@astrojs/starlight/components';
+
+You do not need a hub to use dolphin alone. In local mode it keeps everything in `~/.dolphin`, and each agent starts `dolphin mcp` itself. Set it up with the [quick start](../../start/solo/).
+
+## What you get
+
+- **Agents share knowledge.** What one agent learns (`add_note`), the others see on their next `get_context`.
+- **Agents propose; you approve.** Changes to approved documents wait for you: `dolphin proposals`, `dolphin review <id>`, then `dolphin approve <id>`. You may approve your own proposals; agents never can.
+- **Every command works.** Without `DOLPHIN_URL` or a saved login, `dolphin` uses the local store, and there is only one project, so `-p` is never needed.
+
+## Where data lives
+
+<FileTree>
+- ~/.dolphin/
+  - knowledge/ approved documents, a Git repository
+  - dolphin.db people, tokens, proposals, notes, index (SQLite)
+  - credentials.json your token and each agent's (mode 0600)
+  - embeddings.json embedding settings, if any (mode 0600)
+</FileTree>
+
+Back up the whole directory. To keep it elsewhere, set `DOLPHIN_HOME` (or pass `--home`) before `dolphin init` and `dolphin connect`.
+
+## How agents start it
+
+`dolphin connect` adds a command, `dolphin mcp --agent <name>`, to each agent. The agent starts it over standard input and output when it needs it; there is no server to keep running and no token to handle. If you move or reinstall the `dolphin` binary, run `dolphin connect` again so the agents find it.
+
+Several agents can run at once: they share the store safely. SQLite takes a write lock per transaction, Git commits are serialised with a lock file, and every process keeps the search index in step with the repository.
+
+## Search by meaning
+
+Optional. With [Ollama](https://ollama.com), nothing leaves your machine:
+
+```sh
+ollama pull nomic-embed-text
+dolphin embeddings set --model nomic-embed-text --url http://localhost:11434/v1
+```
+
+See [Search by meaning](../embeddings/).
+
+## Moving to a team hub later
+
+Run `dolphin login <hub-url>` with an invite code, then `dolphin connect` again. Local mode's data stays where it is; commands use the hub while you are logged in. There is no import yet: push the documents you want to keep to the hub as proposals.
+
+<Aside>
+`dolphin logout` forgets the hub, and commands go back to the local store.
+</Aside>

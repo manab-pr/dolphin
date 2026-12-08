@@ -1,0 +1,30 @@
+---
+title: Upgrading
+description: Move a hub to a new version.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Read the [release notes](https://github.com/manab-pr/dolphin/releases) first, and [back up](../backups/).
+
+## With hub init
+
+In the deployment directory, set `DOLPHIN_VERSION` in `.env` to the new version, then:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+The hub applies schema migrations when it starts (`DOLPHIN_AUTO_MIGRATE`, on by default). To migrate separately, turn that off and run `hub migrate` before starting the new version.
+
+## On Render
+
+The Blueprint builds from its branch and deploys on every push. Upgrade by updating the branch it follows.
+
+## The CLI
+
+Run the install script again, or set `DOLPHIN_VERSION` to pick a version. Keep the CLI and the hub on the same version where you can.
+
+<Aside>
+The hub needs PostgreSQL with pgvector. The Compose file runs `pgvector/pgvector:pg17-trixie`, PostgreSQL 17 with pgvector on the same Debian release as `postgres:17`, so an existing data volume from `postgres:17` opens unchanged. With your own PostgreSQL, install pgvector, or have an administrator run `create extension vector;` in the hub's database before upgrading.
+</Aside>

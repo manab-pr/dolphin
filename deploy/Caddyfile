@@ -2,7 +2,7 @@
 #
 # DOLPHIN_TLS=internal (the default) uses Caddy's own certificate
 # authority, for a hub on a private network. Clients must trust Caddy's
-# root certificate; see docs/operations.md.
+# root certificate; see https://manab-pr.github.io/dolphin/hub/self-host/
 #
 # For a public DNS name, set DOLPHIN_TLS to an email address instead, and
 # Caddy gets a certificate from Let's Encrypt.

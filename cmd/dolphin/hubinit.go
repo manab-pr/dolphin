@@ -341,7 +341,7 @@ On your own machine:
 	case s.domain == "":
 		fmt.Fprintf(&b, "The hub answers on this machine only. Give --domain to serve other machines over HTTPS.\n")
 	case s.acmeEmail == "":
-		fmt.Fprintf(&b, "HTTPS uses a private certificate authority. Clients must trust its root certificate; see docs/operations.md.\n")
+		fmt.Fprintf(&b, "HTTPS uses a private certificate authority. Clients must trust its root certificate; see https://manab-pr.github.io/dolphin/hub/self-host/#a-private-certificate-authority\n")
 	default:
 		fmt.Fprintf(&b, "HTTPS uses a Let's Encrypt certificate. %s must resolve to this server, and port %d must be reachable.\n", s.domain, s.httpsPort)
 	}
@@ -429,7 +429,7 @@ DOLPHIN_EMBEDDINGS_API_KEY=%s
 # DOLPHIN_NOTIFY_WEBHOOK_FORMAT=slack
 
 # Single sign-on with OpenID Connect. Register <DOLPHIN_PUBLIC_URL>/web/sso/callback
-# as the redirect URI at your provider; see docs/operations.md.
+# as the redirect URI at your provider; see https://manab-pr.github.io/dolphin/hub/sso/
 # DOLPHIN_OIDC_ISSUER=https://acme.okta.com
 # DOLPHIN_OIDC_CLIENT_ID=
 # DOLPHIN_OIDC_CLIENT_SECRET=

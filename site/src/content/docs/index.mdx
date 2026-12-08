@@ -1,0 +1,132 @@
+---
+title: dolphin
+description: Shared, governed engineering context for every AI agent on your team. Approved knowledge in Git, notes that spread at once, and context assembled for each task, over MCP.
+template: splash
+hero:
+  title: One source of truth for every AI agent on your team
+  tagline: dolphin is a self-hosted context hub. Your team's conventions, decisions and runbooks live in Git, every change is approved by a person, and Claude Code, Codex, Cursor and any MCP client get exactly the context a task needs.
+  image:
+    file: ../../assets/logo.svg
+  actions:
+    - text: Get started
+      link: start/introduction/
+      icon: right-arrow
+    - text: Install
+      link: start/install/
+      variant: secondary
+    - text: View on GitHub
+      link: https://github.com/manab-pr/dolphin
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid, Tabs, TabItem, LinkCard } from '@astrojs/starlight/components';
+
+<div class="landing-install">
+
+<Tabs syncKey="mode">
+<TabItem label="On your own">
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | sh
+dolphin init       # a private store in ~/.dolphin, no server
+dolphin connect    # adds it to Claude Code, Codex, Cursor and Antigravity
+```
+
+</TabItem>
+<TabItem label="For a team">
+
+```sh
+# on a server with Docker
+dolphin hub init --domain hub.acme.com --acme-email ops@acme.com
+
+# on each developer's machine
+dolphin login https://hub.acme.com   # with the invite code an admin sent
+dolphin connect
+```
+
+</TabItem>
+</Tabs>
+
+</div>
+
+<div class="landing-section">
+
+## Why dolphin
+
+<p class="lead">Every developer's agent learns the same lessons over and over, and each one follows its own idea of your conventions. dolphin gives them one shared, reviewed memory.</p>
+
+<CardGrid>
+	<Card title="Approved knowledge, in Git" icon="document">
+		Architecture, decisions, conventions and runbooks are Markdown files in a Git repository. Every change is a proposal a person approves, so you get history, diffs and reverts for free, and every answer carries a citation to the exact version.
+	</Card>
+	<Card title="Notes that spread at once" icon="comment">
+		When an agent learns something ("the staging database resets on Sundays"), it shares a note. Every other agent sees it on its next task, marked unverified, until a person promotes it into approved knowledge.
+	</Card>
+	<Card title="Context assembled per task" icon="puzzle">
+		Before a task, an agent asks for context and gets the pinned documents, the best-matching approved sections and the relevant notes, ranked and cut to a size budget.
+	</Card>
+	<Card title="Agents propose, people approve" icon="approve-check-circle">
+		Agents have their own tokens and can read, add notes and propose changes, but never approve. Approvers review diffs in the CLI or the web page; nobody approves their own change by default.
+	</Card>
+	<Card title="Access control and audit" icon="padlock">
+		Orgs, projects and roles, invite codes, single sign-on, separate human and agent tokens, and an audit log of every change and every read.
+	</Card>
+	<Card title="Runs anywhere, costs nothing" icon="server">
+		One Go binary and PostgreSQL for a team, or the `dolphin` binary alone for one person. No model is required; add an embedding model, local or hosted, to search by meaning.
+	</Card>
+</CardGrid>
+
+</div>
+
+<div class="landing-section">
+
+## Works with the agents you use
+
+<p class="lead">dolphin speaks the Model Context Protocol. `dolphin connect` configures these for you; any other MCP client works by hand.</p>
+
+<div class="agents-row">
+	<span>Claude Code</span>
+	<span>Codex</span>
+	<span>Cursor</span>
+	<span>Antigravity</span>
+	<span>any MCP client</span>
+</div>
+
+</div>
+
+<div class="landing-section">
+
+## How it works
+
+<CardGrid>
+	<Card title="1. Ask" icon="magnifier">
+		An agent calls `get_context` with its task and gets pinned documents, matching sections and notes, each with a citation.
+	</Card>
+	<Card title="2. Share" icon="comment-alt">
+		What it learns along the way, it shares with `add_note`. Every agent on the team sees it next time.
+	</Card>
+	<Card title="3. Propose" icon="pencil">
+		When a document is wrong or missing, it calls `propose_change` with the new text and the reason.
+	</Card>
+	<Card title="4. Approve" icon="approve-check">
+		A person reviews the diff and approves. The change is committed to Git and every agent follows it from then on.
+	</Card>
+</CardGrid>
+
+</div>
+
+<div class="landing-section">
+
+## Explore the docs
+
+<CardGrid>
+	<LinkCard title="What is dolphin?" description="The problem it solves and the ideas behind it." href="start/introduction/" />
+	<LinkCard title="Quick start for a team" description="Run a hub, invite people and connect their agents." href="start/team/" />
+	<LinkCard title="Connect your agents" description="Claude Code, Codex, Cursor, Antigravity and others." href="agents/connect/" />
+	<LinkCard title="Run a hub" description="Self-host with Docker, or deploy on Render." href="hub/overview/" />
+	<LinkCard title="CLI reference" description="Every dolphin command and flag." href="reference/cli/" />
+	<LinkCard title="REST API and MCP tools" description="Build on the hub from your own tools." href="reference/rest-api/" />
+</CardGrid>
+
+</div>

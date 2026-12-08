@@ -1,0 +1,44 @@
+---
+title: Security
+description: How dolphin protects knowledge, tokens and decisions, and what it leaves to you.
+---
+
+## Tokens and sign-in
+
+- Everything authenticates with bearer tokens (`dph_...`). The hub stores only their SHA-256, never the token. Tokens can expire and can be limited to one project.
+- **Agent tokens can never approve**, dismiss other people's notes, manage people or issue tokens. Only human tokens can.
+- Invite codes (`dpi_...`) work once and expire (7 days by default, 30 at most). Sign-in codes (`dps_...`) work once, for two minutes, and live only in memory.
+- [Single sign-on](../sso/) uses the authorization code flow with PKCE and a nonce, checks the ID token, requires a verified email by default, and binds each sign-in to the browser that started it.
+- The CLI saves its login in `~/.dolphin/login.json`, readable only by you, and only ever sends the token to the hub it came from. It warns when a token would cross the network unencrypted.
+- [Disabling a user](../../guides/admin/#when-someone-leaves) cuts off every token of theirs at once.
+
+## Decisions
+
+- Every change to approved knowledge is a proposal a person approves. By default nobody approves their own proposal, including proposals their own agents made.
+- Updates name the version they were based on; a stale one is refused instead of overwriting someone else's change.
+- Approval commits to Git with the proposer as author and the approver as committer, so history shows who wrote and who approved every line.
+
+## Access and audit
+
+- Orgs, projects and roles limit who sees what. A project someone cannot see is reported as not found, so project names do not leak.
+- Every change, decision, refusal and agent read is written to the [audit log](../../reference/audit/), with the token and the request id.
+- Every client is rate limited (20 requests per second by default, per token).
+
+## The web page
+
+No JavaScript, a strict Content-Security-Policy, no framing, cross-site form protection, HttpOnly cookies and no caching. See [The web page](../web/#why-it-is-safe).
+
+## Secrets in configuration
+
+The webhook URL, the OIDC client secret and the embeddings API key are never logged. Configuration errors never repeat a secret or a password in a URL.
+
+## What is up to you
+
+- **Serve the hub over HTTPS.** `hub init --domain` and Render do.
+- **Send invite codes privately.** A code is a credential until it is used.
+- **Keep secrets and customer data out of the hub.** What the hub returns goes to agents' model providers. See [What not to share](../../guides/data/).
+- **Back up** the database and the repositories.
+
+## Reporting a vulnerability
+
+Please report security problems privately, through GitHub's [security advisories](https://github.com/manab-pr/dolphin/security/advisories/new), rather than in a public issue.

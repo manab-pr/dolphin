@@ -1,0 +1,77 @@
+---
+title: Install
+description: Install the dolphin CLI on macOS, Linux or Windows, or build it from source.
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+dolphin has two binaries:
+
+- **`dolphin`**, the command-line tool everyone uses. On its own it is also the whole of [local mode](../../guides/local-mode/).
+- **`hub`**, the server a team runs. You rarely install it yourself: it ships in a container image, and [`dolphin hub init`](../../hub/self-host/) or [Render](../../hub/render/) runs it for you.
+
+## Install the CLI
+
+<Tabs syncKey="os">
+<TabItem label="macOS and Linux">
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | sh
+```
+
+The script downloads the latest release for your system from GitHub, checks it against the release's `checksums.txt`, and installs `dolphin` to `~/.local/bin`. Make sure that directory is on your `PATH`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `DOLPHIN_VERSION` | the latest | A release tag such as `v0.3.0` |
+| `DOLPHIN_INSTALL_DIR` | `~/.local/bin` | Where to put the binary |
+| `DOLPHIN_DOWNLOAD_URL` | GitHub releases | Where the release files are, for a mirror; overrides `DOLPHIN_VERSION` |
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | DOLPHIN_VERSION=v0.3.0 sh
+```
+
+</TabItem>
+<TabItem label="Windows">
+
+Download `dolphin_windows_amd64.zip` (or `arm64`) from the [releases page](https://github.com/manab-pr/dolphin/releases), unpack `dolphin.exe`, and put it in a folder on your `PATH`.
+
+</TabItem>
+<TabItem label="From source">
+
+You need [Go](https://go.dev/dl/) 1.27 or newer.
+
+```sh
+git clone https://github.com/manab-pr/dolphin
+cd dolphin
+go build -o ~/.local/bin/dolphin ./cmd/dolphin
+go build -o ~/.local/bin/hub ./cmd/hub    # only if you run a hub without Docker
+```
+
+</TabItem>
+</Tabs>
+
+Check it:
+
+```sh
+dolphin --version
+```
+
+## Shell completion
+
+```sh
+dolphin completion zsh  > "${fpath[1]}/_dolphin"   # zsh
+dolphin completion bash > /etc/bash_completion.d/dolphin
+dolphin completion fish > ~/.config/fish/completions/dolphin.fish
+```
+
+`dolphin completion --help` explains each shell, PowerShell included.
+
+## Next
+
+- Use it alone: [Quick start: on your own](../solo/).
+- Join or start a team hub: [Quick start: for a team](../team/).
+
+<Aside type="tip">
+Every command has `--help`, and the [CLI reference](../../reference/cli/) lists them all.
+</Aside>

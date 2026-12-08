@@ -1,0 +1,80 @@
+---
+title: Self-host with hub init
+description: Run a hub on any server with Docker, with one command.
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+A server needs Docker with the Compose plugin, and the `dolphin` CLI.
+
+<Steps>
+
+1. **Install the CLI** on the server:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | sh
+   ```
+
+2. **Run `hub init`:**
+
+   ```sh
+   dolphin hub init --domain hub.acme.com --acme-email ops@acme.com
+   ```
+
+   It asks for the org's name and the first admin, then:
+
+   - writes a directory (`./dolphin-hub` unless `--dir` says otherwise) holding `docker-compose.yml`, a `.env` with generated secrets (mode 0600), a `Caddyfile`, and `backup.sh` and `restore.sh`;
+   - pulls the published images (`ghcr.io/manab-pr/dolphin` at the CLI's own version) and starts the stack, waiting until every service is healthy;
+   - creates the org and its admin, and prints the admin's token once. **Store it.**
+
+3. **Log in from your own machine** with that token, and [onboard people](../../guides/admin/):
+
+   ```sh
+   dolphin login https://hub.acme.com
+   ```
+
+</Steps>
+
+No copy of the repository is needed. Running `hub init` again in the same directory keeps the `.env` and the files, starts the stack, and does not create a second admin.
+
+## Flags
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--domain` | none | DNS name served over HTTPS by Caddy. Without it, the hub answers on `127.0.0.1` only. |
+| `--acme-email` | none | Get a Let's Encrypt certificate. The name must resolve to the server, and the HTTPS port must be reachable. Without it, Caddy uses its own certificate authority (below). |
+| `--port`, `--https-port` | `8080`, `443` | Ports on the server |
+| `--project-name`, `--dir` | `dolphin`, `dolphin-hub` | Give each hub on one server its own, with its own ports, for example one per org |
+| `--version` | the CLI's version | Image version |
+| `--embeddings-model`, `--embeddings-url`, `--embeddings-key` | off | [Search by meaning](../../guides/embeddings/) |
+| `--org`, `--org-name`, `--email`, `--name` | asked | The first org and admin |
+| `--no-start` | | Only write the files |
+
+With `--domain`, `hub init` also sets `DOLPHIN_PUBLIC_URL`, so notices link to the [web page](../web/) and [single sign-on](../sso/) knows its address.
+
+## Everyday commands
+
+In the deployment directory:
+
+```sh
+docker compose ps                 # status
+docker compose logs -f hub        # logs
+./backup.sh                       # back up
+docker compose up -d              # apply changes to .env
+```
+
+Settings live in `.env`; see [Configuration](../../reference/configuration/). Optional parts are Compose profiles, chosen with `COMPOSE_PROFILES` in `.env`: `tls` adds Caddy in front of the hub, so other machines can reach it over HTTPS. `hub init --domain` sets it.
+
+## A private certificate authority
+
+Without `--acme-email` (`DOLPHIN_TLS=internal`), Caddy signs the certificate with its own authority, for a hub on a private network. Clients must trust its root certificate:
+
+```sh
+docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt ./dolphin-root.crt
+```
+
+Install `dolphin-root.crt` in each developer's system trust store, or point `NODE_EXTRA_CA_CERTS` at it for Node-based agents.
+
+<Aside type="caution">
+Without `--domain`, the hub listens on `127.0.0.1` only. That suits trying it out on one machine; for a team, give it a domain so it is served over HTTPS.
+</Aside>

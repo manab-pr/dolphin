@@ -1,0 +1,55 @@
+---
+title: 'Quick start: on your own'
+description: Give your own agents a shared, reviewed memory on one machine, with no server.
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+On your own, dolphin needs no server and no Docker. Everything lives in `~/.dolphin` on your machine, and each agent starts `dolphin mcp` by itself.
+
+<Steps>
+
+1. **[Install the CLI.](../install/)**
+
+2. **Set up the local store.**
+
+   ```sh
+   dolphin init
+   ```
+
+   It creates `~/.dolphin` with one project, uses your Git name and email for you, and gives you a token kept on this machine. Run it once.
+
+3. **Connect your agents.**
+
+   ```sh
+   dolphin connect
+   ```
+
+   It finds Claude Code, Codex, Cursor and Antigravity, and adds dolphin to each one's settings, with an agent token of its own. Restart agents that are running.
+
+4. **Tell them to use it.** In each repository you work in:
+
+   ```sh
+   dolphin connect --instructions
+   ```
+
+   This adds a short section to `AGENTS.md` and `CLAUDE.md` that tells agents to call `get_context` before a task. Commit it.
+
+5. **Give them something to know.** Write a document and propose it:
+
+   ```sh
+   dolphin push errors.md --title "Error handling" --type convention --pin \
+     --rationale "How we handle errors in Go"
+   dolphin proposals
+   dolphin approve <proposal-id>
+   ```
+
+   On your own you may approve your own proposals. Agents still cannot.
+
+</Steps>
+
+From now on, your agents read approved documents before they start, share what they learn as notes, and propose changes for you to approve. See [Local mode](../../guides/local-mode/) for where data lives, backups, and moving to a team hub later.
+
+<Aside type="tip">
+Find things by meaning as well as by words with a local embedding model: see [Search by meaning](../../guides/embeddings/).
+</Aside>

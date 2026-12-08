@@ -1,0 +1,57 @@
+---
+title: What is dolphin?
+description: The problem dolphin solves, what it keeps, and how agents and people use it.
+---
+
+import { CardGrid, Card, LinkCard } from '@astrojs/starlight/components';
+
+dolphin is a self-hosted **context hub** that keeps every developer's AI agents in sync. It holds your team's engineering knowledge, decides what each agent needs for its task, and makes sure only people change what counts as true.
+
+## The problem
+
+Each developer's agent starts every task knowing nothing about your system. It guesses your conventions, rediscovers the same gotchas, and when one agent learns something, the others never hear about it. Instruction files in each repository help, but they drift, nobody reviews them, and agents cannot improve them safely.
+
+## What dolphin keeps
+
+| | What it is | Who changes it | What agents do with it |
+|---|---|---|---|
+| **Approved documents** | Architecture, decisions, conventions, runbooks, references. Markdown in Git, every version kept. | Anyone proposes; a human approver approves. | Follow them and cite them. |
+| **Notes** | Short, unverified facts: "the payments sandbox rejects amounts above 10000 cents". | Contributors and agents add them; they are visible at once. | Treat them as hints to check. |
+| **Proposals** | A suggested create, update or delete of a document, with a reason. | Contributors and agents propose; approvers decide. | Propose; never approve. |
+
+Read more in [Concepts](../concepts/).
+
+## How agents use it
+
+Agents talk to dolphin over the [Model Context Protocol](https://modelcontextprotocol.io). The important tool is `get_context`: given a one-sentence task, it returns
+
+1. the **pinned** documents, in full: the few things nobody should miss;
+2. the **best-matching sections** of other approved documents, by keyword and, with an embedding model, by meaning;
+3. the **matching notes**, marked unverified;
+
+each with a citation such as `projects/core/conventions/errors.md@9d51a7ac`, cut to a size budget. Agents also search, read documents, add notes and propose changes. The full list is in the [MCP tools reference](../../reference/mcp/).
+
+## How people use it
+
+- **Developers** run `dolphin login` and `dolphin connect` once; after that their agents do the rest. They can also search, add notes and propose changes from the [`dolphin` CLI](../../reference/cli/).
+- **Approvers** review proposals with `dolphin review` or on the hub's [web page](../../hub/web/), and approve or reject them. Approving commits the change to Git.
+- **Admins** create projects, invite people, and remove them when they leave.
+
+## Two ways to run it
+
+<CardGrid>
+	<Card title="On your own" icon="laptop">
+		The `dolphin` binary alone keeps everything in `~/.dolphin`: SQLite and a Git repository. Each agent starts `dolphin mcp` itself. No server, no Docker. [Quick start](../solo/)
+	</Card>
+	<Card title="For a team" icon="server">
+		A hub: one Go binary and PostgreSQL, behind HTTPS. People log in with invite codes or single sign-on; agents connect over HTTP. [Quick start](../team/)
+	</Card>
+</CardGrid>
+
+## What it is not
+
+- **Not a model.** dolphin runs no language model. It stores, ranks and governs text. An optional embedding model improves search.
+- **Not a vector database you feed by hand.** It indexes your approved documents and notes itself, by headings, and keeps the index in step with Git.
+- **Not a place for secrets.** What the hub sends to an agent goes to that agent's model provider. See [What not to share](../../guides/data/).
+
+<LinkCard title="Install dolphin" href="../install/" />

@@ -1,0 +1,18 @@
+---
+title: Releases
+description: How dolphin is released, and what each release publishes.
+---
+
+Pushing a tag `v*`, such as `v0.3.0`, makes a release:
+
+- **Binaries** for macOS, Linux and Windows, amd64 and arm64, on [GitHub Releases](https://github.com/manab-pr/dolphin/releases), with a `checksums.txt` that `install.sh` checks.
+- **The container image** `ghcr.io/manab-pr/dolphin`, tagged `0.3.0`, `0.3` and `latest`, for amd64 and arm64, which `dolphin hub init` deploys.
+- **A Homebrew cask** in `manab-pr/homebrew-tap`, when the `HOMEBREW_TAP_TOKEN` secret is set.
+
+The release workflow runs the tests first. Versions follow [semantic versioning](https://semver.org): before 1.0, a minor version may change things in ways that need care, and the release notes say how.
+
+## For maintainers
+
+- GitHub creates the image's package as private. Make it public once, after the first release, in the package's settings, or servers need a registry login to pull it.
+- `task release:snapshot` builds every archive into `dist/` without publishing, to check a release before tagging.
+- `task release:check` validates `.goreleaser.yaml`.

@@ -1,0 +1,54 @@
+---
+title: Knowledge repository format
+description: How approved documents are stored in Git.
+---
+
+Approved knowledge is one Git repository per org (a bare repository on the hub, in the data directory; `~/.dolphin/knowledge` in local mode). Each document is a Markdown file:
+
+```
+projects/<project>/<path>.md
+```
+
+with front matter:
+
+```markdown
+---
+id: 01a2162d-48b7-7a66-9a7d-c711e3e3b13a
+title: Error handling
+type: convention
+owner: dev@acme.test
+tags: [errors, go]
+pinned: true
+---
+
+# Error handling
+...
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Never changes, so a document keeps its history and citations when it moves |
+| `title` | Shown in lists and results |
+| `type` | `architecture`, `decision`, `convention`, `runbook` or `reference` |
+| `owner` | Who is accountable for it |
+| `tags` | Lower-case tags |
+| `pinned` | Sent to every agent with every `get_context` |
+
+## Commits
+
+Each approved proposal is one commit, with:
+
+- the **proposer** as author and the **approver** as committer;
+- a `Proposal-ID` trailer naming the proposal, which lets the hub recover an approval whose database write was interrupted.
+
+`main` moves with a compare-and-swap, so two approvals can never overwrite each other.
+
+## Citations
+
+A citation is `projects/<project>/<path>@<commit>`: the file at the exact commit an agent read.
+
+## Sections
+
+For search, each document is split into heading-sized sections. A section's search key is the document's title, the section's heading and its text, so a short section is still found by its document's title.
+
+<p>The repository is the source of truth. The search index and its vectors are rebuilt from it whenever they lag behind.</p>

@@ -1,0 +1,121 @@
+---
+title: MCP tools
+description: The tools dolphin gives AI agents over the Model Context Protocol, with every argument.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Agents reach dolphin over [MCP](https://modelcontextprotocol.io):
+
+- **Team hub:** streamable HTTP at `<hub-url>/mcp`, with `Authorization: Bearer <token>` on every request. The hub is stateless; there is no session to keep.
+- **Local mode:** standard input and output, from `dolphin mcp`, which `dolphin connect` configures.
+
+The server is named `dolphin`. Read-only tools carry the `readOnlyHint` annotation, so clients such as Codex run them without asking.
+
+| Tool | Role needed | Read-only | What it does |
+|---|---|---|---|
+| [`get_context`](#get_context) | reader | yes | The knowledge relevant to a task, within a size budget |
+| [`search_context`](#search_context) | reader | yes | Search approved documents, and optionally notes |
+| [`get_document`](#get_document) | reader | yes | One document in full, by id or path |
+| [`list_documents`](#list_documents) | reader | yes | Documents, by type or tag |
+| [`list_projects`](#list_projects) | reader | yes | Projects the token can use |
+| [`list_proposals`](#list_proposals) | reader | yes | Proposals and their status |
+| [`add_note`](#add_note) | contributor | no | Share an unverified fact at once |
+| [`propose_change`](#propose_change) | contributor | no | Propose creating, updating or deleting a document |
+
+<Aside>
+Approval is deliberately absent. A person approves with `dolphin approve`, the web page or the REST API, with a human token.
+</Aside>
+
+Every tool that works on a project takes `project`, the project's slug. It is optional when the token is limited to one project or the user has only one.
+
+## `get_context`
+
+Get the approved knowledge and notes relevant to a task: pinned documents in full, the best-matching sections of other approved documents, then matching unverified notes, within a size budget. Call this before starting work.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `project` | string | Project slug |
+| `task` | string | What you are about to do, in a sentence. Leave empty for just the pinned documents and recent notes. |
+| `max_tokens` | integer | Size budget for the result, 500 to 32000. Default 4000. |
+
+The result lists the pinned documents, the matching sections and notes, each with a citation, and what matched but did not fit, so the agent can fetch it with `get_document`.
+
+## `search_context`
+
+Search the project's approved documents, and optionally its unverified notes. Matches any of the query's words and ranks by relevance, and by meaning when the hub has an embedding model.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `project` | string | Project slug |
+| `query` | string, required | What to look for |
+| `limit` | integer | Maximum results, up to 50. Default 10. |
+| `include_notes` | boolean | Also search unverified notes |
+
+## `get_document`
+
+Read one approved document in full, by id or by path. Returns its version, which `propose_change` needs for an update or delete.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `project` | string | Project slug |
+| `id` | string | Document id. Give this or `path`. |
+| `path` | string | Path within the project, such as `architecture/overview.md`. Give this or `id`. |
+| `revision` | string | Read the document as it was at this revision. Default: current. |
+
+## `list_documents`
+
+List the project's approved documents, optionally filtered by type or tag.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `project` | string | Project slug |
+| `type` | string | `architecture`, `decision`, `convention`, `runbook` or `reference` |
+| `tag` | string | Only documents with this tag |
+
+## `list_projects`
+
+List the projects this token can use. No arguments.
+
+## `list_proposals`
+
+List the project's proposals and their review status, newest first.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `project` | string | Project slug |
+| `status` | string | `pending`, `approved`, `rejected` or `withdrawn`. Default: all. |
+
+## `add_note`
+
+Share one unverified fact with every developer's agents at once, for example a gotcha you hit or something decided in conversation. Notes are shown as unverified until a human promotes them.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `project` | string | Project slug |
+| `text` | string, required | One self-contained fact, written so it makes sense without the conversation |
+| `tags` | string[] | Optional lower-case tags |
+
+## `propose_change`
+
+Propose creating, updating or deleting an approved document. A human reviews it; nothing changes until they approve. For an update, fields left out keep their current value.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `project` | string | Project slug |
+| `action` | string, required | `create`, `update` or `delete` |
+| `document_id` | string | The document to update or delete |
+| `base_version` | string | For update and delete: the version read with `get_document` |
+| `path` | string | For create, or to move a document: a lower-case path ending in `.md`, such as `decisions/0007-queues.md` |
+| `title` | string | Document title. Required for create. |
+| `type` | string | `architecture`, `decision`, `convention`, `runbook` or `reference`. Required for create. |
+| `owner` | string | Who is accountable for the document. Defaults to you. |
+| `tags` | string[] | Lower-case tags |
+| `pinned` | boolean | Pinned documents are always included in `get_context` |
+| `body` | string | The full Markdown body. Required for create. For an update, the complete new body, not a diff. |
+| `rationale` | string | Why this change is right. Reviewers read it. |
+| `from_note` | string | Id of a note this proposal makes canonical |
+
+## Errors
+
+A refused call returns a tool error whose text says what to do, such as `this needs the contributor role in project "core"` or `document ... has changed since that version`. The same messages appear in [Troubleshooting](../../guides/troubleshooting/).
