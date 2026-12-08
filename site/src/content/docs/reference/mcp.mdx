@@ -10,7 +10,7 @@ Agents reach dolphin over [MCP](https://modelcontextprotocol.io):
 - **Team hub:** streamable HTTP at `<hub-url>/mcp`, with `Authorization: Bearer <token>` on every request. The hub is stateless; there is no session to keep.
 - **Local mode:** standard input and output, from `dolphin mcp`, which `dolphin connect` configures.
 
-The server is named `dolphin`. Read-only tools carry the `readOnlyHint` annotation, so clients such as Codex run them without asking.
+The server is named `dolphin`. Every tool carries hints: the read tools are marked `readOnlyHint`, so clients such as Codex run them without asking; `add_note` and `propose_change` are marked not destructive; and none reaches outside the hub (`openWorldHint: false`).
 
 | Tool | Role needed | Read-only | What it does |
 |---|---|---|---|

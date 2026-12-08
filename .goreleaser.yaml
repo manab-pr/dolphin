@@ -38,12 +38,12 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
-    files: [README.md]
+    files: [README.md, LICENSE]
   - id: hub
     ids: [hub]
     name_template: "hub_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
-    files: [README.md, migrations/*]
+    files: [README.md, LICENSE, migrations/*]
 
 checksum:
   name_template: checksums.txt

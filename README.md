@@ -82,3 +82,7 @@ Pushing a tag `v*` makes a release:
 The documentation site is in `site/` ([Starlight](https://starlight.astro.build)): `cd site && npm ci && npm run dev`. It is published to GitHub Pages on every push to `main`. The CLI reference is generated: after changing a command, run `go test ./cmd/dolphin -run TestCLIReference -update-docs`.
 
 `task test` runs without Docker; tests that need PostgreSQL are then skipped unless `DOLPHIN_TEST_DATABASE_URL` is set. They create and drop their own databases on that server.
+
+## License
+
+[MIT](LICENSE)
