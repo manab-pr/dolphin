@@ -154,6 +154,17 @@ func TestTwoAgentsShareGovernedContext(t *testing.T) {
 	if got := strings.Join(names, " "); strings.Contains(got, "approve") || !strings.Contains(got, "get_context") {
 		t.Errorf("tools = %s", got)
 	}
+	// Clients such as Codex decide what to ask about from the hints:
+	// only the two tools that add something are not read-only, and none
+	// destroys anything or reaches outside the hub.
+	for _, tool := range tools.Tools {
+		a := tool.Annotations
+		writes := tool.Name == "add_note" || tool.Name == "propose_change"
+		if a == nil || a.ReadOnlyHint == writes || a.OpenWorldHint == nil || *a.OpenWorldHint ||
+			(writes && (a.DestructiveHint == nil || *a.DestructiveHint)) {
+			t.Errorf("%s annotations = %+v", tool.Name, a)
+		}
+	}
 
 	// Alice's agent learns something and shares it; Bob's agent sees it,
 	// marked unverified, without naming the project (its token has one).

@@ -73,4 +73,6 @@ case ":$PATH:" in
 *":$dir:"*) ;;
 *) echo "Add $dir to your PATH, for example: echo 'export PATH=\"$dir:\$PATH\"' >> ~/.zshrc" ;;
 esac
-echo "Next: set DOLPHIN_URL and DOLPHIN_TOKEN, then run: dolphin connect"
+echo "Next, with a team hub:  dolphin login <hub-url>   then: dolphin connect"
+echo "Or on your own:         dolphin init              then: dolphin connect"
+echo "Docs: https://manab-pr.github.io/dolphin/"

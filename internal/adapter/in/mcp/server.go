@@ -129,7 +129,12 @@ func safeError(ctx context.Context, log *slog.Logger, err error) error {
 func newServer(d Deps, p domain.Principal) *sdk.Server {
 	s := sdk.NewServer(&sdk.Implementation{Name: "dolphin", Title: "Dolphin context hub", Version: d.Version},
 		&sdk.ServerOptions{Instructions: instructions})
-	readOnly := &sdk.ToolAnnotations{ReadOnlyHint: true}
+	// Every tool works on the hub's own data, never the outside world.
+	// The read tools change nothing. The two that write add a note or a
+	// proposal: they never destroy anything, since a proposal changes
+	// nothing until a person approves it, and each call adds another one.
+	readOnly := &sdk.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)}
+	adds := &sdk.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)}
 
 	sdk.AddTool(s, &sdk.Tool{
 		Name:        "get_context",
@@ -231,6 +236,7 @@ func newServer(d Deps, p domain.Principal) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{
 		Name:        "add_note",
 		Description: "Share one unverified fact with every developer's agents at once, for example a gotcha you hit or something decided in conversation. Keep it short and self-contained. Notes are shown as unverified until a human promotes them.",
+		Annotations: adds,
 	}, tool(d, p, func(ctx context.Context, p domain.Principal, in dto.AddNoteInput) (string, error) {
 		project, err := resolveProject(ctx, d, p, in.Project)
 		if err != nil {
@@ -246,6 +252,7 @@ func newServer(d Deps, p domain.Principal) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{
 		Name:        "propose_change",
 		Description: "Propose creating, updating or deleting an approved document. A human reviews it; nothing changes until they approve. For update and delete, pass document_id and the base_version you read with get_document. For an update, fields you leave out keep their current value.",
+		Annotations: adds,
 	}, tool(d, p, func(ctx context.Context, p domain.Principal, in dto.ProposeInput) (string, error) {
 		project, err := resolveProject(ctx, d, p, in.Project)
 		if err != nil {
