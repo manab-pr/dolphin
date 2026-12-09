@@ -112,6 +112,20 @@ func TestMaxTokenDays(t *testing.T) {
 	}
 }
 
+func TestNotesPerHour(t *testing.T) {
+	for raw, want := range map[string]int{"": 60, "0": 0, "5": 5} {
+		cfg, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_NOTES_PER_HOUR": raw}))
+		if err != nil || cfg.NotesPerHour != want {
+			t.Errorf("DOLPHIN_NOTES_PER_HOUR=%q: %d, %v; want %d", raw, cfg.NotesPerHour, err, want)
+		}
+	}
+	for _, bad := range []string{"-1", "many", "10001"} {
+		if _, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_NOTES_PER_HOUR": bad})); err == nil {
+			t.Errorf("DOLPHIN_NOTES_PER_HOUR=%q accepted", bad)
+		}
+	}
+}
+
 func TestSecretScan(t *testing.T) {
 	for raw, allow := range map[string]bool{"": false, "refuse": false, "off": true, "OFF": true} {
 		cfg, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_SECRET_SCAN": raw}))

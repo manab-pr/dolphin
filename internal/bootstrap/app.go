@@ -254,6 +254,7 @@ func wire(cfg Config, log *slog.Logger, st storage) *App {
 	})
 	a.Notes = note.NewService(note.Deps{
 		Tx: st.db, Access: acc, Notes: st.records, Clock: clock, Logger: log, Changed: changed,
+		MaxPerHour:   cfg.NotesPerHour,
 		AllowSecrets: cfg.AllowSecrets,
 	})
 	a.Assembly = assembly.NewService(assembly.Deps{

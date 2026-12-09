@@ -293,6 +293,12 @@ func (s *KnowledgeStore) CreateNote(ctx context.Context, n domain.Note) error {
 	return translate(err)
 }
 
+func (s *KnowledgeStore) CountNotesByToken(ctx context.Context, tokenID domain.ID, since time.Time) (int, error) {
+	var n int
+	err := s.db.q(ctx).QueryRow(ctx, `select count(*) from notes where token_id = $1 and created_at >= $2`, tokenID, since).Scan(&n)
+	return n, translate(err)
+}
+
 func (s *KnowledgeStore) NoteByID(ctx context.Context, id domain.ID) (domain.Note, error) {
 	return queryOne(ctx, s.db, scanNote, `select `+noteColumns+` from notes where id = $1`, id)
 }

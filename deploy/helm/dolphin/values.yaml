@@ -67,6 +67,8 @@ config:
   # each sends its own.
   DOLPHIN_NOTIFY_DIGEST_HOURS: ""
   DOLPHIN_NOTIFY_DIGEST_NOTE_DAYS: ""
+  # How many notes one token may add in an hour; empty is 60, "0" no limit.
+  DOLPHIN_NOTES_PER_HOUR: ""
   # "off" stops the hub refusing notes and proposals that look as if they
   # hold a password, key or token.
   DOLPHIN_SECRET_SCAN: ""

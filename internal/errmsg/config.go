@@ -22,6 +22,8 @@ const (
 	PublicURLInvalid       = "DOLPHIN_PUBLIC_URL must be the hub's address, such as https://hub.acme.com, with no path; got %q"
 	NotifyURLInvalid       = "DOLPHIN_NOTIFY_WEBHOOK_URL must be an http(s) URL"
 	NotifyFormatWithoutURL = "DOLPHIN_NOTIFY_WEBHOOK_FORMAT is set but DOLPHIN_NOTIFY_WEBHOOK_URL is not"
+	// NotesPerHourInvalid: the most allowed, the raw value.
+	NotesPerHourInvalid = "DOLPHIN_NOTES_PER_HOUR must be a whole number from 0 to %d, got %q"
 	// SecretScanInvalid: the raw value.
 	SecretScanInvalid      = "DOLPHIN_SECRET_SCAN must be refuse or off, got %q"
 	NotifyDigestWithoutURL = "DOLPHIN_NOTIFY_DIGEST_HOURS is set but DOLPHIN_NOTIFY_WEBHOOK_URL is not"

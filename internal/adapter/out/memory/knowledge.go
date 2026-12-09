@@ -243,6 +243,18 @@ func (s *Store) ApprovedProposalsForDocument(_ context.Context, docID domain.ID)
 
 // --- notes ---
 
+func (s *Store) CountNotesByToken(_ context.Context, tokenID domain.ID, since time.Time) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	count := 0
+	for _, n := range s.st.notes {
+		if n.TokenID == tokenID && !n.CreatedAt.Before(since) {
+			count++
+		}
+	}
+	return count, nil
+}
+
 func (s *Store) CreateNote(_ context.Context, n domain.Note) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
