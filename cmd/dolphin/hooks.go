@@ -20,13 +20,14 @@ import (
 	"github.com/manab-pr/dolphin/internal/bootstrap"
 )
 
-// Claude Code runs a command at the start of each session and adds what
+// Several agents run a command at the start of each session and add what
 // it prints to the model's context. connect --hooks installs one that
 // prints the project's pinned documents, so that the agent has them
-// without having to decide to ask.
+// without having to decide to ask. Each agent keeps its hooks in a file
+// of its own, and takes the text in a form of its own.
 
-// hookArgs is how the installed command ends. An entry in Claude Code's
-// settings is recognised as dolphin's by it.
+// hookArgs is in every installed command. An entry in an agent's settings
+// is recognised as dolphin's by it.
 const hookArgs = "hook session-start"
 
 // hookSources are the starts of a session at which the context is given:
@@ -53,8 +54,9 @@ func claudeSettings(s *system) string {
 	return filepath.Join(s.home, ".claude", "settings.json")
 }
 
-// hookCommand is the command line Claude Code runs.
-func (a *app) hookCommand(project string) (string, error) {
+// hookCommand is the command line an agent runs. format is the form the
+// agent takes the text in; empty for plain text.
+func (a *app) hookCommand(project, format string) (string, error) {
 	exe, err := a.sys.executable()
 	if err != nil {
 		return "", err
@@ -68,6 +70,9 @@ func (a *app) hookCommand(project string) (string, error) {
 	cmd := quote(exe) + " " + hookArgs
 	if a.home != a.sys.defaultHome() {
 		cmd += " --home " + quote(a.home)
+	}
+	if format != "" {
+		cmd += " --format " + format
 	}
 	if project != "" {
 		cmd += " --project " + quote(project)
@@ -93,31 +98,62 @@ func isDolphinHook(raw jsontext.Value) bool {
 	if json.Unmarshal(raw, &h) != nil {
 		return false
 	}
-	return h.Type == "command" && strings.Contains(h.Command, "dolphin") && strings.Contains(h.Command, " "+hookArgs)
+	return h.Type == "command" && isDolphinCommand(h.Command)
 }
 
-// editClaudeHooks removes dolphin's session-start hook from Claude Code's
-// settings and, when command is not empty, adds it again with that
-// command. Everything else in the file stays as it was. It reports
-// whether the file changed.
-func editClaudeHooks(s *system, command string) (bool, error) {
-	path, err := resolve(claudeSettings(s))
+// isDolphinCommand reports whether a command line is the one connect
+// --hooks writes.
+func isDolphinCommand(command string) bool {
+	return strings.Contains(command, "dolphin") && strings.Contains(command, " "+hookArgs)
+}
+
+// readHooksFile reads an agent's settings as a JSON object, and resolves
+// the file's path. A file that is missing or empty is an empty object;
+// missing reports the first.
+func readHooksFile(file string) (path string, raw []byte, doc map[string]jsontext.Value, missing bool, err error) {
+	if path, err = resolve(file); err != nil {
+		return "", nil, nil, false, err
+	}
+	doc = map[string]jsontext.Value{}
+	raw, err = os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return path, nil, doc, true, nil
+	case err != nil:
+		return "", nil, nil, false, err
+	case len(bytes.TrimSpace(raw)) > 0:
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return "", nil, nil, false, fmt.Errorf("read %s: %w", path, err)
+		}
+	}
+	return path, raw, doc, false, nil
+}
+
+// writeHooksFile writes an agent's settings back, and reports whether
+// they changed.
+func writeHooksFile(path string, raw []byte, doc map[string]jsontext.Value) (bool, error) {
+	out, err := json.Marshal(doc, json.Deterministic(true), jsontext.WithIndent("  "))
 	if err != nil {
 		return false, err
 	}
-	doc := map[string]jsontext.Value{}
-	raw, err := os.ReadFile(path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		if command == "" {
-			return false, nil
-		}
-	case err != nil:
+	out = append(out, '\n')
+	if bytes.Equal(bytes.TrimSpace(out), bytes.TrimSpace(raw)) {
+		return false, nil
+	}
+	return true, writeFileAtomic(path, out)
+}
+
+// editEventHooks removes dolphin's session-start hook from settings in
+// the form Claude Code and Codex share, and, when command is not empty,
+// adds it again with that command. Everything else in the file stays as
+// it was. A timeout of 0 writes none. It reports whether the file changed.
+func editEventHooks(file, command string, timeout int) (bool, error) {
+	path, raw, doc, missing, err := readHooksFile(file)
+	if err != nil {
 		return false, err
-	case len(bytes.TrimSpace(raw)) > 0:
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			return false, fmt.Errorf("read %s: %w", path, err)
-		}
+	}
+	if missing && command == "" {
+		return false, nil
 	}
 	hooks := map[string]jsontext.Value{}
 	if v, ok := doc["hooks"]; ok {
@@ -141,7 +177,7 @@ func editClaudeHooks(s *system, command string) (bool, error) {
 	}
 	groups = kept
 	if command != "" {
-		handler, err := json.Marshal(hookHandler{Type: "command", Command: command, Timeout: hookTimeoutSeconds})
+		handler, err := json.Marshal(hookHandler{Type: "command", Command: command, Timeout: timeout})
 		if err != nil {
 			return false, err
 		}
@@ -159,21 +195,130 @@ func editClaudeHooks(s *system, command string) (bool, error) {
 	} else if doc["hooks"], err = json.Marshal(hooks); err != nil {
 		return false, err
 	}
-	out, err := json.Marshal(doc, json.Deterministic(true), jsontext.WithIndent("  "))
+	return writeHooksFile(path, raw, doc)
+}
+
+// editCursorHooks does the same in Cursor's form: a version, and under
+// each event a list of commands.
+func editCursorHooks(file, command string) (bool, error) {
+	path, raw, doc, missing, err := readHooksFile(file)
 	if err != nil {
 		return false, err
 	}
-	out = append(out, '\n')
-	if bytes.Equal(bytes.TrimSpace(out), bytes.TrimSpace(raw)) {
+	if missing && command == "" {
 		return false, nil
 	}
-	return true, writeFileAtomic(path, out)
+	hooks := map[string]jsontext.Value{}
+	if v, ok := doc["hooks"]; ok {
+		if err := json.Unmarshal(v, &hooks); err != nil {
+			return false, fmt.Errorf("read hooks in %s: %w", path, err)
+		}
+	}
+	var entries []jsontext.Value
+	if v, ok := hooks["sessionStart"]; ok {
+		if err := json.Unmarshal(v, &entries); err != nil {
+			return false, fmt.Errorf("read the sessionStart hooks in %s: %w", path, err)
+		}
+	}
+	entries = slices.DeleteFunc(entries, func(raw jsontext.Value) bool {
+		var h hookHandler
+		return json.Unmarshal(raw, &h) == nil && isDolphinCommand(h.Command)
+	})
+	if command != "" {
+		entry, err := json.Marshal(map[string]string{"command": command})
+		if err != nil {
+			return false, err
+		}
+		entries = append(entries, entry)
+		if _, ok := doc["version"]; !ok {
+			doc["version"] = jsontext.Value("1")
+		}
+	}
+	if len(entries) == 0 {
+		delete(hooks, "sessionStart")
+	} else if hooks["sessionStart"], err = json.Marshal(entries); err != nil {
+		return false, err
+	}
+	if len(hooks) == 0 && command == "" {
+		delete(doc, "hooks")
+	} else if doc["hooks"], err = json.Marshal(hooks); err != nil {
+		return false, err
+	}
+	return writeHooksFile(path, raw, doc)
+}
+
+// agyHookName is the name dolphin's hook has in Antigravity's settings,
+// where every hook has one.
+const agyHookName = "dolphin"
+
+// editAgyHooks does the same in Antigravity's form: hooks by name, each
+// with its events.
+func editAgyHooks(file, command string) (bool, error) {
+	path, raw, doc, missing, err := readHooksFile(file)
+	if err != nil {
+		return false, err
+	}
+	if missing && command == "" {
+		return false, nil
+	}
+	delete(doc, agyHookName)
+	if command != "" {
+		doc[agyHookName], err = json.Marshal(map[string][]hookHandler{
+			// No timeout is written: the command stops by itself after
+			// hookDeadline, well within Antigravity's own limit.
+			"SessionStart": {{Type: "command", Command: command}},
+		})
+		if err != nil {
+			return false, err
+		}
+	}
+	return writeHooksFile(path, raw, doc)
+}
+
+// hookTarget is an agent that runs a command when a session starts.
+type hookTarget struct {
+	// file is where the agent keeps its hooks.
+	file func(*system) string
+	// edit removes dolphin's hook from the file and, when command is not
+	// empty, adds it. It reports whether the file changed.
+	edit func(file, command string) (bool, error)
+	// format is the form the agent takes the text in; empty for plain text.
+	format string
+	// note is what the person should know after the hook is added.
+	note string
+}
+
+// hookTargets are the agents connect --hooks knows, by agent id.
+var hookTargets = map[string]hookTarget{
+	"claude": {
+		file: claudeSettings,
+		edit: func(file, command string) (bool, error) { return editEventHooks(file, command, hookTimeoutSeconds) },
+	},
+	"codex": {
+		file: func(s *system) string { return filepath.Join(filepath.Dir(codexConfig(s)), "hooks.json") },
+		// Codex names no field for a timeout that this was checked against;
+		// the command stops by itself after hookDeadline.
+		edit: func(file, command string) (bool, error) { return editEventHooks(file, command, 0) },
+		note: "Codex runs a new hook only once you have trusted it: start Codex and run /hooks.",
+	},
+	"cursor": {
+		file:   func(s *system) string { return filepath.Join(s.home, ".cursor", "hooks.json") },
+		edit:   editCursorHooks,
+		format: "cursor",
+		note:   "Some versions of Cursor do not pass a session-start hook's text to the model: ask a new chat what the pinned documents say.",
+	},
+	"agy": {
+		file:   func(s *system) string { return filepath.Join(s.home, ".gemini", "config", "hooks.json") },
+		edit:   editAgyHooks,
+		format: "agy",
+	},
 }
 
 // hookCmd holds the commands agents' hooks run. They are not for people.
 func (a *app) hookCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "hook", Short: "Commands that an agent's hooks run", Hidden: true}
-	cmd.AddCommand(&cobra.Command{
+	var format string
+	start := &cobra.Command{
 		Use:   "session-start",
 		Short: "Print the project's pinned documents for an agent that is starting",
 		Args:  cobra.NoArgs,
@@ -183,12 +328,33 @@ func (a *app) hookCmd() *cobra.Command {
 			ctx, cancel := context.WithTimeout(cmd.Context(), hookDeadline)
 			defer cancel()
 			if text := a.sessionContext(ctx, cmd); text != "" {
-				_, _ = fmt.Fprint(a.out, text)
+				_, _ = fmt.Fprint(a.out, hookOutput(format, text))
 			}
 			return nil
 		},
-	})
+	}
+	start.Flags().StringVar(&format, "format", "", "the form the agent takes the text in: cursor or agy; plain text otherwise")
+	cmd.AddCommand(start)
 	return cmd
+}
+
+// hookOutput puts the text in the form an agent's session-start hook
+// must print it in. Claude Code and Codex take it as it is.
+func hookOutput(format, text string) string {
+	var v any
+	switch format {
+	case "cursor":
+		v = map[string]string{"additional_context": text}
+	case "agy":
+		v = map[string]any{"injectSteps": []any{map[string]any{"systemMessage": map[string]string{"systemMessage": text}}}}
+	default:
+		return text
+	}
+	out, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	return string(out) + "\n"
 }
 
 // sessionContext is what an agent is told when it starts: the pinned
