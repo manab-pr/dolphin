@@ -62,6 +62,9 @@ type Config struct {
 	// NotesPerHour is how many notes one token may add in an hour; 0
 	// means no limit.
 	NotesPerHour int
+	// AllowSecrets turns off the refusal of notes and proposals that look
+	// as if they hold a credential.
+	AllowSecrets bool
 	// AuditRetentionDays, when set, is how long audit events are kept.
 	// Zero keeps them for good.
 	AuditRetentionDays int
@@ -447,6 +450,13 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf(errmsg.NotesPerHourInvalid, maxNotesPerHour, raw)
 		}
 		cfg.NotesPerHour = v
+	}
+	switch raw := strings.ToLower(strings.TrimSpace(getenv("DOLPHIN_SECRET_SCAN"))); raw {
+	case "", "refuse":
+	case "off":
+		cfg.AllowSecrets = true
+	default:
+		return Config{}, fmt.Errorf(errmsg.SecretScanInvalid, raw)
 	}
 	if raw := strings.TrimSpace(getenv("DOLPHIN_AUDIT_RETENTION_DAYS")); raw != "" {
 		v, err := strconv.Atoi(raw)

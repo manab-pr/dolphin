@@ -31,6 +31,9 @@ type Deps struct {
 	// MaxPerHour, when set, is how many notes one token may add in an
 	// hour.
 	MaxPerHour int
+	// AllowSecrets turns off the refusal of notes that look as if they
+	// hold a credential.
+	AllowSecrets bool
 }
 
 // Service implements the note use cases.
@@ -74,6 +77,11 @@ func (s *Service) Add(ctx context.Context, p domain.Principal, projectSlug, text
 		if count >= s.d.MaxPerHour {
 			refusal := domain.Conflictf(errmsg.NotesPerHourReached, s.d.MaxPerHour)
 			return domain.Note{}, s.d.Access.Deny(ctx, p, "note.add", &project.ID, "project", project.Slug, refusal)
+		}
+	}
+	if !s.d.AllowSecrets {
+		if err := domain.RefuseSecrets("note", text); err != nil {
+			return domain.Note{}, s.d.Access.Deny(ctx, p, "note.add", &project.ID, "project", project.Slug, err)
 		}
 	}
 	n := domain.Note{

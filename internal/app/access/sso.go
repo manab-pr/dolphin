@@ -91,21 +91,49 @@ func (s *Service) FinishSSO(ctx context.Context, attempt SSOAttempt, code string
 		return "", err
 	}
 
-	user, err := s.d.Users.UserByEmail(ctx, org.ID, email)
-	created := false
-	switch {
-	case errors.Is(err, domain.ErrNotFound):
-		if !s.ssoDomainAllowed(email) {
-			return "", domain.Forbiddenf(errmsg.SSONoAccount, email)
+	if id.Issuer == "" || id.Subject == "" {
+		return "", domain.Unauthenticatedf(errmsg.SSONoSubject)
+	}
+
+	// Who the provider says this is decides, not the address: a provider
+	// can give a person's address to someone else. The address finds the
+	// account only at the first sign-in.
+	created, linked := false, false
+	user, err := s.d.Users.UserBySSO(ctx, org.ID, id.Issuer, id.Subject)
+	if errors.Is(err, domain.ErrNotFound) {
+		user, err = s.d.Users.UserByEmail(ctx, org.ID, email)
+		switch {
+		case errors.Is(err, domain.ErrNotFound):
+			if !s.ssoDomainAllowed(email) {
+				return "", domain.Forbiddenf(errmsg.SSONoAccount, email)
+			}
+			if user, err = s.ssoUser(ctx, org.ID, email, id); err != nil {
+				return "", err
+			}
+			created = true
+		case err != nil:
+			return "", fmt.Errorf("look up user: %w", err)
+		case user.SSOSubject != "":
+			p := domain.Principal{UserID: user.ID, OrgID: org.ID, TokenKind: domain.TokenHuman}
+			detail := map[string]string{"email": email, "issuer": id.Issuer, "subject": id.Subject, "reason": "the account is linked to another subject"}
+			refusal := domain.Forbiddenf(errmsg.SSOIdentityChanged, email)
+			if err := s.record(ctx, p, "sso.login", domain.AuditDenied, nil, "user", user.ID.String(), detail); err != nil {
+				return "", errors.Join(refusal, err)
+			}
+			return "", refusal
+		case user.DisabledAt != nil:
+			return "", domain.Forbiddenf(errmsg.SSOUserDisabled, email)
+		default:
+			if err := s.d.Users.SetUserSSO(ctx, user.ID, id.Issuer, id.Subject); err != nil {
+				return "", fmt.Errorf("link user to the sign-on provider: %w", err)
+			}
+			linked = true
 		}
-		if user, err = s.ssoUser(ctx, org.ID, email, id.Name); err != nil {
-			return "", err
-		}
-		created = true
-	case err != nil:
+	} else if err != nil {
 		return "", fmt.Errorf("look up user: %w", err)
-	case user.DisabledAt != nil:
-		return "", domain.Forbiddenf(errmsg.SSOUserDisabled, email)
+	}
+	if user.DisabledAt != nil {
+		return "", domain.Forbiddenf(errmsg.SSOUserDisabled, user.Email)
 	}
 
 	signIn, _, err := s.issueSignInCode(user.ID, org.ID, nil)
@@ -113,7 +141,13 @@ func (s *Service) FinishSSO(ctx context.Context, attempt SSOAttempt, code string
 		return "", err
 	}
 	p := domain.Principal{UserID: user.ID, OrgID: org.ID, OrgAdmin: user.OrgAdmin, TokenKind: domain.TokenHuman}
-	detail := map[string]string{"email": email, "issuer": id.Issuer, "subject": id.Subject, "new_user": fmt.Sprint(created)}
+	detail := map[string]string{"email": user.Email, "issuer": id.Issuer, "subject": id.Subject, "new_user": fmt.Sprint(created)}
+	if linked {
+		detail["linked"] = "true"
+	}
+	if email != user.Email {
+		detail["provider_email"] = email
+	}
 	if err := s.record(ctx, p, "sso.login", domain.AuditOK, nil, "user", user.ID.String(), detail); err != nil {
 		return "", err
 	}
@@ -146,13 +180,14 @@ func (s *Service) ssoDomainAllowed(email string) bool {
 
 // ssoUser creates the account of a person signing in for the first time.
 // They belong to no project until an admin adds them.
-func (s *Service) ssoUser(ctx context.Context, orgID domain.ID, email, name string) (domain.User, error) {
+func (s *Service) ssoUser(ctx context.Context, orgID domain.ID, email string, id domain.Identity) (domain.User, error) {
 	local, _, _ := strings.Cut(email, "@")
-	name = strings.TrimSpace(name)
+	name := strings.TrimSpace(id.Name)
 	if domain.ValidatePersonName("name", name) != nil {
 		name = local
 	}
-	user := domain.User{ID: domain.NewID(), OrgID: orgID, Email: email, Name: cmp.Or(name, email), CreatedAt: s.d.Clock.Now()}
+	user := domain.User{ID: domain.NewID(), OrgID: orgID, Email: email, Name: cmp.Or(name, email), CreatedAt: s.d.Clock.Now(),
+		SSOIssuer: id.Issuer, SSOSubject: id.Subject}
 	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Users.CreateUser(ctx, user); err != nil {
 			return fmt.Errorf("create user: %w", err)

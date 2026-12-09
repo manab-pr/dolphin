@@ -91,6 +91,36 @@ func (s *Service) EnableUser(ctx context.Context, p domain.Principal, userID dom
 	return user, nil
 }
 
+// UnlinkSSO forgets who the single sign-on provider said a user is, so
+// that the next sign-in with their email address is taken as theirs. It
+// is for an address that changed hands at the provider on purpose, or an
+// account moved to another provider. Org admins only.
+func (s *Service) UnlinkSSO(ctx context.Context, p domain.Principal, userID domain.ID) (domain.User, error) {
+	const action = "user.sso_unlink"
+	if !p.OrgWide() {
+		return domain.User{}, s.denied(ctx, p, action, nil, "user", userID.String(), errOrgAdminOnly)
+	}
+	user, err := s.userInOrg(ctx, p.OrgID, userID)
+	if err != nil {
+		return domain.User{}, err
+	}
+	if user.SSOSubject == "" {
+		return user, nil
+	}
+	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		if err := s.d.Users.SetUserSSO(ctx, user.ID, "", ""); err != nil {
+			return fmt.Errorf("unlink user: %w", err)
+		}
+		detail := map[string]string{"email": user.Email, "issuer": user.SSOIssuer, "subject": user.SSOSubject}
+		return s.record(ctx, p, action, domain.AuditOK, nil, "user", user.ID.String(), detail)
+	})
+	if err != nil {
+		return domain.User{}, err
+	}
+	user.SSOIssuer, user.SSOSubject = "", ""
+	return user, nil
+}
+
 // ListUserTokens lists someone's tokens, newest first; secrets are never
 // included. The caller may list their own; an org admin may list anyone's
 // in the org. It needs a human token: an agent has no use for the names of

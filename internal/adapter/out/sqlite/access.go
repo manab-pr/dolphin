@@ -41,18 +41,18 @@ func (s *AccessStore) ListOrgs(ctx context.Context) ([]domain.Org, error) {
 
 // --- users ---
 
-const userColumns = `id, org_id, email, name, org_admin, created_at, disabled_at`
+const userColumns = `id, org_id, email, name, org_admin, created_at, disabled_at, sso_issuer, sso_subject`
 
 func scanUser(row scanner) (domain.User, error) {
 	var u domain.User
 	err := row.Scan(idDest{&u.ID}, idDest{&u.OrgID}, &u.Email, &u.Name, &u.OrgAdmin,
-		timeDest{&u.CreatedAt}, nullTimeDest{&u.DisabledAt})
+		timeDest{&u.CreatedAt}, nullTimeDest{&u.DisabledAt}, &u.SSOIssuer, &u.SSOSubject)
 	return u, err
 }
 
 func (s *AccessStore) CreateUser(ctx context.Context, u domain.User) error {
-	_, err := s.db.exec(ctx, `insert into users (`+userColumns+`) values (?, ?, ?, ?, ?, ?, ?)`,
-		idArg(u.ID), idArg(u.OrgID), u.Email, u.Name, u.OrgAdmin, timeArg(u.CreatedAt), nullTimeArg(u.DisabledAt))
+	_, err := s.db.exec(ctx, `insert into users (`+userColumns+`) values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		idArg(u.ID), idArg(u.OrgID), u.Email, u.Name, u.OrgAdmin, timeArg(u.CreatedAt), nullTimeArg(u.DisabledAt), u.SSOIssuer, u.SSOSubject)
 	return err
 }
 
@@ -62,6 +62,25 @@ func (s *AccessStore) UserByID(ctx context.Context, id domain.ID) (domain.User, 
 
 func (s *AccessStore) UserByEmail(ctx context.Context, orgID domain.ID, email string) (domain.User, error) {
 	return queryOne(ctx, s.db, scanUser, `select `+userColumns+` from users where org_id = ? and email = ?`, idArg(orgID), email)
+}
+
+func (s *AccessStore) UserBySSO(ctx context.Context, orgID domain.ID, issuer, subject string) (domain.User, error) {
+	if subject == "" {
+		return domain.User{}, domain.ErrNotFound
+	}
+	return queryOne(ctx, s.db, scanUser,
+		`select `+userColumns+` from users where org_id = ? and sso_issuer = ? and sso_subject = ?`, idArg(orgID), issuer, subject)
+}
+
+func (s *AccessStore) SetUserSSO(ctx context.Context, id domain.ID, issuer, subject string) error {
+	n, err := s.db.exec(ctx, `update users set sso_issuer = ?, sso_subject = ? where id = ?`, issuer, subject, idArg(id))
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
 }
 
 func (s *AccessStore) UsersByOrg(ctx context.Context, orgID domain.ID) ([]domain.User, error) {

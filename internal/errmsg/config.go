@@ -23,7 +23,9 @@ const (
 	NotifyURLInvalid       = "DOLPHIN_NOTIFY_WEBHOOK_URL must be an http(s) URL"
 	NotifyFormatWithoutURL = "DOLPHIN_NOTIFY_WEBHOOK_FORMAT is set but DOLPHIN_NOTIFY_WEBHOOK_URL is not"
 	// NotesPerHourInvalid: the most allowed, the raw value.
-	NotesPerHourInvalid    = "DOLPHIN_NOTES_PER_HOUR must be a whole number from 0 to %d, got %q"
+	NotesPerHourInvalid = "DOLPHIN_NOTES_PER_HOUR must be a whole number from 0 to %d, got %q"
+	// SecretScanInvalid: the raw value.
+	SecretScanInvalid      = "DOLPHIN_SECRET_SCAN must be refuse or off, got %q"
 	NotifyDigestWithoutURL = "DOLPHIN_NOTIFY_DIGEST_HOURS is set but DOLPHIN_NOTIFY_WEBHOOK_URL is not"
 	// NotifyDigestHoursInvalid: the maximum, the raw value.
 	NotifyDigestHoursInvalid = "DOLPHIN_NOTIFY_DIGEST_HOURS must be a number of hours from 0 (no digest) to %d, got %q"

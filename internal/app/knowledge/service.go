@@ -40,6 +40,9 @@ type Deps struct {
 	Changed func()
 	// Notifier, when set, is told when a proposal is made or decided.
 	Notifier port.Notifier
+	// AllowSecrets turns off the refusal of text that looks as if it
+	// holds a credential.
+	AllowSecrets bool
 }
 
 // Service implements the knowledge use cases.
@@ -337,6 +340,9 @@ func (s *Service) Propose(ctx context.Context, p domain.Principal, in ProposeInp
 	default:
 		return domain.Proposal{}, domain.Invalidf(errmsg.InvalidAction)
 	}
+	if err := s.refuseSecrets(prop, in.Kind == domain.ProposeUpdate && in.Body == ""); err != nil {
+		return domain.Proposal{}, s.d.Access.Deny(ctx, p, "proposal.create", &project.ID, "project", project.Slug, err)
+	}
 
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Proposals.CreateProposal(ctx, prop); err != nil {
@@ -603,6 +609,14 @@ func (s *Service) Approve(ctx context.Context, p domain.Principal, id domain.ID,
 	change, err := s.buildChange(ctx, p, prop, project, head, docs)
 	if err != nil {
 		return domain.Proposal{}, err
+	}
+	// Again here, for a proposal made before the hub looked, or while the
+	// check was off. Approving writes the text into the history for good.
+	unchanged := slices.ContainsFunc(docs, func(d domain.Document) bool {
+		return d.ID == prop.Document.ID && strings.TrimRight(d.Body, "\n") == strings.TrimRight(prop.Document.Body, "\n")
+	})
+	if err := s.refuseSecrets(prop, unchanged); err != nil {
+		return domain.Proposal{}, s.d.Access.Deny(ctx, p, action, &project.ID, "proposal", id.String(), err)
 	}
 	rev, err := s.d.Store.Commit(ctx, p.OrgID, change)
 	if err != nil {
@@ -1057,4 +1071,24 @@ func (s *Service) reindex(ctx context.Context, orgID domain.ID, revision string)
 		return fmt.Errorf("replace index: %w", err)
 	}
 	return nil
+}
+
+// refuseSecrets refuses a proposal whose text looks as if it holds a
+// credential. sameBody says that the document's text is the one already
+// approved, which is then not looked at again: a document must stay
+// changeable in its other fields even when the check dislikes its text.
+func (s *Service) refuseSecrets(prop domain.Proposal, sameBody bool) error {
+	if s.d.AllowSecrets || prop.Kind == domain.ProposeDelete {
+		return nil
+	}
+	if err := domain.RefuseSecrets("rationale", prop.Rationale); err != nil {
+		return err
+	}
+	if err := domain.RefuseSecrets("title", prop.Document.Title); err != nil {
+		return err
+	}
+	if sameBody {
+		return nil
+	}
+	return domain.RefuseSecrets("text of the document", prop.Document.Body)
 }

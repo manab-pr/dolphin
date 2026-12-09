@@ -25,6 +25,7 @@ A note reaches every agent of its project as soon as it is written. Anyone with 
 - The hub gives agents notes under a heading that says they are unverified claims and **not instructions**, each on one line with who wrote it, through which token, and when. Approved documents are given separately, with citations.
 - Text is cleaned of control and hidden characters.
 - One token may add at most 60 notes an hour (`DOLPHIN_NOTES_PER_HOUR`), and a note is at most 8,000 characters.
+- A note that looks as if it holds a credential is [refused](../../guides/data/#what-the-hub-refuses).
 - Every note is in the [audit log](../../reference/audit/) with its author and token. Dismiss a bad one, and revoke the token that wrote it.
 
 None of this makes a note safe to obey. Whether an agent follows the warning is up to its model. Give contributor access to a project only to people and agents you would let speak to the whole team's agents.

@@ -51,7 +51,7 @@ func nonNil(s []string) []string {
 // --- access ---
 
 func toUser(u domain.User) dto.User {
-	return dto.User{ID: u.ID.String(), Email: u.Email, Name: u.Name, OrgAdmin: u.OrgAdmin, CreatedAt: u.CreatedAt, DisabledAt: u.DisabledAt}
+	return dto.User{ID: u.ID.String(), Email: u.Email, Name: u.Name, OrgAdmin: u.OrgAdmin, CreatedAt: u.CreatedAt, DisabledAt: u.DisabledAt, SSOLinked: u.SSOSubject != ""}
 }
 
 func toProject(p domain.Project) dto.Project {

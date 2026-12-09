@@ -47,6 +47,13 @@ type UserRepo interface {
 	// SetUserDisabled disables the user from at, or enables them again
 	// when at is nil.
 	SetUserDisabled(ctx context.Context, id domain.ID, at *time.Time) error
+	// UserBySSO finds the user of an org that a single sign-on provider
+	// knows by issuer and subject.
+	UserBySSO(ctx context.Context, orgID domain.ID, issuer, subject string) (domain.User, error)
+	// SetUserSSO records who the provider says the user is, or forgets
+	// it when both are empty. It is a conflict when another user of the
+	// org has them.
+	SetUserSSO(ctx context.Context, id domain.ID, issuer, subject string) error
 }
 
 // ProjectRepo stores projects.

@@ -72,6 +72,9 @@ const (
 	SSOEmailUnverified = "the sign-on provider has not verified %s, so it cannot sign you in"
 	// SSONoAccount: the email.
 	SSONoAccount = "%s has no account on this hub; ask an admin for an invite"
+	SSONoSubject = "the sign-on provider did not say who you are; sign in again"
+	// SSOIdentityChanged: the email.
+	SSOIdentityChanged = "%s already signs in here as someone else at the sign-on provider; if the address now belongs to you, ask an org admin to run dolphin users unlink"
 	// SSOUserDisabled: the email.
 	SSOUserDisabled  = "%s is disabled"
 	SSOFailed        = "the sign-on provider did not confirm who you are; sign in again"
