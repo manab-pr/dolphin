@@ -3,6 +3,26 @@ title: Troubleshooting
 description: Common messages, what they mean, and what to do.
 ---
 
+## Start with dolphin doctor
+
+```sh
+dolphin doctor
+```
+
+It checks, in order, and prints what to run under each problem:
+
+- which hub dolphin uses, and whether that came from a flag, the environment or `dolphin login`
+- that the hub answers and is ready
+- that your token is accepted, whose it is and when it expires
+- the projects you can reach, and that the one you set is among them
+- for each AI agent installed on this machine, that the hub has a working token for it from `dolphin connect`
+
+In local mode it checks that the store opens instead. It changes nothing, never prints a token, and exits with an error when a check failed, so it can run in a script.
+
+The agent check asks the hub and does not read each agent's own configuration. If an agent's entry was edited by hand, or the agent was not restarted after `dolphin connect`, doctor can pass while the agent still fails: run `dolphin connect` again and restart the agent.
+
+## Messages
+
 | You see | It means | Do this |
 |---|---|---|
 | `no hub given and dolphin is not set up on this machine` | You are not logged in to a hub, and local mode is not set up. | Run `dolphin login <hub-url>` for your team's hub, or `dolphin init` to use dolphin on your own. |

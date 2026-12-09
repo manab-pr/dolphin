@@ -89,6 +89,12 @@ const (
 	ImportEmpty    = "is empty"
 )
 
+// dolphin doctor.
+const (
+	// DoctorFailed: how many checks.
+	DoctorFailed = "%d checks failed; see the fixes above"
+)
+
 // dolphin migrate.
 const (
 	MigrateNeedsHub = "migrate sends the local store to a team hub: log in first with dolphin login <hub-url>"

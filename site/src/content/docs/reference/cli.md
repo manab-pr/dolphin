@@ -167,6 +167,21 @@ dolphin reject <proposal-id> [flags]
 |---|---|---|---|
 | `--reason` | string |  | why it is rejected; the proposer reads it |
 
+### dolphin report
+
+Show how a project's knowledge was used: the documents nobody and no agent read in the last --days, the documents not changed for --unchanged days, and the searches that found nothing, which is what agents look for and the project does not have.
+
+A document counts as read when it was opened, came in a context bundle, or was a search result. The report is made from the hub's audit log, so it reaches back only as far as that is kept. For approvers: it shows what people and their agents searched for.
+
+```sh
+dolphin report [flags]
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--days` | int |  | how far back to look, up to 365 (default 30) |
+| `--unchanged` | int | `180` | list documents not changed for this many days |
+
 ### dolphin review
 
 Show a proposal and its diff.
@@ -528,6 +543,16 @@ dolphin disconnect [agent...] [flags]
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--name` | string | `dolphin` | the server's name in the agents' configuration |
+
+### dolphin doctor
+
+Check, in order: which hub dolphin uses and why, that the hub answers, that your token is accepted and when it expires, the projects you can reach, and for each AI agent on this machine whether it has a token that works. Under each problem it prints what to run to fix it.
+
+doctor changes nothing. It exits with an error when a check failed.
+
+```sh
+dolphin doctor
+```
 
 ### dolphin embeddings
 

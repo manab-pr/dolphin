@@ -25,11 +25,12 @@ type app struct {
 	url, token, project string
 	// home is local mode's directory.
 	home string
-	// flagToken is --token as given, before DOLPHIN_TOKEN fills it in.
-	flagToken string
-	client    *client
-	out       io.Writer
-	sys       *system
+	// flagToken, flagURL and flagProject are the flags as given, before
+	// the environment and the saved login fill them in.
+	flagToken, flagURL, flagProject string
+	client                          *client
+	out                             io.Writer
+	sys                             *system
 	// local is local mode's in-process hub, when a command opened it.
 	local *bootstrap.App
 	// getenv reads the environment, which tests replace.
@@ -76,7 +77,7 @@ hub, every command works on this machine's local store.`,
 				return err
 			}
 			a.home = home
-			a.flagToken = a.token
+			a.flagToken, a.flagURL, a.flagProject = a.token, a.url, a.project
 			a.url = cmp.Or(a.url, getenv("DOLPHIN_URL"))
 			a.token = cmp.Or(a.token, getenv("DOLPHIN_TOKEN"))
 			a.project = cmp.Or(a.project, getenv("DOLPHIN_PROJECT"))
@@ -124,24 +125,25 @@ hub, every command works on this machine's local store.`,
 	)
 	root.AddCommand(
 		a.docsCmd(), a.docCmd(), a.pushCmd(), a.importCmd(), a.rmCmd(), a.searchCmd(),
-		a.proposalsCmd(), a.reviewCmd(), a.approveCmd(), a.rejectCmd(), a.withdrawCmd(), a.webCmd(),
+		a.proposalsCmd(), a.reviewCmd(), a.approveCmd(), a.rejectCmd(), a.withdrawCmd(), a.webCmd(), a.reportCmd(),
 		a.notesCmd(), a.noteCmd(), a.dismissCmd(),
 		a.whoamiCmd(), a.projectsCmd(), a.tokenCmd(),
 		a.usersCmd(), a.invitesCmd(), a.projectCmd(),
-		a.loginCmd(), a.logoutCmd(), a.initCmd(), a.connectCmd(), a.disconnectCmd(), a.migrateCmd(), a.mcpCmd(), a.embeddingsCmd(), a.hubCmd(),
+		a.loginCmd(), a.logoutCmd(), a.initCmd(), a.connectCmd(), a.disconnectCmd(), a.migrateCmd(), a.doctorCmd(), a.mcpCmd(), a.embeddingsCmd(), a.hubCmd(),
 	)
 	return root, a
 }
 
 // localOnly reports whether a command needs no hub client: local mode's
 // init, mcp and embeddings open the local store themselves, hub init sets
-// up a hub, and login and logout make their own.
+// up a hub, login and logout make their own, and doctor must run when
+// nothing else does.
 func localOnly(cmd *cobra.Command) bool {
 	if p := cmd.Parent(); p != nil && p.Name() == "embeddings" {
 		return true
 	}
 	switch cmd.Name() {
-	case "init", "mcp", "login", "logout":
+	case "init", "mcp", "login", "logout", "doctor":
 		return true
 	}
 	return false
