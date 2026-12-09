@@ -222,11 +222,11 @@ func render(f Format, e port.ProposalEvent, publicURL string) ([]byte, error) {
 		}
 		return json.Marshal(slackBody{Text: strings.Join(escaped, "\n")})
 	case FormatDiscord:
-		return json.Marshal(discordBody{Content: strings.Join(lines, "\n"), AllowedMentions: discordMentions{Parse: []string{}}})
+		return json.Marshal(discordBody{Content: plainLinks(strings.Join(lines, "\n")), AllowedMentions: discordMentions{Parse: []string{}}})
 	case FormatTeams:
 		blocks := make([]teamsBlock, len(lines))
 		for i, l := range lines {
-			blocks[i] = teamsBlock{Type: "TextBlock", Text: l, Wrap: true}
+			blocks[i] = teamsBlock{Type: "TextBlock", Text: plainLinks(l), Wrap: true}
 		}
 		blocks[0].Weight = "Bolder"
 		return json.Marshal(teamsBody{Type: "message", Attachments: []teamsAttachment{{
@@ -311,6 +311,14 @@ func excerpt(s string) string {
 		return string(r[:maxExcerpt-1]) + "…"
 	}
 	return s
+}
+
+// plainLinks keeps text from holding a Markdown link, [words](address),
+// which Discord and Teams show as the words alone: a title or rationale
+// could otherwise send reviewers somewhere else under "Review it". An
+// address written out is still shown, as itself.
+func plainLinks(s string) string {
+	return strings.ReplaceAll(s, "](", "] (")
 }
 
 // slackEscape keeps text from being read as a link or a mention such as

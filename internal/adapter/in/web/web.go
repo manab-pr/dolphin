@@ -72,7 +72,7 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("/web/", func(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, nil, domain.NotFoundf(errmsg.WebPageNotFound))
 	})
-	return withHeaders(http.NewCrossOriginProtection().Handler(mux))
+	return s.withHeaders(http.NewCrossOriginProtection().Handler(mux))
 }
 
 // maxFormBytes bounds a form: a code, or a note or reason, whose own limit
@@ -81,9 +81,13 @@ const maxFormBytes = 64 << 10
 
 // withHeaders sets the security headers of every response and bounds the
 // request body.
-func withHeaders(next http.Handler) http.Handler {
+func (s *server) withHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
+		if s.secureRequest(r) {
+			// Browsers that reached the page over HTTPS never go back to HTTP.
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -190,7 +194,7 @@ func parsePages() map[string]*template.Template {
 		"short": func(id domain.ID) string { return id.String()[:8] },
 	}
 	pages := map[string]*template.Template{}
-	for _, name := range []string{"signin", "proposals", "proposal", "error"} {
+	for _, name := range []string{"signin", "proposals", "proposal", "error", "ssocli"} {
 		pages[name] = template.Must(template.New("layout.html").Funcs(funcs).
 			ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}

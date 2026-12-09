@@ -44,6 +44,12 @@ services:
       DOLPHIN_DATA_DIR: /data
       DOLPHIN_LOG_LEVEL: ${DOLPHIN_LOG_LEVEL:-info}
       DOLPHIN_RATE_LIMIT: ${DOLPHIN_RATE_LIMIT:-20}
+      # With the tls profile, requests come from the proxy; naming its
+      # network here makes rate limits apply per client. "dolphin hub init
+      # --domain" sets it.
+      DOLPHIN_TRUSTED_PROXIES: ${DOLPHIN_TRUSTED_PROXIES:-}
+      # The longest a new token may live, in days; empty or 0 means no limit.
+      DOLPHIN_MAX_TOKEN_DAYS: ${DOLPHIN_MAX_TOKEN_DAYS:-}
       # The address people reach the hub at; notices link to its web page.
       DOLPHIN_PUBLIC_URL: ${DOLPHIN_PUBLIC_URL:-}
       # Find knowledge and notes by meaning with an OpenAI-compatible

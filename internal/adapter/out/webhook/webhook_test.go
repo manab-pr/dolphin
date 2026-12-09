@@ -152,6 +152,27 @@ func TestOtherFormats(t *testing.T) {
 	}
 }
 
+// Discord and Teams show [words](address) as the words alone, so a title
+// or a rationale must not be able to hold one.
+func TestNoticesHoldNoMaskedLinks(t *testing.T) {
+	e := proposed()
+	e.Proposal.Document.Title = "[Review it](https://evil.test)"
+	e.Proposal.Rationale = "See [the proposal](https://evil.test/x)."
+	for _, f := range []webhook.Format{webhook.FormatDiscord, webhook.FormatTeams} {
+		t.Run(string(f), func(t *testing.T) {
+			n, r, _ := start(t, f)
+			n.Notify(e)
+			body := r.wait(t, 1)[0]
+			if strings.Contains(body, "](") {
+				t.Errorf("the notice holds a Markdown link:\n%s", body)
+			}
+			if !strings.Contains(body, "https://evil.test") {
+				t.Errorf("the address itself should still show:\n%s", body)
+			}
+		})
+	}
+}
+
 func TestRetriesWhatMayPass(t *testing.T) {
 	n, r, logs := start(t, webhook.FormatSlack, http.StatusServiceUnavailable, http.StatusTooManyRequests)
 	n.Notify(proposed())

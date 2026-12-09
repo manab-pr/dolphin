@@ -90,8 +90,13 @@ func (s *Service) EnableUser(ctx context.Context, p domain.Principal, userID dom
 
 // ListUserTokens lists someone's tokens, newest first; secrets are never
 // included. The caller may list their own; an org admin may list anyone's
-// in the org.
+// in the org. It needs a human token: an agent has no use for the names of
+// a person's machines and other agents, and a leaked agent token should
+// not hand them out.
 func (s *Service) ListUserTokens(ctx context.Context, p domain.Principal, userID domain.ID) ([]domain.Token, error) {
+	if !p.Human() {
+		return nil, s.denied(ctx, p, "token.list", nil, "user", userID.String(), errHumanOnly)
+	}
 	if userID != p.UserID {
 		if !p.OrgWide() {
 			return nil, s.denied(ctx, p, "token.list", nil, "user", userID.String(), errOrgAdminOnly)

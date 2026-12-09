@@ -21,8 +21,9 @@ description: How dolphin protects knowledge, tokens and decisions, and what it l
 ## Access and audit
 
 - Orgs, projects and roles limit who sees what. A project someone cannot see is reported as not found, so project names do not leak.
+- An operator can cap how long any new token lives with [`DOLPHIN_MAX_TOKEN_DAYS`](../../reference/configuration/).
 - Every change, decision, refusal and agent read is written to the [audit log](../../reference/audit/), with the token and the request id.
-- Every client is rate limited (20 requests per second by default, per token).
+- Every client is rate limited (20 requests per second by default, per token). Requests without a token the hub accepts, such as logins and invented tokens, count against their address instead.
 
 ## The web page
 

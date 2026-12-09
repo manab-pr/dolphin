@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"html"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -40,7 +43,7 @@ func fakeBrowser(t *testing.T, code string) func(context.Context, string, ...str
 			t.Fatal(err)
 		}
 		client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		get := func(link string) string {
+		get := func(link string) (location, body string) {
 			req, err := http.NewRequestWithContext(ctx, "GET", link, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -49,16 +52,29 @@ func fakeBrowser(t *testing.T, code string) func(context.Context, string, ...str
 			if err != nil {
 				t.Fatal(err)
 			}
-			_ = resp.Body.Close()
-			return resp.Header.Get("Location")
+			defer func() { _ = resp.Body.Close() }()
+			raw, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return resp.Header.Get("Location"), string(raw)
 		}
 		link := args[len(args)-1]
-		idp, err := url.Parse(get(link))
+		first, _ := get(link)
+		idp, err := url.Parse(first)
 		if err != nil || idp.Host != "idp.test" {
 			t.Fatalf("the hub sent the browser to %v", idp)
 		}
 		hub, _ := url.Parse(link)
-		back := get(hub.Scheme + "://" + hub.Host + "/web/sso/callback?" + url.Values{"state": {idp.Query().Get("state")}, "code": {code}}.Encode())
+		back, page := get(hub.Scheme + "://" + hub.Host + "/web/sso/callback?" + url.Values{"state": {idp.Query().Get("state")}, "code": {code}}.Encode())
+		if back == "" {
+			// The hub asks first; the person presses Continue.
+			m := regexp.MustCompile(`href="(http://127\.0\.0\.1:[^"]+)"`).FindStringSubmatch(page)
+			if m == nil {
+				t.Fatalf("the hub showed no confirmation page: %s", page)
+			}
+			back = html.UnescapeString(m[1])
+		}
 		if !strings.HasPrefix(back, "http://127.0.0.1:") {
 			t.Fatalf("the hub sent the browser to %q", back)
 		}

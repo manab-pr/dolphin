@@ -362,6 +362,10 @@ there. If search does not find things by meaning, see: docker compose logs hub
 	return a.printf("%s", b.String())
 }
 
+// dockerNetworks are the private ranges Docker gives its networks, where
+// the Caddy container in front of the hub has its address.
+const dockerNetworks = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+
 // envFile is the deployment's .env, with new secrets.
 func (s hubSetup) envFile() ([]byte, error) {
 	secret := func() (string, error) {
@@ -404,7 +408,12 @@ DOLPHIN_HTTPS_PORT=%d
 
 # The address people reach the hub at. Notices link to its web page.
 DOLPHIN_PUBLIC_URL=%s
-`, s.domain, tls, s.httpsPort, s.hubURL())
+
+# Requests reach the hub through Caddy, on Docker's private network. The
+# hub takes each client's own address from what Caddy tells it, so that
+# rate limits apply per client and not to everyone at once.
+DOLPHIN_TRUSTED_PROXIES=%s
+`, s.domain, tls, s.httpsPort, s.hubURL(), dockerNetworks)
 	} else {
 		fmt.Fprintf(&b, `
 # The address people reach the hub at, such as https://hub.acme.com.

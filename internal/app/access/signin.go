@@ -32,7 +32,7 @@ func (s *Service) CreateSignInCode(ctx context.Context, p domain.Principal) (str
 		return "", time.Time{}, s.denied(ctx, p, action, p.TokenProjectID, "user", p.UserID.String(),
 			domain.Forbiddenf(errmsg.SignInScoped))
 	}
-	code, expires, err := s.issueSignInCode(p.UserID, p.OrgID)
+	code, expires, err := s.issueSignInCode(p.UserID, p.OrgID, p.TokenExpiresAt)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -42,12 +42,13 @@ func (s *Service) CreateSignInCode(ctx context.Context, p domain.Principal) (str
 	return code, expires, nil
 }
 
-// issueSignInCode keeps a new code for the user and returns it.
-func (s *Service) issueSignInCode(userID, orgID domain.ID) (string, time.Time, error) {
+// issueSignInCode keeps a new code for the user and returns it. A token
+// made from the code expires no later than tokenNotAfter, when that is set.
+func (s *Service) issueSignInCode(userID, orgID domain.ID, tokenNotAfter *time.Time) (string, time.Time, error) {
 	now := s.d.Clock.Now()
 	code := domain.NewSignInCode()
 	expires := now.Add(SignInCodeTTL)
-	if !s.d.SignInCodes.PutSignInCode(domain.HashTokenSecret(code), domain.SignInCode{UserID: userID, OrgID: orgID, ExpiresAt: expires}, now) {
+	if !s.d.SignInCodes.PutSignInCode(domain.HashTokenSecret(code), domain.SignInCode{UserID: userID, OrgID: orgID, ExpiresAt: expires, TokenNotAfter: tokenNotAfter}, now) {
 		return "", time.Time{}, domain.Conflictf(errmsg.SignInBusy)
 	}
 	return code, expires, nil
@@ -82,12 +83,9 @@ func (s *Service) redeemSignInCode(ctx context.Context, in LoginInput) (RedeemRe
 	if err := domain.ValidateName("label", in.Label); err != nil {
 		return RedeemResult{}, err
 	}
-	ttl := in.TTL
-	if ttl == 0 {
-		ttl = DefaultLoginTTL
-	}
-	if ttl < 0 {
-		return RedeemResult{}, domain.Invalidf(errmsg.TokenLifetimeNegative)
+	ttl, err := s.tokenTTL(in.TTL, DefaultLoginTTL)
+	if err != nil {
+		return RedeemResult{}, err
 	}
 	now := s.d.Clock.Now()
 	// Taking the code first makes it single-use even if what follows fails.
@@ -102,17 +100,25 @@ func (s *Service) redeemSignInCode(ctx context.Context, in LoginInput) (RedeemRe
 	if err != nil {
 		return RedeemResult{}, fmt.Errorf("look up user: %w", err)
 	}
-	return s.issueLoginToken(ctx, user, in.Label, ttl, "signin.redeem", nil, "user", user.ID.String(), nil)
+	expires := now.Add(ttl)
+	if code.TokenNotAfter != nil && code.TokenNotAfter.Before(expires) {
+		// The token that made the code has expired meanwhile.
+		if !now.Before(*code.TokenNotAfter) {
+			return RedeemResult{}, invalid
+		}
+		expires = *code.TokenNotAfter
+	}
+	return s.issueLoginToken(ctx, user, in.Label, expires, "signin.redeem", nil, "user", user.ID.String(), nil)
 }
 
 // issueLoginToken creates a human token for a person who just proved who
 // they are, and audits it as them.
-func (s *Service) issueLoginToken(ctx context.Context, user domain.User, label string, ttl time.Duration, action string, projectID *domain.ID, targetType, targetID string, detail map[string]string) (RedeemResult, error) {
+func (s *Service) issueLoginToken(ctx context.Context, user domain.User, label string, expires time.Time, action string, projectID *domain.ID, targetType, targetID string, detail map[string]string) (RedeemResult, error) {
 	now := s.d.Clock.Now()
 	secret := domain.NewTokenSecret()
 	res := RedeemResult{User: user, Secret: secret, Token: domain.Token{
 		ID: domain.NewID(), UserID: user.ID, Kind: domain.TokenHuman, Label: label,
-		Hash: domain.HashTokenSecret(secret), CreatedAt: now, ExpiresAt: new(now.Add(ttl)),
+		Hash: domain.HashTokenSecret(secret), CreatedAt: now, ExpiresAt: new(expires),
 	}}
 	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Tokens.CreateToken(ctx, res.Token); err != nil {

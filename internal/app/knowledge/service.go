@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/port"
@@ -106,6 +107,9 @@ func (s *Service) GetDocument(ctx context.Context, p domain.Principal, projectSl
 		}
 		view = DocumentView{Document: doc, Revision: rev}
 	} else {
+		if err := s.revisionOfProject(ctx, project, revision); err != nil {
+			return DocumentView{}, domain.NotFoundf(errmsg.DocumentNotFoundAt, describe, project.Slug, revision)
+		}
 		docs, err := s.d.Store.Documents(ctx, p.OrgID, revision)
 		if err != nil {
 			return DocumentView{}, err
@@ -124,6 +128,23 @@ func (s *Service) GetDocument(ctx context.Context, p domain.Principal, projectSl
 		return DocumentView{}, err
 	}
 	return view, nil
+}
+
+// revisionOfProject checks that a revision is in the org's history and was
+// made while the project existed. Documents are kept by project slug, so
+// without this an earlier, deleted project's documents could be read
+// through a new project that reuses its slug.
+func (s *Service) revisionOfProject(ctx context.Context, project domain.Project, revision string) error {
+	commits, err := s.d.Store.Log(ctx, project.OrgID, "")
+	if err != nil {
+		return fmt.Errorf("read knowledge log: %w", err)
+	}
+	i := slices.IndexFunc(commits, func(c domain.KnowledgeCommit) bool { return c.Revision == revision })
+	// Commit times are kept to the second.
+	if i < 0 || commits[i].At.Before(project.CreatedAt.Truncate(time.Second)) {
+		return domain.ErrNotFound
+	}
+	return nil
 }
 
 // ListDocuments lists a project's approved documents, without bodies, and
@@ -654,7 +675,9 @@ func (s *Service) Reject(ctx context.Context, p domain.Principal, id domain.ID, 
 	return s.close(ctx, p, prop, project, action, domain.ProposalRejected, reason)
 }
 
-// Withdraw closes the caller's own pending proposal.
+// Withdraw closes the caller's own pending proposal. It needs a human
+// token, or the very token that made the proposal: an agent may take back
+// what it proposed, but not what its person or their other agents did.
 func (s *Service) Withdraw(ctx context.Context, p domain.Principal, id domain.ID) (domain.Proposal, error) {
 	prop, project, err := s.loadProposal(ctx, p, id, domain.RoleReader)
 	if err != nil {
@@ -663,6 +686,10 @@ func (s *Service) Withdraw(ctx context.Context, p domain.Principal, id domain.ID
 	if prop.ProposedBy != p.UserID {
 		return domain.Proposal{}, s.d.Access.Deny(ctx, p, "proposal.withdraw", &project.ID, "proposal", id.String(),
 			domain.Forbiddenf(errmsg.ProposerOnly))
+	}
+	if !p.Human() && prop.ProposedTokenID != p.TokenID {
+		return domain.Proposal{}, s.d.Access.Deny(ctx, p, "proposal.withdraw", &project.ID, "proposal", id.String(),
+			domain.Forbiddenf(errmsg.WithdrawOtherToken))
 	}
 	return s.close(ctx, p, prop, project, "proposal.withdraw", domain.ProposalWithdrawn, "")
 }

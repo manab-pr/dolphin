@@ -1,12 +1,16 @@
 package rest
 
 import (
+	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/manab-pr/dolphin/internal/app/reqctx"
 )
 
 func TestLimiter(t *testing.T) {
@@ -41,11 +45,15 @@ func TestLimiterCredentials(t *testing.T) {
 	l := newLimiter(2) // burst of 4
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	// A real token gets a full burst of its own, out of its address's.
+	// A token the hub accepted gets a full burst of its own.
 	tok := clientKeys{addr: "a", cred: "t:real"}
+	if !l.allow(tok, now) {
+		t.Fatal("the first request of a new token was refused")
+	}
+	l.accepted(tok, now)
 	for i := range 4 {
 		if !l.allow(tok, now) {
-			t.Fatalf("request %d of a new token was refused", i)
+			t.Fatalf("request %d of an accepted token was refused", i)
 		}
 	}
 	if l.allow(tok, now) {
@@ -66,13 +74,75 @@ func TestLimiterCredentials(t *testing.T) {
 		t.Errorf("%d buckets after invented tokens; they should not each get one", len(l.buckets))
 	}
 
-	// A known token is not held back by its address's bucket.
+	// An accepted token is not held back by its address's bucket.
 	later := now.Add(2 * time.Second)
 	for range 4 {
 		l.allow(clientKeys{addr: "a"}, later)
 	}
 	if !l.allow(tok, later) {
-		t.Error("a known token was limited by its address")
+		t.Error("an accepted token was limited by its address")
+	}
+}
+
+// Invented tokens that are used again and again must not each refill on
+// their own: together they get the address's rate.
+func TestLimiterReusedInventedCredentials(t *testing.T) {
+	l := newLimiter(20) // burst of 40
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	var creds []clientKeys
+	allowed := 0
+	const seconds = 60
+	for tick := range seconds * 10 {
+		now := start.Add(time.Duration(tick) * 100 * time.Millisecond)
+		for {
+			k := clientKeys{addr: "a:203.0.113.9", cred: "t:junk" + strconv.Itoa(len(creds))}
+			creds = append(creds, k)
+			if !l.allow(k, now) {
+				break
+			}
+			allowed++
+		}
+		for _, k := range creds {
+			for l.allow(k, now) {
+				allowed++
+			}
+		}
+	}
+	if most := 40 + 20*seconds; allowed > most {
+		t.Errorf("%d requests with invented tokens were allowed in %d s, want at most %d", allowed, seconds, most)
+	}
+}
+
+// The middleware gives a credential its own bucket only once the request
+// was authenticated.
+func TestRateLimitLearnsAcceptedCredentials(t *testing.T) {
+	s := &server{log: slog.New(slog.DiscardHandler)}
+	l := newLimiter(1) // burst of 2
+	h := s.withRateLimit(l, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer dph_real" {
+			reqctx.Authenticated(r.Context())
+		}
+	}))
+	send := func(token string) int {
+		r := httptest.NewRequest("GET", "/v1/me", nil)
+		r.RemoteAddr = "203.0.113.9:4000"
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if got := send("dph_real"); got != http.StatusOK {
+		t.Fatalf("first request = %d", got)
+	}
+	// Invented tokens use up the address.
+	for i := range 10 {
+		send("dph_junk" + strconv.Itoa(i))
+	}
+	if got := send("dph_junk"); got != http.StatusTooManyRequests {
+		t.Errorf("an invented token after the address's burst = %d, want 429", got)
+	}
+	if got := send("dph_real"); got != http.StatusOK {
+		t.Errorf("the accepted token = %d, want 200: it has its own bucket", got)
 	}
 }
 

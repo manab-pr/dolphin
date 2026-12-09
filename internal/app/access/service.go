@@ -4,11 +4,13 @@
 package access
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/app/reqctx"
@@ -33,6 +35,9 @@ type Deps struct {
 	// decides who it lets in.
 	SSO       port.IdentityProvider
 	SSOPolicy SSOPolicy
+	// MaxTokenTTL, when set, is the longest any new token lives. A token
+	// asked to live longer, or forever, gets this lifetime instead.
+	MaxTokenTTL time.Duration
 }
 
 // Service implements the access use cases.
@@ -42,6 +47,20 @@ type Service struct {
 
 // NewService returns the access use cases wired to their ports.
 func NewService(d Deps) *Service { return &Service{d: d} }
+
+// tokenTTL is the lifetime a new token gets: what was asked for, or
+// fallback when nothing was, and never more than MaxTokenTTL. Zero means
+// the token does not expire.
+func (s *Service) tokenTTL(asked, fallback time.Duration) (time.Duration, error) {
+	if asked < 0 {
+		return 0, domain.Invalidf(errmsg.TokenLifetimeNegative)
+	}
+	ttl := cmp.Or(asked, fallback)
+	if limit := s.d.MaxTokenTTL; limit > 0 && (ttl == 0 || ttl > limit) {
+		ttl = limit
+	}
+	return ttl, nil
+}
 
 // tokenTouchInterval limits how often a token's last-used time is written.
 const tokenTouchInterval = time.Minute
@@ -78,6 +97,7 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (domain.Princ
 			return domain.Principal{}, fmt.Errorf("record token use: %w", err)
 		}
 	}
+	reqctx.Authenticated(ctx)
 	return domain.Principal{
 		UserID:         user.ID,
 		OrgID:          user.OrgID,
@@ -85,6 +105,7 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (domain.Princ
 		TokenID:        token.ID,
 		TokenKind:      token.Kind,
 		TokenProjectID: token.ProjectID,
+		TokenExpiresAt: token.ExpiresAt,
 		Label:          token.Label,
 	}, nil
 }
@@ -426,8 +447,9 @@ func (s *Service) IssueToken(ctx context.Context, p domain.Principal, in IssueTo
 	if err := domain.ValidateName("label", in.Label); err != nil {
 		return domain.Token{}, "", err
 	}
-	if in.TTL < 0 {
-		return domain.Token{}, "", domain.Invalidf(errmsg.TokenLifetimeNegative)
+	ttl, err := s.tokenTTL(in.TTL, 0)
+	if err != nil {
+		return domain.Token{}, "", err
 	}
 	owner, err := s.userInOrg(ctx, p.OrgID, ownerID)
 	if err != nil {
@@ -458,8 +480,8 @@ func (s *Service) IssueToken(ctx context.Context, p domain.Principal, in IssueTo
 		ID: domain.NewID(), UserID: owner.ID, Kind: in.Kind, Label: in.Label,
 		Hash: domain.HashTokenSecret(secret), ProjectID: projectID, CreatedAt: now,
 	}
-	if in.TTL > 0 {
-		token.ExpiresAt = new(now.Add(in.TTL))
+	if ttl > 0 {
+		token.ExpiresAt = new(now.Add(ttl))
 	}
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Tokens.CreateToken(ctx, token); err != nil {
@@ -571,6 +593,23 @@ func (s *Service) Deny(ctx context.Context, p domain.Principal, action string, p
 // action.
 var ErrHumanOnly = errHumanOnly
 
+// maxAuditTarget bounds what an audit event says its target was. A refused
+// request is recorded with what the caller sent, before anyone checked it.
+const maxAuditTarget = 200
+
+// auditTarget makes a target safe to keep: short, and without characters
+// that hide text.
+func auditTarget(s string) string {
+	if len(s) > maxAuditTarget {
+		cut := maxAuditTarget
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut] + "…"
+	}
+	return domain.SafeText(s)
+}
+
 // record writes one audit event for the caller.
 func (s *Service) record(ctx context.Context, p domain.Principal, action string, outcome domain.AuditOutcome, projectID *domain.ID, targetType, targetID string, detail map[string]string) error {
 	err := s.d.Audit.Record(ctx, domain.AuditEvent{
@@ -584,7 +623,7 @@ func (s *Service) record(ctx context.Context, p domain.Principal, action string,
 		Outcome:     outcome,
 		ProjectID:   projectID,
 		TargetType:  targetType,
-		TargetID:    targetID,
+		TargetID:    auditTarget(targetID),
 		Detail:      detail,
 		RequestID:   reqctx.RequestID(ctx),
 	})

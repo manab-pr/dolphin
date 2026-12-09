@@ -2,7 +2,6 @@ package rest
 
 import (
 	"crypto/sha256"
-	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -11,17 +10,19 @@ import (
 	"time"
 
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
+	"github.com/manab-pr/dolphin/internal/app/reqctx"
 	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
-// limiter is a token bucket per client: per bearer token or web session
-// when one is sent, otherwise per address. It protects the hub from a
-// runaway agent loop and from one client flooding it.
+// limiter is a token bucket per client. It protects the hub from a runaway
+// agent loop and from one client flooding it.
 //
-// A credential the limiter has not seen gets its first allowance out of its
-// address's bucket. So a client inventing a new token for every request
-// gets no more than the address's rate, while a real one, whose address
-// bucket is normally full, starts with a full burst of its own.
+// It runs before the hub knows whether a credential is real, so a request
+// is counted against its address until the hub has accepted its bearer
+// token or web session once. From then on that credential has a bucket of
+// its own, and people behind one address do not hold each other back. A
+// client that invents tokens never gets such a bucket: all it sends counts
+// against its address.
 type limiter struct {
 	rate  float64 // tokens added per second
 	burst float64
@@ -42,7 +43,8 @@ const (
 	// it would be full anyway, so dropping it changes nothing.
 	idleBucketTTL = 10 * time.Minute
 	// maxBuckets bounds the limiter's memory. A dropped bucket comes back
-	// full, but a new credential still draws on its address's bucket.
+	// full; a credential whose bucket was dropped counts against its
+	// address until the hub accepts it again.
 	maxBuckets = 100_000
 )
 
@@ -58,27 +60,29 @@ type clientKeys struct {
 }
 
 // allow takes one token from the client's bucket and reports whether there
-// was one.
+// was one: the credential's bucket when the hub has accepted it before,
+// otherwise the address's.
 func (l *limiter) allow(k clientKeys, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.prune(now)
-	addr := l.bucket(k.addr, now, l.burst)
-	if k.cred == "" {
-		return addr.take()
-	}
-	cred, ok := l.buckets[k.cred]
-	if !ok {
-		grant := min(l.burst, math.Floor(addr.tokens))
-		if grant < 1 {
-			return false
+	if k.cred != "" {
+		if _, ok := l.buckets[k.cred]; ok {
+			return l.bucket(k.cred, now, l.burst).take()
 		}
-		addr.tokens -= grant
-		cred = l.bucket(k.cred, now, grant)
 	}
-	cred.tokens = min(l.burst, cred.tokens+now.Sub(cred.last).Seconds()*l.rate)
-	cred.last = now
-	return cred.take()
+	return l.bucket(k.addr, now, l.burst).take()
+}
+
+// accepted gives a credential the hub just accepted a bucket of its own,
+// if it has none.
+func (l *limiter) accepted(k clientKeys, now time.Time) {
+	if k.cred == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.bucket(k.cred, now, l.burst)
 }
 
 // bucket returns the bucket for key, refilled to now, creating it with
@@ -210,12 +214,19 @@ func (s *server) withRateLimit(l *limiter, next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" && !l.allow(clientKey(r, s.trustedProxies), time.Now()) {
+		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		k := clientKey(r, s.trustedProxies)
+		if !l.allow(k, time.Now()) {
 			w.Header().Set("Retry-After", "1")
 			s.writeJSON(w, http.StatusTooManyRequests,
 				dto.Error{Error: dto.ErrorDetail{Code: dto.CodeRateLimited, Message: errmsg.RateLimited}})
 			return
 		}
-		next.ServeHTTP(w, r)
+		// Authenticating the request tells the limiter its credential is real.
+		ctx := reqctx.WithAuthenticated(r.Context(), func() { l.accepted(k, time.Now()) })
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

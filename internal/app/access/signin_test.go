@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/manab-pr/dolphin/internal/adapter/out/memory"
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/domain"
 )
@@ -62,4 +63,82 @@ func TestSignInCode(t *testing.T) {
 	wantErr(t, err, domain.ErrUnauthenticated)
 	_, err = e.svc.Login(ctx, access.LoginInput{Code: domain.NewSignInCode(), Label: "x", TTL: time.Hour})
 	wantErr(t, err, domain.ErrUnauthenticated)
+}
+
+// A code made with a short-lived token, such as a web session, must not
+// give a token that outlives it.
+func TestSignInCodeDoesNotOutliveItsToken(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	bob := e.user("bob@acme.test", domain.TokenHuman, "")
+	code, _, err := e.svc.CreateSignInCode(ctx, bob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := e.svc.Login(ctx, access.LoginInput{Code: code, Label: "web session", TTL: access.WebSessionTTL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, err = e.svc.CreateSignInCode(ctx, e.authenticate(session.Secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	long, err := e.svc.Login(ctx, access.LoginInput{Code: code, Label: "ten years", TTL: 3650 * 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !long.Token.ExpiresAt.Equal(*session.Token.ExpiresAt) {
+		t.Errorf("token expires %v, want no later than the session's %v", long.Token.ExpiresAt, session.Token.ExpiresAt)
+	}
+
+	// A code whose token expired before it was used gives nothing.
+	e.clock.now = session.Token.ExpiresAt.Add(-time.Second)
+	code, _, err = e.svc.CreateSignInCode(ctx, e.authenticate(session.Secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.clock.now = *session.Token.ExpiresAt
+	_, err = e.svc.Login(ctx, access.LoginInput{Code: code, Label: "late"})
+	wantErr(t, err, domain.ErrUnauthenticated)
+}
+
+func TestMaxTokenLifetime(t *testing.T) {
+	store := memory.NewStore()
+	clock := &fakeClock{now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
+	const limit = 30 * 24 * time.Hour
+	svc := access.NewService(access.Deps{
+		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store, Invites: store,
+		SignInCodes: codes, Audit: store, Clock: clock, MaxTokenTTL: limit,
+	})
+	ctx := t.Context()
+	res, err := svc.Bootstrap(ctx, access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "root@acme.test", Name: "Root"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := svc.Authenticate(ctx, res.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, ttl := range map[string]time.Duration{"no expiry": 0, "longer": 365 * 24 * time.Hour} {
+		tok, _, err := svc.IssueToken(ctx, admin, access.IssueTokenInput{Kind: domain.TokenAgent, Label: name, TTL: ttl})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tok.ExpiresAt == nil || tok.ExpiresAt.Sub(clock.now) != limit {
+			t.Errorf("%s: expires %v, want in %v", name, tok.ExpiresAt, limit)
+		}
+	}
+	short, _, err := svc.IssueToken(ctx, admin, access.IssueTokenInput{Kind: domain.TokenAgent, Label: "short", TTL: time.Hour})
+	if err != nil || short.ExpiresAt.Sub(clock.now) != time.Hour {
+		t.Errorf("a shorter lifetime was changed: %v, %v", short.ExpiresAt, err)
+	}
+	// A login's default of 90 days is cut too.
+	_, code, err := svc.CreateInvite(ctx, admin, access.CreateInviteInput{Email: "new@acme.test", Name: "New"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	login, err := svc.Login(ctx, access.LoginInput{Code: code, Label: "laptop"})
+	if err != nil || login.Token.ExpiresAt.Sub(clock.now) != limit {
+		t.Errorf("login token expires %v, %v; want in %v", login.Token.ExpiresAt, err, limit)
+	}
 }

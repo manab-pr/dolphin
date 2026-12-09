@@ -1,0 +1,12 @@
+{{define "title"}}dolphin: sign in the command line{{end}}
+{{define "content"}}
+{{with .Page}}
+<section class="narrow">
+<h1>Sign in the command line?</h1>
+<p>This signs in the <code>dolphin login --sso</code> command that is waiting in a terminal on this computer.</p>
+<p>Continue only if you ran that command yourself just now. If you came here from a link someone sent you, close this page: continuing would sign them in as you.</p>
+<p><a class="button" href="{{.Continue}}">Continue</a></p>
+<p class="muted">This offer lasts two minutes.</p>
+</section>
+{{end}}
+{{end}}

@@ -21,8 +21,12 @@ import (
 // provider sends the browser back to /web/sso/callback, which accepts the
 // answer only from the browser that holds the cookie, so nobody can sign
 // someone else in to their own account. The web page then starts a
-// session. For the CLI, the callback instead hands a one-time sign-in
-// code to the CLI's listener on this computer, at 127.0.0.1 only.
+// session. For the CLI, the callback instead offers a one-time sign-in
+// code to the CLI's listener on this computer, at 127.0.0.1 only, and only
+// once the person confirms on a page that they ran the command: anyone can
+// make a link that starts a CLI sign-in, and a provider that already knows
+// the person asks nothing, so without the page a link alone would hand a
+// code to whatever listens on the port it names.
 
 const ssoCookie = "dolphin_sso"
 
@@ -137,10 +141,18 @@ func (s *server) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.cliPort != 0 {
-		http.Redirect(w, r, cliCallback(p, url.Values{"code": {code}, "state": {p.cliState}}), http.StatusSeeOther)
+		s.render(w, r, http.StatusOK, "ssocli", nil, ssoCLIData{
+			Continue: cliCallback(p, url.Values{"code": {code}, "state": {p.cliState}}),
+		})
 		return
 	}
 	s.signIn(w, r, code, p.next)
+}
+
+// ssoCLIData is the page that asks before signing the CLI in.
+type ssoCLIData struct {
+	// Continue is the CLI's listener, with the sign-in code.
+	Continue string
 }
 
 // ssoFailed tells whoever started the sign-in why it failed: the CLI, or

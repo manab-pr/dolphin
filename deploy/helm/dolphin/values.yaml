@@ -56,6 +56,8 @@ config:
   # The load balancer's addresses (for example the VPC's CIDR), so that
   # rate limits apply per client rather than per load balancer.
   DOLPHIN_TRUSTED_PROXIES: ""
+  # The longest a new token may live, in days; empty means no limit.
+  DOLPHIN_MAX_TOKEN_DAYS: ""
 
 # Secrets for the hub, such as DOLPHIN_OIDC_CLIENT_SECRET,
 # DOLPHIN_NOTIFY_WEBHOOK_URL or DOLPHIN_EMBEDDINGS_API_KEY, from Secrets you
