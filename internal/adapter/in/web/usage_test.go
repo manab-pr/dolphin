@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/domain"
@@ -98,4 +99,45 @@ func TestUsagePage(t *testing.T) {
 	// It shows what people searched for, so readers do not see it.
 	want(t, e.do("GET", path, e.signIn(e.reader), nil), http.StatusForbidden)
 	want(t, e.do("GET", "/web/projects/nope/usage", approver, nil), http.StatusNotFound)
+}
+
+func TestHomeShowsWhatWaits(t *testing.T) {
+	e := newEnv(t, false)
+	ctx := t.Context()
+	session := e.signIn(e.reader)
+	res := e.do("GET", "/web/", session, nil)
+	want(t, res, http.StatusOK, "core")
+	for _, not := range []string{"old note", "to review", "with changed code"} {
+		if strings.Contains(res.body, not) {
+			t.Errorf("an empty project shows %q", not)
+		}
+	}
+
+	in := knowledge.ProposeInput{
+		Project: "core", Kind: domain.ProposeCreate, Path: "architecture/api.md", Title: "API", Type: domain.DocArchitecture,
+		Body: "How the API is built.\n", Rationale: "x", ReviewBy: "2020-01-31", CodePaths: []string{"internal/api"},
+	}
+	prop, err := e.knowledge.Propose(ctx, e.dev, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.knowledge.Approve(ctx, e.approver, prop.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.knowledge.ReportCodeChange(ctx, e.dev, "core", knowledge.CodeChange{Paths: []string{"internal/api/x.go"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"The cache is Redis.", "Deploys freeze on Fridays."} {
+		if _, err := e.notes.Add(ctx, e.dev, "core", text, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// New notes do not wait yet.
+	res = e.do("GET", "/web/", session, nil)
+	want(t, res, http.StatusOK, "1 to review", "1 with changed code")
+	if strings.Contains(res.body, "old note") {
+		t.Error("notes just added count as old")
+	}
+	e.clock.ahead.Add(int64(15 * 24 * time.Hour))
+	want(t, e.do("GET", "/web/", e.signIn(e.reader), nil), http.StatusOK, "2 old notes", "1 to review", "1 with changed code")
 }

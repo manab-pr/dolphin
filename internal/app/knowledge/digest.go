@@ -37,60 +37,9 @@ func (s *Service) PendingDigest(ctx context.Context, noteAge time.Duration) (por
 			return port.Digest{}, fmt.Errorf("list projects: %w", err)
 		}
 		for _, project := range projects {
-			item := port.ProjectDigest{Project: project.Slug}
-			// Newest first, so the last one read is the oldest.
-			filter := domain.ProposalFilter{Status: domain.ProposalPending, Limit: 200}
-			for item.Proposals < maxDigestCount {
-				page, err := s.d.Proposals.ListProposals(ctx, project.ID, filter)
-				if err != nil {
-					return port.Digest{}, fmt.Errorf("list proposals: %w", err)
-				}
-				if len(page) == 0 {
-					break
-				}
-				item.Proposals += len(page)
-				item.OldestProposal = page[len(page)-1].CreatedAt
-				if len(page) < filter.Limit {
-					break
-				}
-				filter.Before = &page[len(page)-1].ID
-			}
-			notes := domain.NoteFilter{Status: domain.NoteActive, Limit: 200}
-			read := 0
-			for read < maxDigestCount {
-				page, err := s.d.Notes.ListNotes(ctx, project.ID, notes)
-				if err != nil {
-					return port.Digest{}, fmt.Errorf("list notes: %w", err)
-				}
-				for _, n := range page {
-					if n.CreatedAt.Before(cutoff) {
-						item.Notes++
-					}
-				}
-				read += len(page)
-				if len(page) < notes.Limit {
-					break
-				}
-				notes.Before = &page[len(page)-1].ID
-			}
-			item.More = item.Proposals >= maxDigestCount || read >= maxDigestCount
-			docs, err := s.d.Index.ListDocuments(ctx, project.ID, domain.DocumentFilter{})
-			if err != nil {
-				return port.Digest{}, fmt.Errorf("list documents: %w", err)
-			}
-			for _, doc := range docs {
-				if doc.ReviewBy != "" && doc.ReviewBy < today {
-					item.Overdue++
-				}
-			}
-			flags, err := s.projectFlags(ctx, project.ID)
+			item, err := s.projectPending(ctx, project, cutoff, today)
 			if err != nil {
 				return port.Digest{}, err
-			}
-			for _, doc := range docs {
-				if flags[doc.ID] != nil {
-					item.Flagged++
-				}
 			}
 			if item.Proposals > 0 || item.Notes > 0 || item.Overdue > 0 || item.Flagged > 0 {
 				d.Projects = append(d.Projects, item)
@@ -110,4 +59,88 @@ func (s *Service) PendingDigest(ctx context.Context, noteAge time.Duration) (por
 		return cmp.Or(cmp.Compare(b.Notes, a.Notes), cmp.Compare(a.Project, b.Project))
 	})
 	return d, nil
+}
+
+// projectPending counts what waits in one project: proposals not yet
+// decided, active notes made before cutoff, documents whose review-by
+// day is before today, and documents whose code changed.
+func (s *Service) projectPending(ctx context.Context, project domain.Project, cutoff time.Time, today string) (port.ProjectDigest, error) {
+	item := port.ProjectDigest{Project: project.Slug}
+	// Newest first, so the last one read is the oldest.
+	filter := domain.ProposalFilter{Status: domain.ProposalPending, Limit: 200}
+	for item.Proposals < maxDigestCount {
+		page, err := s.d.Proposals.ListProposals(ctx, project.ID, filter)
+		if err != nil {
+			return port.ProjectDigest{}, fmt.Errorf("list proposals: %w", err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		item.Proposals += len(page)
+		item.OldestProposal = page[len(page)-1].CreatedAt
+		if len(page) < filter.Limit {
+			break
+		}
+		filter.Before = &page[len(page)-1].ID
+	}
+	notes := domain.NoteFilter{Status: domain.NoteActive, Limit: 200}
+	read := 0
+	for read < maxDigestCount {
+		page, err := s.d.Notes.ListNotes(ctx, project.ID, notes)
+		if err != nil {
+			return port.ProjectDigest{}, fmt.Errorf("list notes: %w", err)
+		}
+		for _, n := range page {
+			if n.CreatedAt.Before(cutoff) {
+				item.Notes++
+			}
+		}
+		read += len(page)
+		if len(page) < notes.Limit {
+			break
+		}
+		notes.Before = &page[len(page)-1].ID
+	}
+	item.More = item.Proposals >= maxDigestCount || read >= maxDigestCount
+	docs, err := s.d.Index.ListDocuments(ctx, project.ID, domain.DocumentFilter{})
+	if err != nil {
+		return port.ProjectDigest{}, fmt.Errorf("list documents: %w", err)
+	}
+	for _, doc := range docs {
+		if doc.ReviewBy != "" && doc.ReviewBy < today {
+			item.Overdue++
+		}
+	}
+	flags, err := s.projectFlags(ctx, project.ID)
+	if err != nil {
+		return port.ProjectDigest{}, err
+	}
+	for _, doc := range docs {
+		if flags[doc.ID] != nil {
+			item.Flagged++
+		}
+	}
+	return item, nil
+}
+
+// Pending says what waits in each project the caller is in, by project
+// slug: the counts of the digest, for the web page. Projects where
+// nothing waits are left out.
+func (s *Service) Pending(ctx context.Context, p domain.Principal, noteAge time.Duration) (map[string]port.ProjectDigest, error) {
+	projects, err := s.d.Access.ListProjects(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	now := s.d.Clock.Now()
+	out := map[string]port.ProjectDigest{}
+	for _, project := range projects {
+		item, err := s.projectPending(ctx, project, now.Add(-noteAge), now.UTC().Format(time.DateOnly))
+		if err != nil {
+			return nil, err
+		}
+		if item.Proposals > 0 || item.Notes > 0 || item.Overdue > 0 || item.Flagged > 0 {
+			out[project.Slug] = item
+		}
+	}
+	return out, nil
 }

@@ -23,6 +23,9 @@
     <span class="card-facts">
       <span><strong>{{.Documents}}</strong> {{if eq .Documents 1}}document{{else}}documents{{end}}</span>
       {{if .Pending}}<span class="status pending">{{.Pending}} pending</span>{{end}}
+      {{if .OldNotes}}<span class="status pending">{{.OldNotes}} old {{if eq .OldNotes 1}}note{{else}}notes{{end}}</span>{{end}}
+      {{if .Overdue}}<span class="status rejected">{{.Overdue}} to review</span>{{end}}
+      {{if .Flagged}}<span class="status rejected">{{.Flagged}} with changed code</span>{{end}}
     </span>
   </a>
   {{end}}
