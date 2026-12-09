@@ -28,6 +28,9 @@ func (s *Service) DisableUser(ctx context.Context, p domain.Principal, userID do
 	if user.ID == p.UserID {
 		return domain.User{}, 0, domain.Invalidf(errmsg.UserDisableSelf)
 	}
+	if err := s.RequireRecentSignIn(ctx, p, action, nil, "user", userID.String()); err != nil {
+		return domain.User{}, 0, err
+	}
 	now := s.d.Clock.Now()
 	revoked := 0
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {

@@ -52,6 +52,7 @@ const (
 
 // Sign-in codes.
 const (
+	SignInAgain       = "this needs a sign-in from the last hour: sign in again, then repeat it"
 	SignInCodeInvalid = "this sign-in code is not valid, was already used or has expired; sign in again"
 	SignInBusy        = "too many sign-ins are waiting; try again in a few minutes"
 	SignInScoped      = "a token limited to one project cannot sign in elsewhere; use your own human token"

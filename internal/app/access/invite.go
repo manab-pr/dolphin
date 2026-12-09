@@ -85,6 +85,14 @@ func (s *Service) CreateInvite(ctx context.Context, p domain.Principal, in Creat
 
 	name := strings.TrimSpace(in.Name)
 	existing, err := s.d.Users.UserByEmail(ctx, p.OrgID, email)
+	// Whoever holds an invite's code becomes the person it names. An old
+	// session must not be able to make an admin that way, nor to sign in
+	// as one there already is.
+	if in.OrgAdmin || in.Role == domain.RoleAdmin || (err == nil && existing.OrgAdmin) {
+		if err := s.RequireRecentSignIn(ctx, p, action, nil, "invite", email); err != nil {
+			return InviteView{}, "", err
+		}
+	}
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		if name == "" {
@@ -212,6 +220,9 @@ func (s *Service) RedeemInvite(ctx context.Context, in LoginInput) (RedeemResult
 	if err != nil {
 		return RedeemResult{}, err
 	}
+	if in.IdleTimeout < 0 {
+		return RedeemResult{}, domain.Invalidf(errmsg.TokenLifetimeNegative)
+	}
 	invite, err := s.d.Invites.InviteByHash(ctx, domain.HashTokenSecret(code))
 	if errors.Is(err, domain.ErrNotFound) {
 		return RedeemResult{}, invalid
@@ -244,6 +255,8 @@ func (s *Service) RedeemInvite(ctx context.Context, in LoginInput) (RedeemResult
 		res.Token = domain.Token{
 			ID: domain.NewID(), UserID: user.ID, Kind: domain.TokenHuman, Label: in.Label,
 			Hash: domain.HashTokenSecret(secret), CreatedAt: now, ExpiresAt: new(now.Add(ttl)),
+			IdleTimeout: in.IdleTimeout.Truncate(time.Second), Session: in.Session,
+			UserAgent: clientAgent(ctx), CreatedFrom: clientAddress(ctx),
 		}
 		if err := s.d.Tokens.CreateToken(ctx, res.Token); err != nil {
 			return fmt.Errorf("create token: %w", err)

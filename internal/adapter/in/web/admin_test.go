@@ -4,8 +4,10 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/domain"
@@ -221,5 +223,183 @@ func TestAuditPage(t *testing.T) {
 	want(t, res, http.StatusOK)
 	if n := strings.Count(res.body, "<code>note.add</code>"); n != 30 {
 		t.Errorf("second page has %d events, want the remaining 30", n)
+	}
+}
+
+// Someone who can sign in but is in no project is shown to org admins,
+// who add them where they see them.
+func TestPeopleWaitingForAProject(t *testing.T) {
+	e := newEnv(t, false)
+	ctx := t.Context()
+	admin := e.signIn(e.admin)
+	res := e.do("GET", "/web/admin/people", admin, nil)
+	if strings.Contains(res.body, "Waiting for a project") {
+		t.Fatal("someone is listed as waiting though everyone has a project")
+	}
+	// As single sign-on does it: an account, and nothing else.
+	waiting, err := e.access.CreateUser(ctx, e.admin, access.CreateUserInput{Email: "sam@acme.test", Name: "Sam"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An org admin sees every project, and a disabled person cannot sign in: neither waits.
+	if _, err := e.access.CreateUser(ctx, e.admin, access.CreateUserInput{Email: "boss@acme.test", Name: "Boss", OrgAdmin: true}); err != nil {
+		t.Fatal(err)
+	}
+	gone, err := e.access.CreateUser(ctx, e.admin, access.CreateUserInput{Email: "gone@acme.test", Name: "Gone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.access.DisableUser(ctx, e.admin, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	want(t, e.do("GET", "/web/", admin, nil), http.StatusOK, "<strong>1</strong> person waits to be added to a project")
+	res = e.do("GET", "/web/admin/people", admin, nil)
+	want(t, res, http.StatusOK, "Waiting for a project", "/web/admin/people/"+waiting.ID.String()+"/member")
+	if strings.Contains(res.body, "/web/admin/people/"+gone.ID.String()+"/member") {
+		t.Error("a disabled person is listed as waiting")
+	}
+	// Others are not told, and cannot add anyone.
+	approver := e.signIn(e.approver)
+	if res := e.do("GET", "/web/", approver, nil); strings.Contains(res.body, "waits to be added") {
+		t.Error("someone who is not an org admin is told who waits")
+	}
+	member := "/web/admin/people/" + waiting.ID.String() + "/member"
+	want(t, e.do("POST", member, approver, url.Values{"project": {"core"}, "role": {"admin"}}), http.StatusForbidden)
+
+	want(t, e.do("POST", member, admin, url.Values{"project": {"core"}, "role": {"owner"}}), http.StatusBadRequest)
+	want(t, e.do("POST", member, admin, url.Values{"project": {"core"}, "role": {"reader"}}), http.StatusSeeOther)
+	res = e.do("GET", "/web/admin/people?done=member", admin, nil)
+	want(t, res, http.StatusOK, "Added to the project.")
+	if strings.Contains(res.body, "Waiting for a project") {
+		t.Error("the person still waits after being added")
+	}
+	members, err := e.access.ListMembers(ctx, e.admin, "core")
+	if err != nil || !slices.ContainsFunc(members, func(m domain.Membership) bool { return m.UserID == waiting.ID && m.Role == domain.RoleReader }) {
+		t.Errorf("members = %+v, %v", members, err)
+	}
+}
+
+// A session lasts as long as the hub is set up for, and carries its idle limit.
+func TestSessionLifetime(t *testing.T) {
+	e := newEnv(t, false)
+	session := e.auth(e.signIn(e.approver))
+	left := time.Until(*session.TokenExpiresAt)
+	if left < access.WebSessionTTL-time.Minute || left > access.WebSessionTTL {
+		t.Errorf("the session expires in %v, want %v", left, access.WebSessionTTL)
+	}
+	tokens, err := e.access.ListUserTokens(t.Context(), session, session.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tok := range tokens {
+		if idle := tok.IdleTimeout; (tok.ID == session.TokenID) != (idle == access.WebSessionIdle) {
+			t.Errorf("token %q has idle limit %v", tok.Label, idle)
+		}
+	}
+}
+
+// The actions that could take a hub over need a session from the last
+// hour; everything else goes on working in an older one.
+func TestDangerousActionsNeedARecentSignIn(t *testing.T) {
+	e := newEnv(t, false)
+	ctx := t.Context()
+	if _, err := e.access.CreateProject(ctx, e.admin, access.CreateProjectInput{Slug: "old", Name: "Old"}); err != nil {
+		t.Fatal(err)
+	}
+	admin := e.signIn(e.admin)
+	ada := "/web/admin/people/" + e.approver.UserID.String()
+	dangerous := []struct {
+		path string
+		form url.Values
+	}{
+		{ada + "/disable", url.Values{"confirm": {"ada@acme.test"}}},
+		{ada + "/member", url.Values{"project": {"old"}, "role": {"admin"}}},
+		{"/web/projects/core/members", url.Values{"user": {e.approver.UserID.String()}, "role": {"admin"}}},
+		{"/web/admin/invites", url.Values{"email": {"new@acme.test"}, "name": {"New"}, "org_admin": {"on"}}},
+		{"/web/admin/invites", url.Values{"email": {"root@acme.test"}}},
+		{"/web/admin/projects/old/delete", url.Values{"confirm": {"old"}}},
+	}
+	e.clock.ahead.Store(int64(access.RecentSignInWindow + time.Minute))
+	for _, d := range dangerous {
+		res := e.do("POST", d.path, admin, d.form)
+		want(t, res, http.StatusForbidden, "Sign in again first", "Nothing was changed", `href="/web/signin?next=`)
+	}
+	members, err := e.access.ListMembers(ctx, e.admin, "core")
+	if err != nil || !slices.ContainsFunc(members, func(m domain.Membership) bool { return m.UserID == e.approver.UserID && m.Role == domain.RoleApprover }) {
+		t.Fatalf("a refused action changed the members: %+v, %v", members, err)
+	}
+	events, err := e.access.ListAudit(ctx, e.admin, domain.AuditFilter{Limit: 1})
+	if err != nil || len(events) != 1 || events[0].Outcome != domain.AuditDenied {
+		t.Errorf("the refusal is not in the audit log: %+v, %v", events, err)
+	}
+	// Everyday administration is not held up.
+	want(t, e.do("GET", "/web/admin/people", admin, nil), http.StatusOK)
+	want(t, e.do("POST", ada+"/member", admin, url.Values{"project": {"old"}, "role": {"reader"}}), http.StatusSeeOther)
+	want(t, e.do("POST", "/web/admin/invites", admin, url.Values{"email": {"new@acme.test"}, "name": {"New"}, "project": {"core"}, "role": {"contributor"}}), http.StatusOK, "dpi_")
+
+	// Signing in again replaces the session, and then they work.
+	res := e.do("POST", "/web/signin", admin, url.Values{"code": {e.code(e.admin)}, "next": {"/web/admin/projects"}})
+	want(t, res, http.StatusSeeOther)
+	if _, err := e.access.Authenticate(ctx, admin); err == nil {
+		t.Error("the session that was replaced still works")
+	}
+	fresh := res.cookie.Value
+	for _, d := range dangerous {
+		if res := e.do("POST", d.path, fresh, d.form); res.status == http.StatusForbidden {
+			t.Errorf("%s is refused right after signing in:\n%s", d.path, res.body)
+		}
+	}
+}
+
+// People see which browsers are signed in as them and from where, and can
+// end all of those at once.
+func TestSessionsAreShownAndEndedTogether(t *testing.T) {
+	e := newEnv(t, false)
+	ctx := t.Context()
+	signIn := func(agent string) string {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, "POST", e.server.URL+"/web/signin",
+			strings.NewReader(url.Values{"code": {e.code(e.approver)}}.Encode()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("User-Agent", agent)
+		client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		for _, c := range res.Cookies() {
+			return c.Value
+		}
+		t.Fatalf("no session: status %d", res.StatusCode)
+		return ""
+	}
+	mac := signIn("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36")
+	phone := signIn("Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1 <script>")
+
+	want(t, e.do("GET", "/web/", mac, nil), http.StatusOK, "<strong>1</strong> other browser is signed in as you")
+	res := e.do("GET", "/web/tokens", mac, nil)
+	want(t, res, http.StatusOK, "Chrome on macOS", "Safari on iOS", "from 127.0.0.1", "Sign out of every browser")
+	if strings.Contains(res.body, "<script>") {
+		t.Error("what a browser calls itself reaches the page unescaped")
+	}
+	want(t, e.do("GET", "/web/admin/people/"+e.approver.UserID.String(), e.signIn(e.admin), nil), http.StatusOK, "Safari on iOS", "from 127.0.0.1")
+
+	res = e.do("POST", "/web/signout-everywhere", mac, url.Values{})
+	want(t, res, http.StatusSeeOther)
+	for name, session := range map[string]string{"this": mac, "the other": phone} {
+		if _, err := e.access.Authenticate(ctx, session); err == nil {
+			t.Errorf("%s session still works", name)
+		}
+	}
+	// The CLI login is not a browser session.
+	tokens, err := e.access.ListUserTokens(ctx, e.approver, e.approver.UserID)
+	if err != nil || !slices.ContainsFunc(tokens, func(tok domain.Token) bool { return tok.ID == e.approver.TokenID && tok.Usable(time.Now()) }) {
+		t.Errorf("signing out of every browser ended the CLI login: %+v, %v", tokens, err)
 	}
 }

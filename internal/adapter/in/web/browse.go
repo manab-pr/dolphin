@@ -27,8 +27,14 @@ type homeData struct {
 	// how many of the person's own do.
 	Waiting, Mine int
 	OrgAdmin      bool
+	// NoProject is how many people wait for an org admin to add them to
+	// a project.
+	NoProject int
 	// Agents is how many agent tokens of the person's are in use.
 	Agents int
+	// OtherSessions is how many other browsers the person is signed in
+	// with.
+	OtherSessions int
 }
 
 func (s *server) handleHome(w http.ResponseWriter, r *http.Request, p domain.Principal) {
@@ -65,6 +71,19 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request, p domain.Pri
 		}
 		data.Projects = append(data.Projects, projectCard{Project: project, Documents: len(docs), Pending: len(pending)})
 	}
+	if p.OrgWide() {
+		users, err := s.access.ListUsers(ctx, p)
+		if err != nil {
+			s.renderError(w, r, &me, err)
+			return
+		}
+		waiting, err := s.waiting(r, p, users, projects)
+		if err != nil {
+			s.renderError(w, r, &me, err)
+			return
+		}
+		data.NoProject = len(waiting)
+	}
 	tokens, err := s.access.ListUserTokens(ctx, p, p.UserID)
 	if err != nil {
 		s.renderError(w, r, &me, err)
@@ -72,8 +91,12 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request, p domain.Pri
 	}
 	now := time.Now()
 	for _, t := range tokens {
-		if t.Kind == domain.TokenAgent && t.Usable(now) {
+		switch {
+		case !t.Usable(now):
+		case t.Kind == domain.TokenAgent:
 			data.Agents++
+		case t.Session && t.ID != p.TokenID:
+			data.OtherSessions++
 		}
 	}
 	s.render(w, r, http.StatusOK, "home", &me, data)

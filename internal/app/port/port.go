@@ -83,8 +83,9 @@ type TokenRepo interface {
 	TokensByUser(ctx context.Context, userID domain.ID) ([]domain.Token, error)
 	// RevokeToken marks the token revoked. Revoking twice keeps the first time.
 	RevokeToken(ctx context.Context, id domain.ID, at time.Time) error
-	// TouchToken records that the token was used.
-	TouchToken(ctx context.Context, id domain.ID, at time.Time) error
+	// TouchToken records that the token was used, and from which address
+	// ("" if unknown).
+	TouchToken(ctx context.Context, id domain.ID, at time.Time, from string) error
 }
 
 // InviteRepo stores invites. It never sees an invite code.

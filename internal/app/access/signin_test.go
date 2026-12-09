@@ -1,12 +1,15 @@
 package access_test
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/manab-pr/dolphin/internal/adapter/out/memory"
 	"github.com/manab-pr/dolphin/internal/app/access"
+	"github.com/manab-pr/dolphin/internal/app/reqctx"
 	"github.com/manab-pr/dolphin/internal/domain"
 )
 
@@ -186,5 +189,164 @@ func TestHumanTokensDoNotOutliveTheirIssuer(t *testing.T) {
 	agent, _, err := svc.IssueToken(ctx, p, access.IssueTokenInput{Kind: domain.TokenAgent, Label: "agent"})
 	if err != nil || agent.ExpiresAt != nil {
 		t.Errorf("an agent token expires %v, %v; want never", agent.ExpiresAt, err)
+	}
+}
+
+// A browser session ends when it has not been used for its idle limit,
+// and otherwise lasts until it expires.
+func TestSessionsEndWhenIdle(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	signIn := func() string {
+		t.Helper()
+		code, _, err := e.svc.CreateSignInCode(ctx, e.admin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := e.svc.Login(ctx, access.LoginInput{Code: code, Label: "web session", TTL: 30 * 24 * time.Hour, IdleTimeout: 7 * 24 * time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Token.IdleTimeout != 7*24*time.Hour {
+			t.Fatalf("idle timeout = %v", res.Token.IdleTimeout)
+		}
+		return res.Secret
+	}
+	// Used every six days, it lasts the whole month and no longer.
+	used := signIn()
+	// Never used after signing in, it ends after a week.
+	left := signIn()
+	for day := 6; day < 30; day += 6 {
+		e.clock.now = e.clock.now.Add(6 * 24 * time.Hour)
+		if _, err := e.svc.Authenticate(ctx, used); err != nil {
+			t.Fatalf("day %d: a session in use ended: %v", day, err)
+		}
+	}
+	if _, err := e.svc.Authenticate(ctx, left); !errors.Is(err, domain.ErrUnauthenticated) {
+		t.Errorf("a session left for weeks still works: %v", err)
+	}
+	e.clock.now = e.clock.now.Add(6*24*time.Hour + time.Minute)
+	if _, err := e.svc.Authenticate(ctx, used); !errors.Is(err, domain.ErrUnauthenticated) {
+		t.Errorf("a session outlived its 30 days: %v", err)
+	}
+	// One day short of the limit is fine; the limit itself is not.
+	third := signIn()
+	e.clock.now = e.clock.now.Add(7*24*time.Hour - time.Second)
+	if _, err := e.svc.Authenticate(ctx, third); err != nil {
+		t.Errorf("a session just inside its idle limit ended: %v", err)
+	}
+	if _, err := e.svc.Login(ctx, access.LoginInput{Code: "dps_x", Label: "x", IdleTimeout: -time.Hour}); err == nil {
+		t.Error("a negative idle limit was accepted")
+	}
+}
+
+// A web page session older than an hour cannot do what would take the hub
+// over; a CLI login can, and so can a session that is new.
+func TestRecentSignIn(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	bob := e.user("bob@acme.test", domain.TokenHuman, "")
+	session := func() domain.Principal {
+		t.Helper()
+		code, _, err := e.svc.CreateSignInCode(ctx, e.admin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := e.svc.Login(ctx, access.LoginInput{Code: code, Label: "web session", Session: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.authenticate(res.Secret)
+	}
+	dangerous := map[string]func(domain.Principal) error{
+		"disable": func(p domain.Principal) error { _, _, err := e.svc.DisableUser(ctx, p, bob.UserID); return err },
+		"org admin": func(p domain.Principal) error {
+			_, err := e.svc.CreateUser(ctx, p, access.CreateUserInput{Email: "x" + domain.NewID().String() + "@acme.test", Name: "X", OrgAdmin: true})
+			return err
+		},
+		"invite an admin": func(p domain.Principal) error {
+			_, _, err := e.svc.CreateInvite(ctx, p, access.CreateInviteInput{Email: "root@acme.test"})
+			return err
+		},
+		"token for another": func(p domain.Principal) error {
+			_, _, err := e.svc.IssueToken(ctx, p, access.IssueTokenInput{UserID: bob.UserID, Kind: domain.TokenHuman, Label: "x"})
+			return err
+		},
+	}
+	old := session()
+	if !old.Session {
+		t.Fatal("the principal of a session does not say so")
+	}
+	e.clock.now = e.clock.now.Add(access.RecentSignInWindow + time.Second)
+	for name, do := range dangerous {
+		if err := do(old); !errors.Is(err, access.ErrSignInAgain) {
+			t.Errorf("%s from an old session: %v", name, err)
+		}
+		if got := e.lastAudit(); got.Outcome != domain.AuditDenied {
+			t.Errorf("%s: the refusal is not audited: %+v", name, got)
+		}
+	}
+	if _, _, err := e.svc.CreateInvite(ctx, old, access.CreateInviteInput{Email: "new@acme.test", Name: "New"}); err != nil {
+		t.Errorf("an ordinary invite from an old session: %v", err)
+	}
+	for name, do := range dangerous {
+		if name == "disable" {
+			continue // Last, below: it ends what the others need.
+		}
+		if err := do(e.admin); err != nil {
+			t.Errorf("%s from a CLI login: %v", name, err)
+		}
+	}
+	if err := dangerous["disable"](session()); err != nil {
+		t.Errorf("disable from a new session: %v", err)
+	}
+}
+
+// A token shows where it was made and last used from, and a new address
+// is recorded at once.
+func TestTokensRememberWhereTheyAreUsedFrom(t *testing.T) {
+	e := newEnv(t)
+	from := func(addr string) context.Context {
+		return reqctx.WithClient(t.Context(), reqctx.Client{Address: addr, Agent: strings.Repeat("a", 500) + "\u202e"})
+	}
+	code, _, err := e.svc.CreateSignInCode(t.Context(), e.admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.svc.Login(from("198.51.100.4"), access.LoginInput{Code: code, Label: "web session", Session: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Token.CreatedFrom != "198.51.100.4" || len(res.Token.UserAgent) != 200 {
+		t.Errorf("token = %+v", res.Token)
+	}
+	lastFrom := func() string {
+		t.Helper()
+		tokens, err := e.svc.ListUserTokens(t.Context(), e.admin, e.admin.UserID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tok := range tokens {
+			if tok.ID == res.Token.ID {
+				return tok.LastUsedFrom
+			}
+		}
+		t.Fatal("the token is not listed")
+		return ""
+	}
+	for _, addr := range []string{"198.51.100.4", "203.0.113.9"} {
+		if _, err := e.svc.Authenticate(from(addr), res.Secret); err != nil {
+			t.Fatal(err)
+		}
+		if got := lastFrom(); got != addr {
+			t.Errorf("last used from %q, want %q", got, addr)
+		}
+	}
+	// Local mode knows no address, and does not forget the last one.
+	if _, err := e.svc.Authenticate(t.Context(), res.Secret); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastFrom(); got != "203.0.113.9" {
+		t.Errorf("last used from %q after a use without an address", got)
 	}
 }

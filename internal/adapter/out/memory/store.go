@@ -413,14 +413,14 @@ func (s *Store) RevokeToken(_ context.Context, id domain.ID, at time.Time) error
 	return nil
 }
 
-func (s *Store) TouchToken(_ context.Context, id domain.ID, at time.Time) error {
+func (s *Store) TouchToken(_ context.Context, id domain.ID, at time.Time, from string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.st.tokens[id]
 	if !ok {
 		return domain.ErrNotFound
 	}
-	t.LastUsedAt = new(at)
+	t.LastUsedAt, t.LastUsedFrom = new(at), from
 	s.st.tokens[id] = t
 	return nil
 }

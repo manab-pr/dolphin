@@ -62,6 +62,43 @@ func (s *Service) tokenTTL(asked, fallback time.Duration) (time.Duration, error)
 	return ttl, nil
 }
 
+// RecentSignInWindow is how fresh a web page session must be for the
+// actions that could take a hub over or destroy what it holds. A cookie
+// stolen yesterday can read and propose; it cannot do these.
+const RecentSignInWindow = time.Hour
+
+// ErrSignInAgain is the refusal of such an action from a session older
+// than RecentSignInWindow. Signing in again lifts it.
+var ErrSignInAgain = domain.Forbiddenf(errmsg.SignInAgain)
+
+// RequireRecentSignIn refuses, and audits, a dangerous action from a web
+// page session that is not recent. Other tokens pass: a CLI login sits in
+// a file only its owner reads, where a session's cookie sits in a browser
+// that is left open.
+func (s *Service) RequireRecentSignIn(ctx context.Context, p domain.Principal, action string, projectID *domain.ID, targetType, targetID string) error {
+	if !p.Session || s.d.Clock.Now().Sub(p.TokenCreatedAt) <= RecentSignInWindow {
+		return nil
+	}
+	return s.denied(ctx, p, action, projectID, targetType, targetID, ErrSignInAgain)
+}
+
+// maxUserAgentLen bounds what is kept of a client's description of itself.
+const maxUserAgentLen = 200
+
+// clientAddress and clientAgent are where the request came from, as kept
+// on a token: bounded, and without characters that hide text.
+func clientAddress(ctx context.Context) string {
+	return auditTarget(reqctx.ClientOf(ctx).Address)
+}
+
+func clientAgent(ctx context.Context) string {
+	agent := reqctx.ClientOf(ctx).Agent
+	if len(agent) > maxUserAgentLen {
+		agent = strings.ToValidUTF8(agent[:maxUserAgentLen], "")
+	}
+	return domain.SafeText(agent)
+}
+
 // tokenTouchInterval limits how often a token's last-used time is written.
 const tokenTouchInterval = time.Minute
 
@@ -92,8 +129,11 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (domain.Princ
 	if user.DisabledAt != nil {
 		return domain.Principal{}, domain.ErrUnauthenticated
 	}
-	if token.LastUsedAt == nil || now.Sub(*token.LastUsedAt) >= tokenTouchInterval {
-		if err := s.d.Tokens.TouchToken(ctx, token.ID, now); err != nil {
+	// Also at once when the address changes: that is what shows a token
+	// in use from somewhere new.
+	from := clientAddress(ctx)
+	if token.LastUsedAt == nil || now.Sub(*token.LastUsedAt) >= tokenTouchInterval || (from != "" && from != token.LastUsedFrom) {
+		if err := s.d.Tokens.TouchToken(ctx, token.ID, now, cmp.Or(from, token.LastUsedFrom)); err != nil {
 			return domain.Principal{}, fmt.Errorf("record token use: %w", err)
 		}
 	}
@@ -107,6 +147,8 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (domain.Princ
 		TokenProjectID: token.ProjectID,
 		TokenExpiresAt: token.ExpiresAt,
 		Label:          token.Label,
+		Session:        token.Session,
+		TokenCreatedAt: token.CreatedAt,
 	}, nil
 }
 
@@ -257,6 +299,11 @@ func (s *Service) CreateUser(ctx context.Context, p domain.Principal, in CreateU
 	if !p.OrgWide() {
 		return domain.User{}, s.denied(ctx, p, "user.create", nil, "user", in.Email, errOrgAdminOnly)
 	}
+	if in.OrgAdmin {
+		if err := s.RequireRecentSignIn(ctx, p, "user.create", nil, "user", in.Email); err != nil {
+			return domain.User{}, err
+		}
+	}
 	email, err := domain.NormalizeEmail(in.Email)
 	if err != nil {
 		return domain.User{}, err
@@ -367,6 +414,11 @@ func (s *Service) SetMember(ctx context.Context, p domain.Principal, projectSlug
 	if _, err := domain.ParseRole(string(role)); err != nil {
 		return domain.Membership{}, err
 	}
+	if role == domain.RoleAdmin {
+		if err := s.RequireRecentSignIn(ctx, p, "member.set", &project.ID, "user", userID.String()); err != nil {
+			return domain.Membership{}, err
+		}
+	}
 	user, err := s.userInOrg(ctx, p.OrgID, userID)
 	if err != nil {
 		return domain.Membership{}, err
@@ -451,6 +503,12 @@ func (s *Service) IssueToken(ctx context.Context, p domain.Principal, in IssueTo
 	if err != nil {
 		return domain.Token{}, "", err
 	}
+	if ownerID != p.UserID {
+		// A token for someone else lets its holder act as them.
+		if err := s.RequireRecentSignIn(ctx, p, action, nil, "user", ownerID.String()); err != nil {
+			return domain.Token{}, "", err
+		}
+	}
 	owner, err := s.userInOrg(ctx, p.OrgID, ownerID)
 	if err != nil {
 		return domain.Token{}, "", err
@@ -479,6 +537,7 @@ func (s *Service) IssueToken(ctx context.Context, p domain.Principal, in IssueTo
 	token := domain.Token{
 		ID: domain.NewID(), UserID: owner.ID, Kind: in.Kind, Label: in.Label,
 		Hash: domain.HashTokenSecret(secret), ProjectID: projectID, CreatedAt: now,
+		CreatedFrom: clientAddress(ctx),
 	}
 	if ttl > 0 {
 		token.ExpiresAt = new(now.Add(ttl))

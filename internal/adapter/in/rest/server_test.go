@@ -20,6 +20,7 @@ import (
 	"github.com/manab-pr/dolphin/internal/adapter/out/memory"
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
+	"github.com/manab-pr/dolphin/internal/app/reqctx"
 	"github.com/manab-pr/dolphin/internal/domain"
 )
 
@@ -59,6 +60,8 @@ func newAPI(t *testing.T, ready func(context.Context) error) *api {
 		Access: svc, Knowledge: know, Ready: ready, Logger: slog.New(slog.DiscardHandler),
 		Web: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Web-Page", r.URL.Path)
+			c := reqctx.ClientOf(r.Context())
+			w.Header().Set("X-Web-Client", c.Address+" "+c.Agent)
 		}),
 	}))
 	t.Cleanup(server.Close)
@@ -540,5 +543,25 @@ func TestDeleteProject(t *testing.T) {
 	a.wantStatus(a.call("DELETE", "/v1/projects/old?purge=true", a.admin, "", &res), http.StatusOK)
 	if !res.Purged {
 		t.Errorf("delete with purge = %+v", res)
+	}
+}
+
+// The use cases are told where a request came from, the web page's too.
+func TestRequestsCarryTheirClient(t *testing.T) {
+	a := newAPI(t, nil)
+	req, err := http.NewRequestWithContext(t.Context(), "GET", a.server.URL+"/web/tokens", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("User-Agent", "test-browser/1")
+	// Not from a trusted proxy, so not believed.
+	req.Header.Set("X-Forwarded-For", "203.0.113.50")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if got := res.Header.Get("X-Web-Client"); got != "127.0.0.1 test-browser/1" {
+		t.Errorf("client = %q", got)
 	}
 }

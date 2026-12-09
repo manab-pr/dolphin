@@ -9,6 +9,7 @@
 package web
 
 import (
+	"cmp"
 	"embed"
 	"errors"
 	"html/template"
@@ -46,6 +47,10 @@ type Deps struct {
 	// PublicURL is the address people reach the hub at, shown where the
 	// page tells how to connect an agent. Empty means the request's own.
 	PublicURL string
+	// SessionTTL is how long a session lasts at most, and SessionIdle how
+	// long it may go unused. Zero means access.WebSessionTTL and
+	// access.WebSessionIdle; a negative SessionIdle means no idle limit.
+	SessionTTL, SessionIdle time.Duration
 	// SecureCookies marks the session cookie Secure even on a plain HTTP
 	// request, for a hub behind a proxy that ends HTTPS.
 	SecureCookies bool
@@ -58,9 +63,12 @@ type server struct {
 	notes     *note.Service
 	log       *slog.Logger
 	publicURL string
-	secure    bool
-	pages     map[string]*template.Template
-	sso       *ssoAttempts
+	// sessionTTL and sessionIdle bound a session; a zero sessionIdle
+	// means no idle limit.
+	sessionTTL, sessionIdle time.Duration
+	secure                  bool
+	pages                   map[string]*template.Template
+	sso                     *ssoAttempts
 }
 
 // NewHandler returns the web page, to be served at /web/.
@@ -68,6 +76,8 @@ func NewHandler(d Deps) http.Handler {
 	s := &server{access: d.Access, knowledge: d.Knowledge, assembly: d.Assembly, notes: d.Notes, log: d.Logger,
 		publicURL: d.PublicURL, secure: d.SecureCookies, pages: parsePages(),
 		sso: &ssoAttempts{m: map[string]pendingSSO{}}}
+	s.sessionTTL = cmp.Or(d.SessionTTL, access.WebSessionTTL)
+	s.sessionIdle = max(cmp.Or(d.SessionIdle, access.WebSessionIdle), 0)
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(staticFS, "static")
 	mux.Handle("GET /web/static/", http.StripPrefix("/web/static/", http.FileServerFS(static)))
@@ -92,6 +102,7 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /web/admin/audit", s.signedIn(s.handleAudit))
 	mux.HandleFunc("GET /web/tokens", s.signedIn(s.handleTokens))
 	mux.HandleFunc("POST /web/tokens", s.signedIn(s.handleCreateToken))
+	mux.HandleFunc("POST /web/signout-everywhere", s.signedIn(s.handleSignOutEverywhere))
 	mux.HandleFunc("POST /web/tokens/{id}/revoke", s.signedIn(s.handleRevokeToken))
 	mux.HandleFunc("GET /web/signin", s.handleSignInPage)
 	mux.HandleFunc("POST /web/signin", s.handleSignIn)
@@ -212,10 +223,21 @@ func localPath(next string) string {
 
 // signIn starts a session for whoever holds a code, and sends them to next.
 func (s *server) signIn(w http.ResponseWriter, r *http.Request, code, next string) {
-	res, err := s.access.Login(r.Context(), access.LoginInput{Code: code, Label: "web session", TTL: access.WebSessionTTL})
+	res, err := s.access.Login(r.Context(), access.LoginInput{
+		Code: code, Label: "web session", TTL: s.sessionTTL, IdleTimeout: s.sessionIdle, Session: true,
+	})
 	if err != nil {
 		s.render(w, r, httpStatus(err), "signin", nil, signInData{Next: next, Error: s.message(r, err), SSO: s.access.SSOEnabled()})
 		return
+	}
+	// Signing in again in the same browser replaces the session it had,
+	// so that sessions do not pile up.
+	if c, err := r.Cookie(cookieName); err == nil {
+		if old, err := s.access.Authenticate(r.Context(), c.Value); err == nil && old.Session && old.UserID == res.User.ID {
+			if err := s.access.RevokeToken(r.Context(), old, old.TokenID); err != nil {
+				s.log.WarnContext(r.Context(), "could not revoke the session a new sign-in replaces", "error", err)
+			}
+		}
 	}
 	s.setCookie(w, r, res.Secret, *res.Token.ExpiresAt)
 	http.Redirect(w, r, localPath(next), http.StatusSeeOther) //nolint:gosec // localPath keeps it on this page
@@ -261,12 +283,13 @@ func parsePages() map[string]*template.Template {
 			}
 			return m
 		},
-		"dayt": func(t time.Time) string { return t.UTC().Format("2006-01-02") },
+		"client": clientName,
+		"dayt":   func(t time.Time) string { return t.UTC().Format("2006-01-02") },
 		// level keeps a document's headings below the page's own.
 		"level": func(n int) int { return min(n+1, 4) },
 	}
 	pages := map[string]*template.Template{}
-	for _, name := range []string{"signin", "home", "project", "document", "notes", "propose", "members", "people", "person", "adminprojects", "audit", "proposals", "proposal", "tokens", "error", "ssocli"} {
+	for _, name := range []string{"signin", "home", "project", "document", "notes", "propose", "members", "people", "person", "adminprojects", "audit", "proposals", "proposal", "tokens", "again", "error", "ssocli"} {
 		pages[name] = template.Must(template.New("layout.html").Funcs(funcs).
 			ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
@@ -279,6 +302,60 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, status int, page
 	if err := s.pages[page].Execute(w, layoutData{Me: me, Section: sections[page], Page: data}); err != nil {
 		s.log.ErrorContext(r.Context(), "render page", "page", page, "error", err)
 	}
+}
+
+type againData struct{ Next string }
+
+// signInAgain reports whether err is the refusal of a dangerous action
+// from a session that is not recent, and if so shows how to go on: sign in
+// again, and come back to the page at back.
+func (s *server) signInAgain(w http.ResponseWriter, r *http.Request, p domain.Principal, err error, back string) bool {
+	if !errors.Is(err, access.ErrSignInAgain) {
+		return false
+	}
+	me, err := s.access.Whoami(r.Context(), p)
+	if err != nil {
+		s.renderError(w, r, nil, err)
+		return true
+	}
+	s.render(w, r, http.StatusForbidden, "again", &me, againData{Next: localPath(back)})
+	return true
+}
+
+// clientName says which program a User-Agent header describes, in words
+// a person recognises their own browser by, or "" if it cannot tell.
+func clientName(agent string) string {
+	has := func(s string) bool { return strings.Contains(agent, s) }
+	var program string
+	switch {
+	case has("dolphin"):
+		return "dolphin CLI"
+	case has("Edg/"):
+		program = "Edge"
+	case has("OPR/"):
+		program = "Opera"
+	case has("Firefox/"):
+		program = "Firefox"
+	case has("Chrome/"), has("CriOS/"):
+		program = "Chrome"
+	case has("Safari/"):
+		program = "Safari"
+	default:
+		return ""
+	}
+	switch {
+	case has("iPhone"), has("iPad"):
+		return program + " on iOS"
+	case has("Android"):
+		return program + " on Android"
+	case has("Windows"):
+		return program + " on Windows"
+	case has("Mac OS X"), has("Macintosh"):
+		return program + " on macOS"
+	case has("Linux"), has("X11"):
+		return program + " on Linux"
+	}
+	return program
 }
 
 type errorData struct{ Message string }

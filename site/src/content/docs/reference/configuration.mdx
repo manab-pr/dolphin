@@ -19,6 +19,8 @@ The hub reads its settings from environment variables. With `hub init`, they liv
 | `DOLPHIN_RATE_LIMIT` | `20` | Requests per second per token, bursts of twice that; `0` turns it off. Requests without a token the hub accepts, such as logins and wrong tokens, count per address. |
 | `DOLPHIN_TRUSTED_PROXIES` | empty | Comma-separated addresses or CIDR ranges of proxies in front of the hub, such as a load balancer's subnet. For requests from them, the client's address is taken from `X-Forwarded-For`, so rate limits apply per client. |
 | `DOLPHIN_MAX_TOKEN_DAYS` | empty | The longest a new token may live, in days (up to 3650). A token asked to live longer, or forever, gets this lifetime: tokens from `dolphin login`, `dolphin connect` and `dolphin token issue` alike. Empty or `0` means no limit. Existing tokens keep their expiry. Apart from this setting, a human token issued by a token that expires never outlives it. |
+| `DOLPHIN_WEB_SESSION_HOURS` | `720` | The longest a [web page session](../../hub/web/#how-long-a-session-lasts) lasts, in hours (1 to 2160) |
+| `DOLPHIN_WEB_SESSION_IDLE_HOURS` | `168` | How long a web page session may go unused before it ends, in hours; `0` for no such limit |
 | `DOLPHIN_AUDIT_RETENTION_DAYS` | empty | How long [audit events](../audit/) are kept, in days (30 to 3650). The hub removes older ones every hour. Empty or `0` keeps them for good. |
 | `DOLPHIN_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `DOLPHIN_LOG_FORMAT` | `json` | `json` or `text` |

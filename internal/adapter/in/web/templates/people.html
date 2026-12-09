@@ -18,6 +18,37 @@
 </section>
 {{end}}
 
+{{if .Waiting}}
+<section class="waiting">
+  <h2>Waiting for a project</h2>
+  <p class="muted">These people can sign in but are in no project, so they see nothing yet.{{if not .Projects}} <a href="/web/admin/projects">Create a project</a> first.{{end}}</p>
+  {{if .Projects}}
+  <table>
+    <tbody>
+    {{range .Waiting}}
+    <tr>
+      <td><a href="/web/admin/people/{{.ID}}">{{.Name}}</a><div class="muted">{{.Email}}, since {{dayt .CreatedAt}}</div></td>
+      <td>
+        <form class="inline" method="post" action="/web/admin/people/{{.ID}}/member">
+          <label class="hidden" for="wp-{{.ID}}">Project for {{.Name}}</label>
+          <select id="wp-{{.ID}}" name="project">
+            {{range $.Page.Projects}}<option>{{.Slug}}</option>{{end}}
+          </select>
+          <label class="hidden" for="wr-{{.ID}}">Role of {{.Name}}</label>
+          <select id="wr-{{.ID}}" name="role">
+            {{range $.Page.Roles}}<option{{if eq (print .) "contributor"}} selected{{end}}>{{.}}</option>{{end}}
+          </select>
+          <button class="quiet" type="submit">Add</button>
+        </form>
+      </td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{end}}
+</section>
+{{end}}
+
 <h2>People</h2>
 <table>
   <thead><tr><th>Name</th><th>Email</th><th>Since</th><th></th></tr></thead>

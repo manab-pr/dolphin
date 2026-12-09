@@ -15,7 +15,7 @@ The hub serves a page at `/web/`, and `/` sends you there. It needs nothing to s
 
 Org admins also get **Admin**:
 
-- **People.** Everyone on the hub. Invite someone, straight into a project if you like: the page shows a link and a code once, to send to them. A person's page lists their agents and sign-ins, revokes any of them, and disables the person (after you type their email address), which revokes all their tokens at once.
+- **People.** Everyone on the hub, and first those who can sign in but are in no project yet, such as someone who arrived by single sign-on, with a project and role to pick for each. The home page tells org admins when someone is waiting. Invite someone, straight into a project if you like: the page shows a link and a code once, to send to them. A person's page lists their agents and sign-ins, revokes any of them, and disables the person (after you type their email address), which revokes all their tokens at once.
 - **Projects.** Create a project, and delete one after typing its slug, with the option to [remove it from the knowledge history](../../guides/admin/#remove-it-from-the-history-too) too.
 - **Audit log.** Every event, newest first, by person, by how the action starts (`token.`, `proposal.`) and by outcome.
 
@@ -31,11 +31,43 @@ Set `DOLPHIN_PUBLIC_URL` to the address people reach the hub at, such as `https:
 
 ## Signing in
 
-- **With `dolphin web`.** The CLI asks the hub for a sign-in code with your own human token and opens the page with it. The code works once, for two minutes, and is kept only in the hub's memory; a restart forgets it. Agent tokens and tokens limited to one project cannot make one. A token got with such a code expires no later than the token that made the code, so a 12-hour session cannot make itself a longer one.
+- **With `dolphin web`.** The CLI asks the hub for a sign-in code with your own human token and opens the page with it. The code works once, for two minutes, and is kept only in the hub's memory; a restart forgets it. Agent tokens and tokens limited to one project cannot make one. A token got with such a code expires no later than the token that made the code, so a session cannot make itself a longer one, and a session opened with `dolphin web` ends with your CLI login at the latest.
 - **With single sign-on.** If the hub has [single sign-on](../sso/), the sign-in page shows **Sign in with single sign-on**.
 - **With an invite code.** The sign-in form also takes an invite code, so someone can start reviewing without installing the CLI.
 
-A session is a human token labelled `web session`, valid for 12 hours. `dolphin token list` shows it and `dolphin token revoke` ends it. **Sign out** revokes it.
+A session is a human token labelled `web session`. `dolphin token list` and **My agents** show it and can revoke it. **Sign out** revokes it.
+
+### How long a session lasts
+
+A session lasts up to 30 days, and ends earlier once it has not been used for 7 days. Someone who opens the page every week signs in once a month; a browser left signed in somewhere stops working after a week.
+
+| Setting | Default | |
+| --- | --- | --- |
+| `DOLPHIN_WEB_SESSION_HOURS` | `720` (30 days) | The longest a session lasts, 1 to 2160 |
+| `DOLPHIN_WEB_SESSION_IDLE_HOURS` | `168` (7 days) | How long it may go unused; `0` for no such limit |
+
+A longer session is more convenient and is worth more to whoever steals the cookie or sits down at an unlocked computer. For the 12 hours sessions had before, set `DOLPHIN_WEB_SESSION_HOURS=12`. The hub notes a token's use at most once a minute, so the idle limit is exact to the minute. Changing the settings affects new sessions only.
+
+### Signing in again for dangerous actions
+
+A session older than an hour cannot do what would take a hub over or destroy what it holds:
+
+- disable a person
+- delete a project
+- make someone a project admin or an org admin, directly or with an invite
+- invite someone who is an org admin already, since the invite's code signs in as them
+
+The page says that nothing was changed and offers to sign in again; then repeat the action. With single sign-on that is one click. Without it, run `dolphin web`, which opens a new session. Everything else, such as reading, proposing, approving, adding members with lesser roles and ordinary invites, works for the whole session. So a browser left signed in, or a cookie someone copied yesterday, cannot remove people or delete projects.
+
+The rule is for web page sessions only. A CLI login is not asked to sign in again.
+
+### Seeing where you are signed in
+
+**My agents** lists each of your sign-ins with the browser and system it came from, when and from which address it signed in, and when and from which address it was last used. Agent tokens show where they were last used from too. The home page says when another browser is signed in as you. One you do not recognise: revoke it and tell an admin. **Sign out of every browser** ends all your browser sessions at once and leaves the CLI and your agents working. Signing in again in the same browser replaces its session.
+
+Admins see the same details for each person under **Admin → People**.
+
+The address is the one the hub sees, so behind a proxy it is right only with [`DOLPHIN_TRUSTED_PROXIES`](../../reference/configuration/) set. The browser's name is what the browser said, and someone who copies a cookie can copy that too: an unknown address is the better sign. The hub keeps these with the token, which means it stores people's network addresses.
 
 ## Why it is safe
 

@@ -31,7 +31,10 @@ func (s *server) form(w http.ResponseWriter, r *http.Request) bool {
 // --- people and invites ---
 
 type peopleData struct {
-	Users    []domain.User
+	Users []domain.User
+	// Waiting are the people who can sign in but are in no project, so
+	// see nothing yet: usually someone who came by single sign-on.
+	Waiting  []domain.User
 	Invites  []access.InviteView
 	Projects []domain.Project
 	Roles    []domain.Role
@@ -52,6 +55,7 @@ var peopleDone = map[string]string{
 	"disable":       "Disabled. Their tokens are revoked, and their agents are cut off.",
 	"enable":        "Enabled. They need a new invite or single sign-on to get back in.",
 	"revoke-invite": "The invite no longer works.",
+	"member":        "Added to the project.",
 }
 
 func (s *server) handlePeople(w http.ResponseWriter, r *http.Request, p domain.Principal) {
@@ -79,6 +83,10 @@ func (s *server) showPeople(w http.ResponseWriter, r *http.Request, p domain.Pri
 		return
 	}
 	slices.SortFunc(data.Users, func(a, b domain.User) int { return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	if data.Waiting, err = s.waiting(r, p, data.Users, data.Projects); err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
 	// Pending invites first; of the rest, only the latest.
 	slices.SortStableFunc(data.Invites, func(a, b access.InviteView) int {
 		return cmp.Compare(btoi(a.State != domain.InvitePending), btoi(b.State != domain.InvitePending))
@@ -87,6 +95,29 @@ func (s *server) showPeople(w http.ResponseWriter, r *http.Request, p domain.Pri
 	data.Roles, data.Me = roles, p.UserID
 	data.Role = cmp.Or(data.Role, string(domain.RoleContributor))
 	s.render(w, r, status, "people", &me, data)
+}
+
+// waiting returns the people among users who are in none of the projects:
+// they can sign in, but nothing is theirs to see. Org admins see every
+// project, and disabled people cannot sign in, so neither is waiting.
+func (s *server) waiting(r *http.Request, p domain.Principal, users []domain.User, projects []domain.Project) ([]domain.User, error) {
+	member := map[domain.ID]bool{}
+	for _, project := range projects {
+		members, err := s.access.ListMembers(r.Context(), p, project.Slug)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range members {
+			member[m.UserID] = true
+		}
+	}
+	var out []domain.User
+	for _, u := range users {
+		if !member[u.ID] && !u.OrgAdmin && u.DisabledAt == nil {
+			out = append(out, u)
+		}
+	}
+	return out, nil
 }
 
 func btoi(b bool) int {
@@ -109,6 +140,9 @@ func (s *server) handleInvite(w http.ResponseWriter, r *http.Request, p domain.P
 		in.ProjectSlug, in.Role = data.Project, domain.Role(data.Role)
 	}
 	inv, code, err := s.access.CreateInvite(r.Context(), p, in)
+	if s.signInAgain(w, r, p, err, "/web/admin/people") {
+		return
+	}
 	if err != nil {
 		data.Error = s.message(r, err)
 		s.showPeople(w, r, p, httpStatus(err), data)
@@ -210,8 +244,8 @@ func (s *server) showPerson(w http.ResponseWriter, r *http.Request, p domain.Pri
 	s.render(w, r, status, "person", &me, data)
 }
 
-// handlePersonAction disables or enables a person, or revokes one of
-// their tokens.
+// handlePersonAction disables or enables a person, revokes one of their
+// tokens, or adds them to a project.
 func (s *server) handlePersonAction(w http.ResponseWriter, r *http.Request, p domain.Principal) {
 	ctx := r.Context()
 	id, err := domain.ParseID(r.PathValue("id"))
@@ -235,11 +269,26 @@ func (s *server) handlePersonAction(w http.ResponseWriter, r *http.Request, p do
 			s.showPerson(w, r, p, http.StatusBadRequest, personData{Error: errmsg.WebConfirmEmail})
 			return
 		}
-		if _, _, err := s.access.DisableUser(ctx, p, id); err != nil {
+		_, _, err = s.access.DisableUser(ctx, p, id)
+		if s.signInAgain(w, r, p, err, "/web/admin/people/"+id.String()) {
+			return
+		}
+		if err != nil {
 			s.showPerson(w, r, p, httpStatus(err), personData{Error: s.message(r, err)})
 			return
 		}
 		http.Redirect(w, r, "/web/admin/people?done=disable", http.StatusSeeOther)
+	case "member":
+		// From the list of people waiting for a project.
+		_, err := s.access.SetMember(ctx, p, r.PostFormValue("project"), id, domain.Role(r.PostFormValue("role")))
+		if s.signInAgain(w, r, p, err, "/web/admin/people") {
+			return
+		}
+		if err != nil {
+			s.showPeople(w, r, p, httpStatus(err), peopleData{Error: s.message(r, err)})
+			return
+		}
+		http.Redirect(w, r, "/web/admin/people?done=member", http.StatusSeeOther)
 	case "enable":
 		if _, err := s.access.EnableUser(ctx, p, id); err != nil {
 			s.showPerson(w, r, p, httpStatus(err), personData{Error: s.message(r, err)})
@@ -355,6 +404,9 @@ func (s *server) handleSetMember(w http.ResponseWriter, r *http.Request, p domai
 	} else {
 		_, err = s.access.SetMember(r.Context(), p, project, id, domain.Role(r.PostFormValue("role")))
 	}
+	if s.signInAgain(w, r, p, err, "/web/projects/"+project+"/members") {
+		return
+	}
 	if err != nil {
 		s.showMembers(w, r, p, httpStatus(err), membersData{Error: s.message(r, err)})
 		return
@@ -437,7 +489,11 @@ func (s *server) handleDeleteProject(w http.ResponseWriter, r *http.Request, p d
 		return
 	}
 	purge := r.PostFormValue("purge") != ""
-	if _, err := s.knowledge.DeleteProject(r.Context(), p, slug, purge); err != nil {
+	_, err := s.knowledge.DeleteProject(r.Context(), p, slug, purge)
+	if s.signInAgain(w, r, p, err, "/web/admin/projects") {
+		return
+	}
+	if err != nil {
 		s.showAdminProjects(w, r, p, httpStatus(err), adminProjectsData{Error: s.message(r, err)})
 		return
 	}

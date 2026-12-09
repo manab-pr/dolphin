@@ -55,6 +55,10 @@ type Config struct {
 	// MaxTokenDays, when set, is the longest any new token lives, in days.
 	// A token asked to live longer, or forever, gets this lifetime.
 	MaxTokenDays int
+	// WebSessionHours is how long a web page session lasts at most, and
+	// WebSessionIdleHours how long it may go unused; 0 there means no
+	// idle limit.
+	WebSessionHours, WebSessionIdleHours int
 	// AuditRetentionDays, when set, is how long audit events are kept.
 	// Zero keeps them for good.
 	AuditRetentionDays int
@@ -301,6 +305,14 @@ func (e EmbeddingsConfig) Check() (EmbeddingsConfig, error) {
 // maxTokenDays keeps DOLPHIN_MAX_TOKEN_DAYS inside what the API accepts.
 const maxTokenDays = 3650
 
+// A web page session lasts 30 days and ends after 7 days without use,
+// unless set otherwise; 90 days is the most.
+const (
+	defaultWebSessionHours     = 30 * 24
+	defaultWebSessionIdleHours = 7 * 24
+	maxWebSessionHours         = 90 * 24
+)
+
 // minAuditRetentionDays keeps a mistyped setting from erasing the trail
 // of something that has only just happened.
 const minAuditRetentionDays = 30
@@ -372,6 +384,21 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf(errmsg.MaxTokenDaysInvalid, maxTokenDays, raw)
 		}
 		cfg.MaxTokenDays = v
+	}
+	cfg.WebSessionHours, cfg.WebSessionIdleHours = defaultWebSessionHours, defaultWebSessionIdleHours
+	if raw := strings.TrimSpace(getenv("DOLPHIN_WEB_SESSION_HOURS")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 1 || v > maxWebSessionHours {
+			return Config{}, fmt.Errorf(errmsg.WebSessionHoursInvalid, maxWebSessionHours, raw)
+		}
+		cfg.WebSessionHours = v
+	}
+	if raw := strings.TrimSpace(getenv("DOLPHIN_WEB_SESSION_IDLE_HOURS")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 0 || v > maxWebSessionHours {
+			return Config{}, fmt.Errorf(errmsg.WebSessionIdleHoursInvalid, maxWebSessionHours, raw)
+		}
+		cfg.WebSessionIdleHours = v
 	}
 	if raw := strings.TrimSpace(getenv("DOLPHIN_AUDIT_RETENTION_DAYS")); raw != "" {
 		v, err := strconv.Atoi(raw)

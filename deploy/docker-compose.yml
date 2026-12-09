@@ -50,6 +50,10 @@ services:
       DOLPHIN_TRUSTED_PROXIES: ${DOLPHIN_TRUSTED_PROXIES:-}
       # The longest a new token may live, in days; empty or 0 means no limit.
       DOLPHIN_MAX_TOKEN_DAYS: ${DOLPHIN_MAX_TOKEN_DAYS:-}
+      # Web page sessions: the longest one lasts, and how long one may go
+      # unused, in hours; empty means 720 and 168.
+      DOLPHIN_WEB_SESSION_HOURS: ${DOLPHIN_WEB_SESSION_HOURS:-}
+      DOLPHIN_WEB_SESSION_IDLE_HOURS: ${DOLPHIN_WEB_SESSION_IDLE_HOURS:-}
       # How long audit events are kept, in days; empty or 0 keeps them for good.
       DOLPHIN_AUDIT_RETENTION_DAYS: ${DOLPHIN_AUDIT_RETENTION_DAYS:-}
       # The address people reach the hub at; notices link to its web page.
