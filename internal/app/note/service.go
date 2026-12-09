@@ -27,6 +27,9 @@ type Deps struct {
 	// active, so that what depends on notes, such as embeddings, can catch
 	// up. It must not block.
 	Changed func()
+	// AllowSecrets turns off the refusal of notes that look as if they
+	// hold a credential.
+	AllowSecrets bool
 }
 
 // Service implements the note use cases.
@@ -58,6 +61,11 @@ func (s *Service) Add(ctx context.Context, p domain.Principal, projectSlug, text
 	tags, err = domain.NormalizeTags(tags)
 	if err != nil {
 		return domain.Note{}, err
+	}
+	if !s.d.AllowSecrets {
+		if err := domain.RefuseSecrets("note", text); err != nil {
+			return domain.Note{}, s.d.Access.Deny(ctx, p, "note.add", &project.ID, "project", project.Slug, err)
+		}
 	}
 	n := domain.Note{
 		ID: domain.NewID(), OrgID: p.OrgID, ProjectID: project.ID, AuthorID: p.UserID, TokenID: p.TokenID,

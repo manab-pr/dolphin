@@ -55,6 +55,10 @@ const (
 	// TooManyTags: the limit.
 	TooManyTags    = "at most %d tags are allowed"
 	TitleMultiline = "title must be a single line"
+	// SecretFound: what the text is, the kind of secret, the line.
+	SecretFound = "the %s looks as if it holds %s on line %d; a secret must not be stored here, where every agent of the project reads it: take it out and send again"
+	// SecretsFound: what the text is, the kind of the first, its line, how many more.
+	SecretsFound = "the %s looks as if it holds %s on line %d, and %d more of the kind on other lines; secrets must not be stored here, where every agent of the project reads them: take them out and send again"
 	// ReviewByInvalid: the raw value.
 	ReviewByInvalid = "review by must be a day as YYYY-MM-DD, or \"none\" to remove it, got %q"
 	// OwnerInvalid: the limit.

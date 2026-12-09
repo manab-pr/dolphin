@@ -235,24 +235,26 @@ func wire(cfg Config, log *slog.Logger, st storage) *App {
 		a.Embeddings.Changed()
 	}
 	a.Knowledge = knowledge.NewService(knowledge.Deps{
-		Tx:        st.db,
-		Access:    acc,
-		Orgs:      st.access,
-		Users:     st.access,
-		Projects:  st.access,
-		Store:     st.knowledge,
-		Index:     st.records,
-		Proposals: st.records,
-		Flags:     st.records,
-		Notes:     st.records,
-		Locker:    st.locker,
-		Clock:     clock,
-		Logger:    log,
-		Changed:   changed,
-		Notifier:  notifier,
+		Tx:           st.db,
+		Access:       acc,
+		Orgs:         st.access,
+		Users:        st.access,
+		Projects:     st.access,
+		Store:        st.knowledge,
+		Index:        st.records,
+		Proposals:    st.records,
+		Flags:        st.records,
+		AllowSecrets: cfg.AllowSecrets,
+		Notes:        st.records,
+		Locker:       st.locker,
+		Clock:        clock,
+		Logger:       log,
+		Changed:      changed,
+		Notifier:     notifier,
 	})
 	a.Notes = note.NewService(note.Deps{
 		Tx: st.db, Access: acc, Notes: st.records, Clock: clock, Logger: log, Changed: changed,
+		AllowSecrets: cfg.AllowSecrets,
 	})
 	a.Assembly = assembly.NewService(assembly.Deps{
 		Access: acc, Index: st.records, Notes: st.records, Users: st.access,

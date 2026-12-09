@@ -12,6 +12,20 @@ import { Aside } from '@astrojs/starlight/components';
 
 Agents are told this in their [instructions](../../agents/instructions/), but people should know it too.
 
+## What the hub refuses
+
+The hub looks at every note and proposal before it stores it, and refuses one that looks as if it holds a credential:
+
+- keys and tokens with a known shape: private keys, AWS, GitHub, Slack, Stripe and Google keys, keys of AI providers, signed web tokens, dolphin's own tokens and codes;
+- an address with a password in it, such as a database URL;
+- a long random-looking value given to a name such as `password`, `secret`, `api_key` or `token`.
+
+The refusal names the kind and the line, never the value, so the person or agent can take it out and send again. It is in the [audit log](../../reference/audit/) as a refused `note.add` or `proposal.create`, without the text. Approving a proposal checks once more, for proposals made before a hub had this check.
+
+This is a net for accidents, such as an agent pasting a settings file. It does not find every secret, and it says nothing about customer data. A placeholder (`<your key>`, `${API_KEY}`, `changeme`) passes. A document's text that is already approved is not checked again when only its other fields change.
+
+When it refuses something that is not a secret, reword the line, or turn the check off for the hub with `DOLPHIN_SECRET_SCAN=off`.
+
 ## Where text goes
 
 The hub runs on your infrastructure, and so does local mode. But:

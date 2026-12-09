@@ -112,6 +112,18 @@ func TestMaxTokenDays(t *testing.T) {
 	}
 }
 
+func TestSecretScan(t *testing.T) {
+	for raw, allow := range map[string]bool{"": false, "refuse": false, "off": true, "OFF": true} {
+		cfg, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_SECRET_SCAN": raw}))
+		if err != nil || cfg.AllowSecrets != allow {
+			t.Errorf("DOLPHIN_SECRET_SCAN=%q: allow = %t, %v; want %t", raw, cfg.AllowSecrets, err, allow)
+		}
+	}
+	if _, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_SECRET_SCAN": "warn"})); err == nil {
+		t.Error("DOLPHIN_SECRET_SCAN=warn accepted")
+	}
+}
+
 func TestAuditRetentionDays(t *testing.T) {
 	cfg, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_AUDIT_RETENTION_DAYS": "365"}))
 	if err != nil || cfg.AuditRetentionDays != 365 {
