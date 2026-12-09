@@ -217,3 +217,82 @@ func TestSSOPicksTheOrg(t *testing.T) {
 		t.Fatalf("org = %v, want beta (%v)", res.User.OrgID, err)
 	}
 }
+
+func TestSSOMatchesBySubjectNotEmail(t *testing.T) {
+	e, idp := newSSOEnv(t, access.SSOPolicy{AllowedDomains: []string{"acme.test"}})
+	ctx := t.Context()
+	ada := e.user("ada@acme.test", domain.TokenHuman, "")
+
+	// The first sign-in links the account to who the provider says it is.
+	if _, err := e.sso("good"); err != nil {
+		t.Fatal(err)
+	}
+	linked, err := e.store.UserByID(ctx, ada.UserID)
+	if err != nil || linked.SSOIssuer != "https://idp.test" || linked.SSOSubject != "u1" {
+		t.Fatalf("after the first sign-in: %+v, %v", linked, err)
+	}
+
+	// Someone else at the provider who now has the address does not get the account.
+	idp.id.Subject = "u2"
+	_, err = e.sso("good")
+	wantErr(t, err, domain.ErrForbidden)
+	if !strings.Contains(err.Error(), "dolphin users unlink") {
+		t.Errorf("message = %q", err)
+	}
+	events, err := e.svc.ListAudit(ctx, e.admin, domain.AuditFilter{Limit: 1})
+	if err != nil || len(events) != 1 || events[0].Action != "sso.login" || events[0].Outcome != domain.AuditDenied || events[0].Detail["subject"] != "u2" {
+		t.Errorf("audit of the refusal = %+v, %v", events, err)
+	}
+	// Another provider asserting the same subject is someone else too.
+	idp.id.Subject, idp.id.Issuer = "u1", "https://other.test"
+	_, err = e.sso("good")
+	wantErr(t, err, domain.ErrForbidden)
+
+	// The same person with a new address is still the same account, and no second one is made.
+	idp.id.Issuer, idp.id.Email = "https://idp.test", "ada.lovelace@acme.test"
+	res, err := e.sso("good")
+	if err != nil || res.User.ID != ada.UserID || res.User.Email != "ada@acme.test" {
+		t.Fatalf("with a new address: %+v, %v", res.User, err)
+	}
+	if _, err := e.store.UserByEmail(ctx, e.admin.OrgID, "ada.lovelace@acme.test"); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("a second account was made: %v", err)
+	}
+
+	// Only an org admin unlinks; then the address decides once more.
+	_, err = e.svc.UnlinkSSO(ctx, ada, ada.UserID)
+	wantErr(t, err, domain.ErrForbidden)
+	u, err := e.svc.UnlinkSSO(ctx, e.admin, ada.UserID)
+	if err != nil || u.SSOSubject != "" {
+		t.Fatalf("unlink: %+v, %v", u, err)
+	}
+	if _, err := e.svc.UnlinkSSO(ctx, e.admin, ada.UserID); err != nil { // again changes nothing
+		t.Fatal(err)
+	}
+	idp.id.Subject, idp.id.Email = "u2", "ada@acme.test"
+	if res, err = e.sso("good"); err != nil || res.User.ID != ada.UserID {
+		t.Fatalf("after unlink: %+v, %v", res.User, err)
+	}
+	if got, _ := e.store.UserByID(ctx, ada.UserID); got.SSOSubject != "u2" {
+		t.Errorf("subject after unlink and sign-in = %q", got.SSOSubject)
+	}
+
+	// A new person is created with their subject; a provider that names nobody is refused.
+	idp.id = domain.Identity{Issuer: "https://idp.test", Subject: "u3", Email: "bob@acme.test", EmailVerified: true, Name: "Bob"}
+	if res, err = e.sso("good"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.store.UserByID(ctx, res.User.ID); got.SSOSubject != "u3" {
+		t.Errorf("new user's subject = %q", got.SSOSubject)
+	}
+	idp.id.Subject = ""
+	_, err = e.sso("good")
+	wantErr(t, err, domain.ErrUnauthenticated)
+
+	// A disabled account stays shut when found by subject.
+	if _, _, err := e.svc.DisableUser(ctx, e.admin, res.User.ID); err != nil {
+		t.Fatal(err)
+	}
+	idp.id.Subject = "u3"
+	_, err = e.sso("good")
+	wantErr(t, err, domain.ErrForbidden)
+}

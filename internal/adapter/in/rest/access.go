@@ -157,6 +157,19 @@ func (s *server) handleEnableUser(w http.ResponseWriter, r *http.Request, p doma
 	return nil
 }
 
+func (s *server) handleUnlinkSSO(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
+	userID, err := domain.ParseID(r.PathValue("user"))
+	if err != nil {
+		return err
+	}
+	user, err := s.access.UnlinkSSO(r.Context(), p, userID)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, toUser(user))
+	return nil
+}
+
 // handleListTokens lists the caller's tokens, or with ?user=<id> someone
 // else's, for an org admin.
 func (s *server) handleListTokens(w http.ResponseWriter, r *http.Request, p domain.Principal) error {

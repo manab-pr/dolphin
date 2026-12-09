@@ -60,6 +60,11 @@ type User struct {
 	OrgAdmin   bool
 	CreatedAt  time.Time
 	DisabledAt *time.Time
+	// SSOIssuer and SSOSubject are who the single sign-on provider says
+	// the user is, kept from their first sign-in. Both are empty for a
+	// user who has not signed in that way.
+	SSOIssuer  string
+	SSOSubject string
 }
 
 // Project groups knowledge and the people who may see or change it.

@@ -10,6 +10,9 @@ type User struct {
 	OrgAdmin   bool       `json:"org_admin"`
 	CreatedAt  time.Time  `json:"created_at"`
 	DisabledAt *time.Time `json:"disabled_at,omitzero"`
+	// SSOLinked says that the user has signed in with single sign-on, and
+	// that later sign-ins are matched to who the provider said they were.
+	SSOLinked bool `json:"sso_linked,omitzero"`
 }
 
 // Project groups knowledge and the people who may use it.

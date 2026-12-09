@@ -495,7 +495,7 @@ dolphin project remove-member <user-id>
 
 ### dolphin users
 
-List the org's users; add, disable or enable one (org admins).
+List the org's users; add, disable, enable or unlink one (org admins).
 
 ```sh
 dolphin users
@@ -541,6 +541,16 @@ enable lets a disabled user log in again. Their old tokens stay revoked: they lo
 
 ```sh
 dolphin users enable <user-id|email>
+```
+
+#### dolphin users unlink
+
+unlink forgets who the single sign-on provider said a user is.
+
+The hub keeps that from a user's first sign-in, and refuses a sign-in with the same email address by anyone else at the provider. Run unlink when that is intended: the address was given to another person who should have the account, or the hub moved to another provider. The next sign-in with the address is then taken as the user's.
+
+```sh
+dolphin users unlink <user-id|email>
 ```
 
 ## Setup

@@ -85,6 +85,7 @@ A one-time code that signs you in elsewhere, such as on the web page, valid for 
 | `POST /v1/users` | org admin | Add a user: `{"email", "name", "org_admin"}`; `201` with the User |
 | `POST /v1/users/{user}/disable` | org admin | Disable a user and revoke their tokens: `{"user": User, "tokens_revoked": 2}` |
 | `POST /v1/users/{user}/enable` | org admin | Let a disabled user log in again; returns the User |
+| `POST /v1/users/{user}/sso-unlink` | org admin | Forget who single sign-on said the user is, so the next sign-in with their address is taken as theirs; returns the User |
 
 A **User** is `{"id", "email", "name", "org_admin", "created_at", "disabled_at"}`; `disabled_at` only when disabled.
 

@@ -45,18 +45,18 @@ func (s *AccessStore) ListOrgs(ctx context.Context) ([]domain.Org, error) {
 
 // --- users ---
 
-const userColumns = `id, org_id, email, name, org_admin, created_at, disabled_at`
+const userColumns = `id, org_id, email, name, org_admin, created_at, disabled_at, sso_issuer, sso_subject`
 
 func scanUser(row pgx.CollectableRow) (domain.User, error) {
 	var u domain.User
-	err := row.Scan(&u.ID, &u.OrgID, &u.Email, &u.Name, &u.OrgAdmin, &u.CreatedAt, &u.DisabledAt)
+	err := row.Scan(&u.ID, &u.OrgID, &u.Email, &u.Name, &u.OrgAdmin, &u.CreatedAt, &u.DisabledAt, &u.SSOIssuer, &u.SSOSubject)
 	return u, err
 }
 
 func (s *AccessStore) CreateUser(ctx context.Context, user domain.User) error {
 	_, err := s.db.q(ctx).Exec(ctx,
-		`insert into users (`+userColumns+`) values ($1, $2, $3, $4, $5, $6, $7)`,
-		user.ID, user.OrgID, user.Email, user.Name, user.OrgAdmin, user.CreatedAt, user.DisabledAt)
+		`insert into users (`+userColumns+`) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		user.ID, user.OrgID, user.Email, user.Name, user.OrgAdmin, user.CreatedAt, user.DisabledAt, user.SSOIssuer, user.SSOSubject)
 	return translate(err)
 }
 
@@ -66,6 +66,25 @@ func (s *AccessStore) UserByID(ctx context.Context, id domain.ID) (domain.User, 
 
 func (s *AccessStore) UserByEmail(ctx context.Context, orgID domain.ID, email string) (domain.User, error) {
 	return queryOne(ctx, s.db, scanUser, `select `+userColumns+` from users where org_id = $1 and email = $2`, orgID, email)
+}
+
+func (s *AccessStore) UserBySSO(ctx context.Context, orgID domain.ID, issuer, subject string) (domain.User, error) {
+	if subject == "" {
+		return domain.User{}, domain.ErrNotFound
+	}
+	return queryOne(ctx, s.db, scanUser,
+		`select `+userColumns+` from users where org_id = $1 and sso_issuer = $2 and sso_subject = $3`, orgID, issuer, subject)
+}
+
+func (s *AccessStore) SetUserSSO(ctx context.Context, id domain.ID, issuer, subject string) error {
+	tag, err := s.db.q(ctx).Exec(ctx, `update users set sso_issuer = $2, sso_subject = $3 where id = $1`, id, issuer, subject)
+	if err != nil {
+		return translate(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
 }
 
 func (s *AccessStore) UsersByOrg(ctx context.Context, orgID domain.ID) ([]domain.User, error) {
