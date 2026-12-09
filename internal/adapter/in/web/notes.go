@@ -2,11 +2,14 @@ package web
 
 import (
 	"cmp"
+	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
+	"github.com/manab-pr/dolphin/internal/app/note"
 	"github.com/manab-pr/dolphin/internal/domain"
 	"github.com/manab-pr/dolphin/internal/errmsg"
 )
@@ -18,6 +21,10 @@ type noteRow struct {
 	Author string
 	// Mine marks a note the person wrote, which they may dismiss.
 	Mine bool
+	// Same are the other active notes that say the same thing, and IDs
+	// this note's id and theirs, as the bulk form sends them.
+	Same int
+	IDs  string
 }
 
 type notesData struct {
@@ -41,6 +48,10 @@ func (s *server) handleNotes(w http.ResponseWriter, r *http.Request, p domain.Pr
 		done = "Added. Agents in this project now see it, marked as unverified."
 	case "dismiss":
 		done = "Dismissed. Agents no longer see it."
+	case "dismissed":
+		if n, err := strconv.Atoi(r.URL.Query().Get("n")); err == nil && n > 0 && n <= note.MaxDismissMany {
+			done = fmt.Sprintf("Dismissed %d. Agents no longer see them.", n)
+		}
 	}
 	s.showNotes(w, r, p, http.StatusOK, notesData{Done: done})
 }
@@ -77,9 +88,20 @@ func (s *server) showNotes(w http.ResponseWriter, r *http.Request, p domain.Prin
 		s.renderError(w, r, &me, err)
 		return
 	}
-	for _, n := range notes {
-		data.Rows = append(data.Rows, noteRow{Note: n, Author: cmp.Or(names[n.AuthorID], "unknown"), Mine: n.AuthorID == p.UserID})
+	// Active notes that say the same thing are shown once, the earliest,
+	// with how many repeat it.
+	at := map[string]int{}
+	for _, n := range slices.Backward(notes) { // oldest first
+		key := domain.NoteKey(n.Text)
+		if i, ok := at[key]; ok && n.Status == domain.NoteActive && data.Rows[i].Note.Status == domain.NoteActive {
+			data.Rows[i].Same++
+			data.Rows[i].IDs += "," + n.ID.String()
+			continue
+		}
+		at[key] = len(data.Rows)
+		data.Rows = append(data.Rows, noteRow{Note: n, Author: cmp.Or(names[n.AuthorID], "unknown"), Mine: n.AuthorID == p.UserID, IDs: n.ID.String()})
 	}
+	slices.Reverse(data.Rows) // newest first again
 	s.render(w, r, status, "notes", &me, data)
 }
 
@@ -113,6 +135,37 @@ func (s *server) handleDismissNote(w http.ResponseWriter, r *http.Request, p dom
 		return
 	}
 	http.Redirect(w, r, "/web/projects/"+project+"/notes?done=dismiss", http.StatusSeeOther) //nolint:gosec // the project was just authorized, so it is a slug
+}
+
+// handleDismissNotes dismisses the notes ticked on the page, and with each
+// the notes that repeat it.
+func (s *server) handleDismissNotes(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	if err := r.ParseForm(); err != nil {
+		s.renderError(w, r, nil, domain.Invalidf(errmsg.WebFormInvalid))
+		return
+	}
+	project := r.PathValue("project")
+	var ids []domain.ID
+	for _, group := range r.PostForm["ids"] {
+		for raw := range strings.SplitSeq(group, ",") {
+			id, err := domain.ParseID(raw)
+			if err != nil {
+				s.showNotes(w, r, p, httpStatus(err), notesData{Error: s.message(r, err)})
+				return
+			}
+			ids = append(ids, id)
+		}
+	}
+	n, err := s.notes.DismissMany(r.Context(), p, project, ids, strings.TrimSpace(r.PostFormValue("reason")))
+	if err != nil {
+		msg := s.message(r, err)
+		if n > 0 {
+			msg = fmt.Sprintf(errmsg.WebDismissedSome, n, msg)
+		}
+		s.showNotes(w, r, p, httpStatus(err), notesData{Error: msg})
+		return
+	}
+	http.Redirect(w, r, "/web/projects/"+project+"/notes?done=dismissed&n="+strconv.Itoa(n), http.StatusSeeOther) //nolint:gosec // the project was just authorized, so it is a slug
 }
 
 // splitTags reads tags typed with commas or spaces between them.

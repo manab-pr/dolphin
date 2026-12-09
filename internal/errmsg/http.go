@@ -2,6 +2,8 @@ package errmsg
 
 // The REST API.
 const (
+	// WebDismissedSome: how many were dismissed, the error.
+	WebDismissedSome = "dismissed %d, then stopped: %s"
 	// BodyTooLarge: the limit in bytes.
 	BodyTooLarge = "request body is larger than %d bytes"
 	// BodyNotJSON: the decoder's error.

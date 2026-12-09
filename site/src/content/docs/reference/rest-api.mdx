@@ -178,6 +178,7 @@ What an agent gets from `get_context`. Takes `{"task", "max_tokens"}` and return
 | `GET /v1/projects/{project}/notes` | reader | Notes; `status`, `limit` and `before` |
 | `POST /v1/projects/{project}/notes` | contributor | Add one: `{"text", "tags"}`; `201` |
 | `POST /v1/projects/{project}/notes/{note}/dismiss` | author or approver | Dismiss one: `{"reason"}` |
+| `POST /v1/projects/{project}/notes/dismiss` | author or approver, of each | Dismiss up to 200: `{"ids", "reason"}`. All or none; notes no longer active are skipped. Returns `{"dismissed"}` |
 
 A **Note** is `{"id", "text", "tags", "status", "author_id", "author", "via", "label", "created_at", "status_changed_at"}`. `status` is `active`, `dismissed` or `promoted`; `via` is `human` or `agent`.
 

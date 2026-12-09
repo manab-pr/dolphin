@@ -216,14 +216,25 @@ dolphin withdraw <proposal-id>
 
 ### dolphin dismiss
 
-Dismiss a note that is wrong or stale.
+Dismiss one or more notes, so that agents stop seeing them. You may dismiss your own notes; an approver may dismiss anyone's.
+
+With --duplicates and no note named, dismiss the active notes that repeat an earlier one: the same text but for case, spacing and punctuation at the ends. The earliest of each stays.
 
 ```sh
-dolphin dismiss <note-id> [flags]
+dolphin dismiss [note-id]... [flags]
+```
+
+Examples:
+
+```sh
+dolphin dismiss 01a2... 01a3... --reason "the staging reset was removed"
+dolphin notes --duplicates     # see them first
+dolphin dismiss --duplicates
 ```
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--duplicates` | bool |  | dismiss the active notes that repeat an earlier one |
 | `--reason` | string |  | why |
 
 ### dolphin note
@@ -254,6 +265,7 @@ dolphin notes [flags]
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--duplicates` | bool |  | show the active notes that say the same thing, in groups |
 | `--limit` | int | `50` | how many |
 | `--status` | string | `active` | active, dismissed, promoted or all |
 

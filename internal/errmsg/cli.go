@@ -102,3 +102,9 @@ const (
 	MigrateNoLocal    = "the local store in %s does not open: %v"
 	MigrateLocalEmpty = "dolphin was never set up on this machine, so there is nothing to send"
 )
+
+// dolphin dismiss.
+const (
+	DismissNothing         = "name the notes to dismiss, or give --duplicates"
+	DismissDuplicatesOrIDs = "give note ids or --duplicates, not both"
+)
