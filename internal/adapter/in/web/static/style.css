@@ -134,3 +134,6 @@ table.audit { font-size: .9rem; }
 .status.used { color: var(--ok); } .status.revoked, .status.expired { color: var(--muted); }
 .waiting { border: 1px solid var(--accent); border-radius: 8px; padding: .1rem 1.2rem .6rem; margin: 1rem 0 1.5rem; }
 .waiting td { border-bottom: none; }
+.notes .pick { float: right; margin: .6rem 0 0 .8rem; }
+.bulk { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: 0 0 1.5rem; }
+.bulk input { flex: 1 1 16rem; }

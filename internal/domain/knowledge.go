@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/manab-pr/dolphin/internal/errmsg"
@@ -416,4 +417,12 @@ func Citation(project, path, revision string) string {
 		revision = "unindexed"
 	}
 	return "projects/" + project + "/" + path + "@" + revision
+}
+
+// NoteKey is a note's text without what does not change its meaning: case,
+// spacing, and punctuation at its ends. Notes with the same key say the
+// same thing, which agents writing down one fact twice often do.
+func NoteKey(text string) string {
+	key := strings.Join(strings.Fields(strings.ToLower(text)), " ")
+	return strings.TrimFunc(key, func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSpace(r) })
 }

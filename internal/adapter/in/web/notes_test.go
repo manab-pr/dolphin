@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/domain"
 )
 
@@ -145,4 +146,70 @@ func TestProposeFromAForm(t *testing.T) {
 		t.Fatal(err)
 	}
 	want(t, e.do("GET", "/web/projects/core/notes?status=promoted", session, nil), http.StatusOK, "Backups run at 02:00 UTC.")
+}
+
+// Notes that say the same thing are shown once, and several notes are
+// dismissed together.
+func TestNotesGroupedAndDismissedTogether(t *testing.T) {
+	e := newEnv(t, false)
+	ctx := t.Context()
+	add := func(p domain.Principal, text string) domain.Note {
+		t.Helper()
+		n, err := e.notes.Add(ctx, p, "core", text, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	first := add(e.dev, "The staging database resets on Sundays.")
+	again := add(e.dev, "the staging  database resets on sundays")
+	third := add(e.approver, "The staging database resets on Sundays!")
+	other := add(e.dev, "Deploys freeze on Fridays.")
+	keep := add(e.dev, "The cache is Redis.")
+	approver := e.signIn(e.approver)
+
+	res := e.do("GET", "/web/projects/core/notes", approver, nil)
+	want(t, res, http.StatusOK, "said 2 more times", `form="bulk"`, "Dismiss ticked",
+		`value="`+first.ID.String()+","+again.ID.String()+","+third.ID.String()+`"`)
+	if n := strings.Count(res.body, "staging database resets"); n != 1 {
+		t.Errorf("the repeated note is shown %d times, want once", n)
+	}
+
+	// A contributor may not dismiss what others wrote: nothing of theirs goes.
+	_, dev := e.contributor()
+	form := url.Values{"ids": {first.ID.String() + "," + again.ID.String() + "," + third.ID.String(), other.ID.String()}, "reason": {"no longer true"}}
+	if res := e.do("POST", "/web/projects/core/notes/dismiss", dev, form); res.status != http.StatusForbidden {
+		t.Errorf("a contributor dismissing an approver's note: status %d", res.status)
+	}
+	if active, err := e.notes.List(ctx, e.approver, "core", domain.NoteFilter{Status: domain.NoteActive}); err != nil || len(active) != 5 {
+		t.Fatalf("a refused dismissal took some notes: %d left, %v", len(active), err)
+	}
+	for _, bad := range []url.Values{{}, {"ids": {"not-an-id"}}, {"ids": {first.ID.String() + ","}}} {
+		if res := e.do("POST", "/web/projects/core/notes/dismiss", approver, bad); res.status != http.StatusBadRequest {
+			t.Errorf("%v: status %d, want 400", bad, res.status)
+		}
+	}
+	// A note of another project is not found, whoever asks.
+	if _, err := e.access.CreateProject(ctx, e.admin, access.CreateProjectInput{Slug: "elsewhere", Name: "Elsewhere"}); err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := e.notes.Add(ctx, e.admin, "elsewhere", "Not of this project.", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, e.do("POST", "/web/projects/core/notes/dismiss", approver, url.Values{"ids": {foreign.ID.String()}}), http.StatusNotFound)
+
+	res = e.do("POST", "/web/projects/core/notes/dismiss", approver, form)
+	want(t, res, http.StatusSeeOther)
+	res = e.do("GET", res.header.Get("Location"), approver, nil)
+	want(t, res, http.StatusOK, "The cache is Redis.", "Dismissed 4.")
+	// The same form sent again, from a page that is now old, changes nothing.
+	want(t, e.do("POST", "/web/projects/core/notes/dismiss", approver, form), http.StatusSeeOther)
+	active, err := e.notes.List(ctx, e.approver, "core", domain.NoteFilter{Status: domain.NoteActive})
+	if err != nil || len(active) != 1 || active[0].ID != keep.ID {
+		t.Errorf("active notes = %+v, %v", active, err)
+	}
+	if strings.Contains(res.body, "Deploys freeze") {
+		t.Error("a dismissed note is still listed")
+	}
 }

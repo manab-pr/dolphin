@@ -26,3 +26,14 @@ type AddNoteRequest struct {
 type DismissNoteRequest struct {
 	Reason string `json:"reason,omitempty"`
 }
+
+// DismissNotesRequest dismisses several notes with one reason.
+type DismissNotesRequest struct {
+	IDs    []string `json:"ids"`
+	Reason string   `json:"reason,omitempty"`
+}
+
+// DismissedNotes says how many notes were dismissed.
+type DismissedNotes struct {
+	Dismissed int `json:"dismissed"`
+}

@@ -21,7 +21,11 @@
 <ul class="notes">
   {{range .Rows}}
   <li>
+    {{if eq (print .Note.Status) "active"}}
+    <label class="pick"><input type="checkbox" name="ids" value="{{.IDs}}" form="bulk"> <span class="hidden">Select this note</span></label>
+    {{end}}
     <p class="text">{{.Note.Text}}</p>
+    {{if .Same}}<p class="muted"><span class="tag">said {{.Same}} more {{if eq .Same 1}}time{{else}}times{{end}}</span> Ticking this note dismisses all of them.</p>{{end}}
     <p class="muted">
       {{.Author}}{{if eq (print .Note.TokenKind) "agent"}} <span class="tag">through an agent</span>{{end}}, {{when .Note.CreatedAt}}
       {{range .Note.Tags}}<span class="tag">{{.}}</span> {{end}}
@@ -40,6 +44,13 @@
   </li>
   {{end}}
 </ul>
+{{if eq .Status "active"}}
+<form id="bulk" class="bulk" method="post" action="/web/projects/{{.Project.Slug}}/notes/dismiss">
+  <label for="bulk-reason">Dismiss the ticked notes</label>
+  <input id="bulk-reason" name="reason" placeholder="Why they are wrong or stale (optional)" maxlength="500">
+  <button class="quiet danger" type="submit">Dismiss ticked</button>
+</form>
+{{end}}
 {{else}}
 <p class="muted">No {{if ne .Status "all"}}{{.Status}} {{end}}notes.</p>
 {{end}}

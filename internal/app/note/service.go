@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/manab-pr/dolphin/internal/app/access"
@@ -102,24 +103,9 @@ func (s *Service) List(ctx context.Context, p domain.Principal, projectSlug stri
 // approver role.
 func (s *Service) Dismiss(ctx context.Context, p domain.Principal, projectSlug string, id domain.ID, reason string) (domain.Note, error) {
 	const action = "note.dismiss"
-	project, err := s.d.Access.AuthorizeProject(ctx, p, projectSlug, domain.RoleReader)
+	project, n, err := s.mayDismiss(ctx, p, projectSlug, id)
 	if err != nil {
 		return domain.Note{}, err
-	}
-	n, err := s.d.Notes.NoteByID(ctx, id)
-	if errors.Is(err, domain.ErrNotFound) || (err == nil && n.ProjectID != project.ID) {
-		return domain.Note{}, domain.NotFoundf(errmsg.NoteNotFound, id, project.Slug)
-	}
-	if err != nil {
-		return domain.Note{}, fmt.Errorf("read note: %w", err)
-	}
-	if n.AuthorID != p.UserID {
-		if !p.Human() {
-			return domain.Note{}, s.d.Access.Deny(ctx, p, action, &project.ID, "note", id.String(), access.ErrHumanOnly)
-		}
-		if _, err := s.d.Access.AuthorizeProject(ctx, p, projectSlug, domain.RoleApprover); err != nil {
-			return domain.Note{}, err
-		}
 	}
 	if len(reason) > domain.MaxRationaleLen {
 		return domain.Note{}, domain.Invalidf(errmsg.ReasonTooLong, domain.MaxRationaleLen)
@@ -140,4 +126,64 @@ func (s *Service) Dismiss(ctx context.Context, p domain.Principal, projectSlug s
 	n.Status, n.StatusChangedBy, n.StatusChangedAt = domain.NoteDismissed, &p.UserID, &now
 	s.d.Changed()
 	return n, nil
+}
+
+// mayDismiss finds a note of the project and checks that the caller may
+// dismiss it: its author, or a human with the approver role.
+func (s *Service) mayDismiss(ctx context.Context, p domain.Principal, projectSlug string, id domain.ID) (domain.Project, domain.Note, error) {
+	const action = "note.dismiss"
+	project, err := s.d.Access.AuthorizeProject(ctx, p, projectSlug, domain.RoleReader)
+	if err != nil {
+		return domain.Project{}, domain.Note{}, err
+	}
+	n, err := s.d.Notes.NoteByID(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) || (err == nil && n.ProjectID != project.ID) {
+		return domain.Project{}, domain.Note{}, domain.NotFoundf(errmsg.NoteNotFound, id, project.Slug)
+	}
+	if err != nil {
+		return domain.Project{}, domain.Note{}, fmt.Errorf("read note: %w", err)
+	}
+	if n.AuthorID != p.UserID {
+		if !p.Human() {
+			return domain.Project{}, domain.Note{}, s.d.Access.Deny(ctx, p, action, &project.ID, "note", id.String(), access.ErrHumanOnly)
+		}
+		if _, err := s.d.Access.AuthorizeProject(ctx, p, projectSlug, domain.RoleApprover); err != nil {
+			return domain.Project{}, domain.Note{}, err
+		}
+	}
+	return project, n, nil
+}
+
+// MaxDismissMany is the most notes one call dismisses.
+const MaxDismissMany = 200
+
+// DismissMany dismisses several notes with one reason, by the rules of
+// Dismiss for each, and returns how many it dismissed. It first checks
+// every note, and dismisses none if the caller may not dismiss one of them
+// or one is not in the project. Notes that are no longer active are left
+// as they are and not counted: the list the caller chose from may be old.
+func (s *Service) DismissMany(ctx context.Context, p domain.Principal, projectSlug string, ids []domain.ID, reason string) (int, error) {
+	ids = slices.Compact(slices.SortedFunc(slices.Values(ids), domain.ID.Compare))
+	if len(ids) == 0 {
+		return 0, domain.Invalidf(errmsg.NoNotesGiven)
+	}
+	if len(ids) > MaxDismissMany {
+		return 0, domain.Invalidf(errmsg.TooManyNotes, MaxDismissMany)
+	}
+	var active []domain.ID
+	for _, id := range ids {
+		_, n, err := s.mayDismiss(ctx, p, projectSlug, id)
+		if err != nil {
+			return 0, err
+		}
+		if n.Status == domain.NoteActive {
+			active = append(active, id)
+		}
+	}
+	for i, id := range active {
+		if _, err := s.Dismiss(ctx, p, projectSlug, id, reason); err != nil {
+			return i, err
+		}
+	}
+	return len(active), nil
 }

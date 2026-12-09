@@ -305,3 +305,24 @@ func (s *server) handleUsage(w http.ResponseWriter, r *http.Request, p domain.Pr
 	s.writeJSON(w, http.StatusOK, out)
 	return nil
 }
+
+func (s *server) handleDismissNotes(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
+	var req dto.DismissNotesRequest
+	if err := readJSON(w, r, &req); err != nil {
+		return err
+	}
+	ids := make([]domain.ID, 0, len(req.IDs))
+	for _, raw := range req.IDs {
+		id, err := domain.ParseID(raw)
+		if err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	n, err := s.notes.DismissMany(r.Context(), p, r.PathValue("project"), ids, req.Reason)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, dto.DismissedNotes{Dismissed: n})
+	return nil
+}
