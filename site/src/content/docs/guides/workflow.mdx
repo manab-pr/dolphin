@@ -63,6 +63,22 @@ You can dismiss your own notes; approvers can dismiss anyone's.
 
 Propose a document from it: an agent's `propose_change` with `from_note`, or ask your agent to. When the proposal is approved, the note is marked promoted and agents see only the approved document.
 
+## Bringing in what you already have
+
+A project starts empty, and most teams already have the knowledge in their repositories. `dolphin import` proposes those files as documents, one proposal per file, so an approver still decides what becomes canonical.
+
+```sh
+dolphin import CLAUDE.md docs/ -p backend --dry-run   # see what it would propose
+dolphin import CLAUDE.md docs/ -p backend
+```
+
+- **What it takes.** In a directory: Markdown files (`.md`, `.markdown`, `.mdx`, `.mdc`) and agent instruction files such as `CLAUDE.md`, `AGENTS.md`, `.cursorrules` and `.cursor/rules`. It leaves out dependencies and build output (`node_modules`, `vendor`, `dist` and the like), hidden directories, changelogs and licences, and it does not follow links. A file you name yourself is always taken.
+- **What each becomes.** The document's path follows the file's, in lower case. The title is the file's `title`, else its first heading, else its name. The type is a guess from the path (`adr` → decision, `runbooks` → runbook, `architecture` → architecture, agent instructions → convention, the rest reference); `--type` sets it for all, and the approver can still say no. `--prefix` puts everything under a directory, and `--tags` tags it. A YAML block at the top of a file is read for the title and left out of the document.
+- **Running it again.** A file the project already has is left alone. A file that changed since becomes a proposal to update the document. A file whose proposal still waits is not proposed twice.
+- **Limits.** 200 files a run and 256 KiB a document. A long `CLAUDE.md` comes in as one document; splitting it is yours to do.
+
+Look at `--dry-run` first. What you import is shared with everyone in the project, and the hub does not look for passwords or keys in it.
+
 ## Reading what is there
 
 ```sh
