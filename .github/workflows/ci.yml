@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Weekly too: a new advisory can affect code that did not change.
+  schedule:
+    - cron: "17 5 * * 1"
 
 permissions:
   contents: read
@@ -38,6 +41,18 @@ jobs:
       # Includes the dependency-rule test in internal/archtest.
       - name: Test
         run: go test -race -count=1 ./...
+
+  # Fails when the code reaches a known vulnerability in the Go toolchain
+  # or a dependency.
+  vulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
   helm:
     runs-on: ubuntu-latest

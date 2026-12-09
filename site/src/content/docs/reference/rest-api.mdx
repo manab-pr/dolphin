@@ -105,7 +105,7 @@ A **Project** is `{"id", "slug", "name", "allow_self_approval", "created_at"}`. 
 
 | Endpoint | Who | Does |
 |---|---|---|
-| `GET /v1/tokens` | anyone | Your tokens; `?user=<id>` someone else's, for an org admin |
+| `GET /v1/tokens` | human token | Your tokens; `?user=<id>` someone else's, for an org admin |
 | `POST /v1/tokens` | human token | Issue a token; `201` with its `secret`, shown once |
 | `DELETE /v1/tokens/{token}` | human token | Revoke one of yours, or any in the org as an org admin; `204` |
 
@@ -146,7 +146,7 @@ Org admins only. The newest events first; `limit` (default 50, at most 200) and 
 | `GET /v1/projects/{project}/documents/{document}/history` | reader | The approved proposals that changed it, oldest first |
 
 - The list takes `type`, `tag` and `pinned=true`.
-- `{document}` is an id, or a path ending in `.md` with its slashes escaped (`runbooks%2Fdeploy.md`). Add `?revision=<commit>` to read an older version.
+- `{document}` is an id, or a path ending in `.md` with its slashes escaped (`runbooks%2Fdeploy.md`). Add `?revision=<commit>` to read an older version, from a revision made since the project was created.
 - A **Document** is `{"id", "project", "path", "title", "type", "owner", "tags", "pinned", "version", "body"}`. Reading one returns `{"document", "revision", "citation"}`.
 
 ## Search and context
@@ -190,7 +190,7 @@ A **Note** is `{"id", "text", "tags", "status", "author_id", "author", "via", "l
 | `GET /v1/proposals/{proposal}` | reader | One proposal, with the people and the diff |
 | `POST /v1/proposals/{proposal}/approve` | approver, human token | Approve: `{"note"}` |
 | `POST /v1/proposals/{proposal}/reject` | approver, human token | Reject: `{"reason"}`, required |
-| `POST /v1/proposals/{proposal}/withdraw` | the proposer | Withdraw a pending one |
+| `POST /v1/proposals/{proposal}/withdraw` | the proposer | Withdraw a pending one. An agent token withdraws only what it proposed itself. |
 
 A proposal takes the same fields as the [`propose_change`](../mcp/#propose_change) tool: `action`, `document_id`, `base_version`, `path`, `title`, `type`, `owner`, `tags`, `pinned`, `body`, `rationale`, `from_note`.
 

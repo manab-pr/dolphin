@@ -217,6 +217,7 @@ func wire(cfg Config, log *slog.Logger, st storage) *App {
 		SSOPolicy: access.SSOPolicy{
 			OrgSlug: cfg.OIDC.Org, AllowedDomains: cfg.OIDC.AllowedDomains, TrustUnverifiedEmail: cfg.OIDC.TrustEmail,
 		},
+		MaxTokenTTL: time.Duration(cfg.MaxTokenDays) * 24 * time.Hour,
 	})
 	a := &App{cfg: cfg, log: log, db: st.db, locker: st.locker, closeDB: st.close, notifier: st.notifier, Access: acc}
 	// The interface must stay nil, not a nil *webhook.Notifier.

@@ -707,3 +707,75 @@ func TestDeleteProject(t *testing.T) {
 		t.Errorf("delete web: %v", err)
 	}
 }
+
+// An agent may take back what it proposed, but not what its person or
+// their other agents proposed.
+func TestAgentsWithdrawOnlyTheirOwnProposals(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	dev, err := e.access.Whoami(ctx, e.dev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue := func(kind domain.TokenKind, label string) domain.Principal {
+		_, secret, err := e.access.IssueToken(ctx, e.admin, access.IssueTokenInput{UserID: dev.ID, Kind: kind, Label: label})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.auth(secret)
+	}
+	human, other := issue(domain.TokenHuman, "laptop"), issue(domain.TokenAgent, "other agent")
+
+	byHuman := e.propose(human, createInput("decisions/a.md", "A", "A."))
+	_, err = e.knowledge.Withdraw(ctx, other, byHuman.ID)
+	wantErr(t, err, domain.ErrForbidden)
+
+	byAgent := e.propose(e.dev, createInput("decisions/b.md", "B", "B."))
+	_, err = e.knowledge.Withdraw(ctx, other, byAgent.ID)
+	wantErr(t, err, domain.ErrForbidden)
+	if _, err := e.knowledge.Withdraw(ctx, e.dev, byAgent.ID); err != nil {
+		t.Errorf("an agent could not withdraw its own proposal: %v", err)
+	}
+	if _, err := e.knowledge.Withdraw(ctx, human, byHuman.ID); err != nil {
+		t.Errorf("a person could not withdraw their proposal: %v", err)
+	}
+}
+
+// A project that reuses a deleted project's slug must not serve the old
+// project's documents from the history.
+func TestOldRevisionsOfADeletedProjectAreNotServed(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	old := e.approve(e.propose(e.dev, createInput("decisions/secret.md", "Secret", "The old project's secret.")))
+	ref := knowledge.DocumentRef{Path: "decisions/secret.md"}
+	if _, err := e.knowledge.GetDocument(ctx, e.admin, "core", ref, old.CommitRevision); err != nil {
+		t.Fatalf("a revision of the project itself: %v", err)
+	}
+
+	if _, err := e.knowledge.DeleteProject(ctx, e.admin, "core"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.access.CreateProject(ctx, e.admin, access.CreateProjectInput{Slug: "core", Name: "Core again", AllowSelfApproval: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.knowledge.GetDocument(ctx, e.admin, "core", ref, old.CommitRevision)
+	wantErr(t, err, domain.ErrNotFound)
+
+	// The new project's own revisions are served.
+	in := createInput("decisions/new.md", "New", "The new project's.")
+	in.Project = "core"
+	prop, err := e.knowledge.Propose(ctx, e.admin, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved, err := e.knowledge.Approve(ctx, e.admin, prop.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.knowledge.GetDocument(ctx, e.admin, "core", knowledge.DocumentRef{Path: "decisions/new.md"}, approved.CommitRevision); err != nil {
+		t.Errorf("a revision of the new project: %v", err)
+	}
+	// A hash that is no revision at all.
+	_, err = e.knowledge.GetDocument(ctx, e.admin, "core", ref, strings.Repeat("0", 40))
+	wantErr(t, err, domain.ErrNotFound)
+}

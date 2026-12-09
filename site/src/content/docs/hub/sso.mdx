@@ -41,7 +41,7 @@ The hub reads the provider's settings the first time someone signs in, so it sta
 
 The hub uses the authorization code flow with PKCE and a nonce, and checks the ID token's signature, issuer, audience and expiry. A sign-in must finish within 10 minutes, in the browser that started it, which a short-lived cookie proves; nobody can sign someone else in to their own account.
 
-For `dolphin login --sso`, the CLI listens on `127.0.0.1` on a random port, and the hub sends the browser there with a one-time sign-in code and the state the CLI chose. The CLI trades the code for a token valid for `--days` (90 by default). The web page gets a 12-hour session, as with `dolphin web`.
+For `dolphin login --sso`, the CLI listens on `127.0.0.1` on a random port, and the hub offers the browser a one-time sign-in code for it, with the state the CLI chose. The browser first shows a page asking whether you ran the command, and goes on only when you press Continue: a link that someone else made cannot sign their command line in as you. The CLI trades the code for a token valid for `--days` (90 by default). The web page gets a 12-hour session, as with `dolphin web`.
 
 <Aside type="caution">
 Removing someone at the provider stops new sign-ins, but tokens they already have stay valid until they expire: 90 days for a CLI login, 12 hours for the web page, and their agents' tokens too. To cut someone off at once, [disable them](../../guides/admin/#when-someone-leaves) on the hub as well.

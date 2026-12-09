@@ -2,8 +2,10 @@ package web_test
 
 import (
 	"context"
+	"html"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -129,10 +131,19 @@ func TestSSOForTheCLI(t *testing.T) {
 	cliState := strings.Repeat("s", 32)
 	state, cookie := e.startSSO("cli_port=49152&cli_state=" + cliState)
 	res := e.callback("state="+state+"&code=good", cookie)
-	want(t, res, http.StatusSeeOther)
-	loc, err := url.Parse(res.header.Get("Location"))
+	// The code is offered on a page the person must confirm, never by a
+	// redirect: a link someone else made must not sign them in unasked.
+	want(t, res, http.StatusOK)
+	if res.header.Get("Location") != "" {
+		t.Fatalf("the callback redirected to %q without asking", res.header.Get("Location"))
+	}
+	m := regexp.MustCompile(`href="(http://127\.0\.0\.1:[^"]+)"`).FindStringSubmatch(res.body)
+	if m == nil || !strings.Contains(res.body, "Continue only if you ran that command yourself") {
+		t.Fatalf("no confirmation page: %s", res.body)
+	}
+	loc, err := url.Parse(html.UnescapeString(m[1]))
 	if err != nil || loc.Scheme != "http" || loc.Host != "127.0.0.1:49152" || loc.Path != "/callback" || loc.Query().Get("state") != cliState {
-		t.Fatalf("Location = %q", res.header.Get("Location"))
+		t.Fatalf("link = %q", m[1])
 	}
 	if res.cookie != nil {
 		t.Fatal("the CLI's sign-in started a web session")

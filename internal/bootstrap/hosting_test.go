@@ -96,3 +96,18 @@ func TestTrustedProxies(t *testing.T) {
 		t.Error("a name was accepted")
 	}
 }
+
+func TestMaxTokenDays(t *testing.T) {
+	cfg, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_MAX_TOKEN_DAYS": " 90 "}))
+	if err != nil || cfg.MaxTokenDays != 90 {
+		t.Fatalf("MaxTokenDays = %d, %v", cfg.MaxTokenDays, err)
+	}
+	if cfg, err := bootstrap.LoadConfig(env(nil)); err != nil || cfg.MaxTokenDays != 0 {
+		t.Errorf("unset: MaxTokenDays = %d, %v", cfg.MaxTokenDays, err)
+	}
+	for _, bad := range []string{"-1", "ninety", "3651", "1.5"} {
+		if _, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_MAX_TOKEN_DAYS": bad})); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+}

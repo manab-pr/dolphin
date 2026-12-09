@@ -147,6 +147,8 @@ type Principal struct {
 	TokenKind TokenKind
 	// TokenProjectID, when set, limits the caller to one project.
 	TokenProjectID *ID
+	// TokenExpiresAt is when the caller's token stops working, if ever.
+	TokenExpiresAt *time.Time
 	Label          string
 }
 
@@ -225,6 +227,10 @@ type SignInCode struct {
 	UserID    ID
 	OrgID     ID
 	ExpiresAt time.Time
+	// TokenNotAfter, when set, is the latest the token it is traded for
+	// may expire: when the token that made the code does. A short-lived
+	// token, such as a web session, then cannot make itself a long one.
+	TokenNotAfter *time.Time
 }
 
 // Identity is who a single sign-on provider says signed in.

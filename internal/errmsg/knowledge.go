@@ -45,4 +45,6 @@ const (
 	SelfApproval      = "you proposed this change; another approver must review it"
 	RejectNeedsReason = "a rejection needs a reason"
 	ProposerOnly      = "only the proposer can withdraw a proposal"
+	// WithdrawOtherToken: an agent token tried to withdraw a proposal it did not make.
+	WithdrawOtherToken = "an agent can withdraw only a proposal it made itself; use your own human token"
 )

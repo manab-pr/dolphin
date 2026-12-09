@@ -15,7 +15,7 @@ Set `DOLPHIN_PUBLIC_URL` to the address people reach the hub at, such as `https:
 
 ## Signing in
 
-- **With `dolphin web`.** The CLI asks the hub for a sign-in code with your own human token and opens the page with it. The code works once, for two minutes, and is kept only in the hub's memory; a restart forgets it. Agent tokens and tokens limited to one project cannot make one.
+- **With `dolphin web`.** The CLI asks the hub for a sign-in code with your own human token and opens the page with it. The code works once, for two minutes, and is kept only in the hub's memory; a restart forgets it. Agent tokens and tokens limited to one project cannot make one. A token got with such a code expires no later than the token that made the code, so a 12-hour session cannot make itself a longer one.
 - **With single sign-on.** If the hub has [single sign-on](../sso/), the sign-in page shows **Sign in with single sign-on**.
 - **With an invite code.** The sign-in form also takes an invite code, so someone can start reviewing without installing the CLI.
 

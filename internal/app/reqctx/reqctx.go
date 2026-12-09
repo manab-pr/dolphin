@@ -15,3 +15,19 @@ func RequestID(ctx context.Context) string {
 	id, _ := ctx.Value(requestIDKey{}).(string)
 	return id
 }
+
+type authenticatedKey struct{}
+
+// WithAuthenticated returns a context that calls fn when the request's
+// credential turns out to be a real one. The rate limiter uses it to learn
+// which credentials deserve an allowance of their own.
+func WithAuthenticated(ctx context.Context, fn func()) context.Context {
+	return context.WithValue(ctx, authenticatedKey{}, fn)
+}
+
+// Authenticated reports that the request's credential was accepted.
+func Authenticated(ctx context.Context) {
+	if fn, ok := ctx.Value(authenticatedKey{}).(func()); ok {
+		fn()
+	}
+}

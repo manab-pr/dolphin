@@ -208,12 +208,9 @@ func (s *Service) RedeemInvite(ctx context.Context, in LoginInput) (RedeemResult
 	if err := domain.ValidateName("label", in.Label); err != nil {
 		return RedeemResult{}, err
 	}
-	ttl := in.TTL
-	if ttl == 0 {
-		ttl = DefaultLoginTTL
-	}
-	if ttl < 0 {
-		return RedeemResult{}, domain.Invalidf(errmsg.TokenLifetimeNegative)
+	ttl, err := s.tokenTTL(in.TTL, DefaultLoginTTL)
+	if err != nil {
+		return RedeemResult{}, err
 	}
 	invite, err := s.d.Invites.InviteByHash(ctx, domain.HashTokenSecret(code))
 	if errors.Is(err, domain.ErrNotFound) {

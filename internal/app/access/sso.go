@@ -108,7 +108,7 @@ func (s *Service) FinishSSO(ctx context.Context, attempt SSOAttempt, code string
 		return "", domain.Forbiddenf(errmsg.SSOUserDisabled, email)
 	}
 
-	signIn, _, err := s.issueSignInCode(user.ID, org.ID)
+	signIn, _, err := s.issueSignInCode(user.ID, org.ID, nil)
 	if err != nil {
 		return "", err
 	}

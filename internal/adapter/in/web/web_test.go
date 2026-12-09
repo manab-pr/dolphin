@@ -408,6 +408,12 @@ func TestHeadersAndMissingPages(t *testing.T) {
 	if strings.Contains(res.body, "<script") {
 		t.Error("the page has a script")
 	}
+	if got := res.header.Get("Strict-Transport-Security"); got != "" {
+		t.Errorf("Strict-Transport-Security over plain HTTP = %q", got)
+	}
+	if got := newEnv(t, true).do("GET", "/web/signin", "", nil).header.Get("Strict-Transport-Security"); got != "max-age=31536000" {
+		t.Errorf("Strict-Transport-Security over HTTPS = %q", got)
+	}
 
 	res = e.do("GET", "/web/static/style.css", "", nil)
 	want(t, res, http.StatusOK)

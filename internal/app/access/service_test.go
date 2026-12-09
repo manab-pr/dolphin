@@ -3,6 +3,7 @@ package access_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -444,5 +445,43 @@ func TestActionIsUndoneWhenItCannotBeAudited(t *testing.T) {
 	}
 	if len(projects) != 0 {
 		t.Errorf("projects = %+v, want none: the unaudited create must be rolled back", projects)
+	}
+}
+
+// A refused request is audited with what the caller sent, before anyone
+// checked it: it must be kept short and free of hidden characters.
+func TestAuditTargetIsBounded(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	e.project("core")
+	agent := e.user("dev@acme.test", domain.TokenAgent, "core")
+
+	huge := strings.Repeat("A", 1<<20) + "\x1b[2J"
+	_, _, err := e.svc.IssueToken(ctx, agent, access.IssueTokenInput{Kind: domain.TokenAgent, Label: huge})
+	wantErr(t, err, domain.ErrForbidden)
+	if got := e.lastAudit(); got.Action != "token.issue" || len(got.TargetID) > 210 {
+		t.Errorf("audit %s kept %d bytes of what the caller sent", got.Action, len(got.TargetID))
+	}
+	_, err = e.svc.CreateUser(ctx, agent, access.CreateUserInput{Email: "a\x1b[2Jb\u202e@acme.test", Name: "x"})
+	wantErr(t, err, domain.ErrForbidden)
+	if got := e.lastAudit(); strings.ContainsAny(got.TargetID, "\x1b\u202e") {
+		t.Errorf("audit target holds hidden characters: %q", got.TargetID)
+	}
+}
+
+// An agent token must not learn its person's other tokens.
+func TestListingTokensNeedsAHumanToken(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	e.project("core")
+	agent := e.user("dev@acme.test", domain.TokenAgent, "core")
+	_, err := e.svc.ListUserTokens(ctx, agent, agent.UserID)
+	wantErr(t, err, domain.ErrForbidden)
+	if got := e.lastAudit(); got.Action != "token.list" || got.Outcome != domain.AuditDenied {
+		t.Errorf("audit = %+v", got)
+	}
+	human := e.user("lead@acme.test", domain.TokenHuman, "")
+	if tokens, err := e.svc.ListUserTokens(ctx, human, human.UserID); err != nil || len(tokens) != 1 {
+		t.Errorf("a human's own tokens = %d, %v", len(tokens), err)
 	}
 }
