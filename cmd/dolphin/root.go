@@ -123,7 +123,7 @@ hub, every command works on this machine's local store.`,
 		&cobra.Group{ID: groupSetup, Title: "Setup:"},
 	)
 	root.AddCommand(
-		a.docsCmd(), a.docCmd(), a.pushCmd(), a.rmCmd(), a.searchCmd(),
+		a.docsCmd(), a.docCmd(), a.pushCmd(), a.importCmd(), a.rmCmd(), a.searchCmd(),
 		a.proposalsCmd(), a.reviewCmd(), a.approveCmd(), a.rejectCmd(), a.withdrawCmd(), a.webCmd(), a.reportCmd(),
 		a.notesCmd(), a.noteCmd(), a.dismissCmd(),
 		a.whoamiCmd(), a.projectsCmd(), a.tokenCmd(),

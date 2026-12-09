@@ -51,6 +51,32 @@ dolphin docs [flags]
 | `--tag` | string |  | only this tag |
 | `--type` | string |  | only this type: architecture, decision, convention, runbook or reference |
 
+### dolphin import
+
+Propose existing Markdown files as documents: CLAUDE.md, AGENTS.md, Cursor rules, ADRs, a docs folder. Each file becomes one proposal, so an approver still decides what becomes canonical.
+
+In a directory, import takes Markdown files (.md, .markdown, .mdx, .mdc) and the agent instruction files it knows, and leaves out dependencies, build output, hidden directories, changelogs and licences. A file you name is always taken. The document's path follows the file's, its title is the first heading, and its type is a guess from the path that --type overrides.
+
+Run it again at any time: a file the project already has is left alone, a file that changed becomes a proposal to update the document, and a file still waiting for review is not proposed twice. Look at --dry-run first: what you import is shared with the project.
+
+```sh
+dolphin import <file-or-directory>... [flags]
+```
+
+Examples:
+
+```sh
+dolphin import CLAUDE.md docs/ --dry-run
+dolphin import docs/adr --type decision --prefix backend --tags adr
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--dry-run` | bool |  | show what would be proposed and send nothing |
+| `--prefix` | string |  | put the documents under this directory in the project, such as backend |
+| `--tags` | stringSlice |  | comma-separated tags for every document |
+| `--type` | string |  | give every document this type instead of guessing: architecture, decision, convention, runbook or reference |
+
 ### dolphin push
 
 Propose a Markdown file as a new approved document, or with --id as the next version of an existing one. Nothing changes until an approver approves.

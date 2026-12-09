@@ -73,3 +73,18 @@ const (
 	// EmbeddingsCheckFailed: the URL, the error.
 	EmbeddingsCheckFailed = "the embeddings API at %s did not work, so nothing was saved: %v"
 )
+
+// dolphin import.
+const (
+	ImportNothing = "found no Markdown or agent instruction files there"
+	// ImportTooMany: the number found, the most one run takes.
+	ImportTooMany = "found %d files, more than the %d one run takes; import a directory at a time"
+	// ImportSomeRefused: how many.
+	ImportSomeRefused = "%d files were refused; see the reasons above"
+	// ImportSamePath: the other file.
+	ImportSamePath = "comes to the same document as %s"
+	// ImportTooLarge: the file's size and the limit, in KiB.
+	ImportTooLarge = "is %d KiB, over the %d KiB a document may be; split it"
+	ImportNotText  = "is not UTF-8 text"
+	ImportEmpty    = "is empty"
+)
