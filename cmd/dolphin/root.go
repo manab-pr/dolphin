@@ -129,7 +129,7 @@ hub, every command works on this machine's local store.`,
 		a.notesCmd(), a.noteCmd(), a.dismissCmd(),
 		a.whoamiCmd(), a.projectsCmd(), a.tokenCmd(),
 		a.usersCmd(), a.invitesCmd(), a.projectCmd(),
-		a.loginCmd(), a.logoutCmd(), a.initCmd(), a.connectCmd(), a.disconnectCmd(), a.migrateCmd(), a.doctorCmd(), a.mcpCmd(), a.embeddingsCmd(), a.hubCmd(),
+		a.loginCmd(), a.logoutCmd(), a.initCmd(), a.connectCmd(), a.disconnectCmd(), a.migrateCmd(), a.doctorCmd(), a.mcpCmd(), a.embeddingsCmd(), a.hubCmd(), a.hookCmd(),
 	)
 	return root, a
 }
@@ -143,7 +143,7 @@ func localOnly(cmd *cobra.Command) bool {
 		return true
 	}
 	switch cmd.Name() {
-	case "init", "mcp", "login", "logout", "doctor":
+	case "init", "mcp", "login", "logout", "doctor", "session-start":
 		return true
 	}
 	return false
