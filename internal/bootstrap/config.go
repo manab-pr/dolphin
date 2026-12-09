@@ -230,7 +230,17 @@ type NotifyConfig struct {
 	WebhookURL string
 	// Format is the body the webhook takes: slack, discord, teams or json.
 	Format webhook.Format
+	// DigestHours, when not zero, is how often a digest of what waits is
+	// sent, and DigestNoteDays how old a note must be to count in it.
+	DigestHours    int
+	DigestNoteDays int
 }
+
+const (
+	maxDigestHours        = 7 * 24
+	defaultDigestNoteDays = 14
+	maxDigestNoteDays     = 365
+)
 
 // Enabled reports whether notices are on.
 func (n NotifyConfig) Enabled() bool { return n.WebhookURL != "" }
@@ -239,11 +249,30 @@ func (n NotifyConfig) Enabled() bool { return n.WebhookURL != "" }
 func loadNotify(getenv func(string) string) (NotifyConfig, error) {
 	raw := strings.TrimSpace(getenv("DOLPHIN_NOTIFY_WEBHOOK_URL"))
 	format := strings.ToLower(strings.TrimSpace(getenv("DOLPHIN_NOTIFY_WEBHOOK_FORMAT")))
+	digest, noteDays := strings.TrimSpace(getenv("DOLPHIN_NOTIFY_DIGEST_HOURS")), strings.TrimSpace(getenv("DOLPHIN_NOTIFY_DIGEST_NOTE_DAYS"))
 	if raw == "" {
 		if format != "" {
 			return NotifyConfig{}, errors.New(errmsg.NotifyFormatWithoutURL)
 		}
+		if digest != "" && digest != "0" {
+			return NotifyConfig{}, errors.New(errmsg.NotifyDigestWithoutURL)
+		}
 		return NotifyConfig{}, nil
+	}
+	cfg := NotifyConfig{DigestNoteDays: defaultDigestNoteDays}
+	if digest != "" {
+		v, err := strconv.Atoi(digest)
+		if err != nil || v < 0 || v > maxDigestHours {
+			return NotifyConfig{}, fmt.Errorf(errmsg.NotifyDigestHoursInvalid, maxDigestHours, digest)
+		}
+		cfg.DigestHours = v
+	}
+	if noteDays != "" {
+		v, err := strconv.Atoi(noteDays)
+		if err != nil || v < 1 || v > maxDigestNoteDays {
+			return NotifyConfig{}, fmt.Errorf(errmsg.NotifyDigestNoteDaysInvalid, maxDigestNoteDays, noteDays)
+		}
+		cfg.DigestNoteDays = v
 	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
@@ -254,7 +283,8 @@ func loadNotify(getenv func(string) string) (NotifyConfig, error) {
 	if !ok {
 		return NotifyConfig{}, fmt.Errorf(errmsg.NotifyFormatInvalid, format)
 	}
-	return NotifyConfig{WebhookURL: raw, Format: f}, nil
+	cfg.WebhookURL, cfg.Format = raw, f
+	return cfg, nil
 }
 
 // EmbeddingsConfig locates an OpenAI-compatible embeddings API.

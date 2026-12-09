@@ -25,6 +25,26 @@ An example:
 
 A notice names the person, the document, the project and the reason, quoted up to 300 characters. It ends with a link to the proposal on the [web page](../web/) when `DOLPHIN_PUBLIC_URL` is set, or else with `dolphin review <id>`.
 
+## A digest of what waits
+
+A notice at every event is easy to miss, and nothing says that a proposal has waited a week or that notes pile up. Set `DOLPHIN_NOTIFY_DIGEST_HOURS` and the hub also posts, that often, what is waiting:
+
+> Waiting in dolphin: 3 proposals wait for review, and 13 notes older than 14 days are neither a document nor dismissed.
+> core: 3 proposals, the oldest since 2026-03-02; 1 old note
+> web: 12 old notes
+> Review them: https://hub.acme.com/web/
+
+| Setting | Default | |
+| --- | --- | --- |
+| `DOLPHIN_NOTIFY_DIGEST_HOURS` | `0` (none) | How often, in hours: `24` for daily, `168` for weekly |
+| `DOLPHIN_NOTIFY_DIGEST_NOTE_DAYS` | `14` | How old an active note must be to count |
+
+- Projects where nothing waits are left out, and when nothing waits anywhere, nothing is posted.
+- The projects where a proposal has waited longest come first. At most 20 are named.
+- It gives counts and dates, and nothing of what the proposals and notes say.
+- The first digest goes out one interval after the hub starts, and the interval starts again at every restart. A hub restarted more often than the interval posts none; a daily digest does not arrive at a fixed hour.
+- A hub that runs several replicas posts one digest from each.
+
 ## Privacy and safety
 
 - The chat formats carry no email address and no document text; the `json` format carries email addresses.

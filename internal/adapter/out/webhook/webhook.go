@@ -80,10 +80,27 @@ type Notifier struct {
 
 	mu     sync.Mutex
 	closed bool
-	queue  chan port.ProposalEvent
+	queue  chan notice
 }
 
-var _ port.Notifier = (*Notifier)(nil)
+// notice is what waits to be sent: an event about a proposal, or a digest.
+type notice struct {
+	event  port.ProposalEvent
+	digest *port.Digest
+}
+
+// name says which notice a log line is about.
+func (n notice) name() string {
+	if n.digest != nil {
+		return "digest"
+	}
+	return string(n.event.Kind) + " " + n.event.Proposal.ID.String()
+}
+
+var (
+	_ port.Notifier     = (*Notifier)(nil)
+	_ port.DigestSender = (*Notifier)(nil)
+)
 
 // New starts a notifier. Call Close to send what is queued and stop.
 func New(cfg Config, log *slog.Logger) *Notifier {
@@ -103,14 +120,24 @@ func New(cfg Config, log *slog.Logger) *Notifier {
 	ctx, cancel := context.WithCancel(context.Background())
 	n := &Notifier{
 		cfg: cfg, host: host, http: &http.Client{Timeout: cfg.Timeout}, log: log.With("webhook", host),
-		ctx: ctx, cancel: cancel, done: make(chan struct{}), queue: make(chan port.ProposalEvent, cfg.QueueSize),
+		ctx: ctx, cancel: cancel, done: make(chan struct{}), queue: make(chan notice, cfg.QueueSize),
 	}
 	go n.run()
 	return n
 }
 
 // Notify queues a notice. When the queue is full, the notice is dropped.
-func (n *Notifier) Notify(e port.ProposalEvent) {
+func (n *Notifier) Notify(e port.ProposalEvent) { n.enqueue(notice{event: e}) }
+
+// SendDigest queues a digest of what waits. One with nothing in it is not
+// sent.
+func (n *Notifier) SendDigest(d port.Digest) {
+	if len(d.Projects) > 0 {
+		n.enqueue(notice{digest: &d})
+	}
+}
+
+func (n *Notifier) enqueue(e notice) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.closed {
@@ -119,7 +146,7 @@ func (n *Notifier) Notify(e port.ProposalEvent) {
 	select {
 	case n.queue <- e:
 	default:
-		n.log.Warn("notice dropped: too many waiting", "event", e.Kind, "proposal", e.Proposal.ID)
+		n.log.Warn("notice dropped: too many waiting", "notice", e.name())
 	}
 }
 
@@ -145,7 +172,7 @@ func (n *Notifier) run() {
 	defer close(n.done)
 	for e := range n.queue {
 		if n.ctx.Err() != nil {
-			n.log.Warn("notice dropped: shutting down", "event", e.Kind, "proposal", e.Proposal.ID)
+			n.log.Warn("notice dropped: shutting down", "notice", e.name())
 			continue
 		}
 		n.send(e)
@@ -153,10 +180,16 @@ func (n *Notifier) run() {
 }
 
 // send posts one notice, retrying failures that may pass.
-func (n *Notifier) send(e port.ProposalEvent) {
-	body, err := render(n.cfg.Format, e, n.cfg.PublicURL)
+func (n *Notifier) send(e notice) {
+	var body []byte
+	var err error
+	if e.digest != nil {
+		body, err = renderDigest(n.cfg.Format, *e.digest, n.cfg.PublicURL)
+	} else {
+		body, err = render(n.cfg.Format, e.event, n.cfg.PublicURL)
+	}
 	if err != nil {
-		n.log.Error("notice not sent", "event", e.Kind, "proposal", e.Proposal.ID, "error", err)
+		n.log.Error("notice not sent", "notice", e.name(), "error", err)
 		return
 	}
 	for attempt := 0; ; attempt++ {
@@ -165,13 +198,13 @@ func (n *Notifier) send(e port.ProposalEvent) {
 			return
 		}
 		if !retry || attempt == len(n.cfg.Backoff) {
-			n.log.Warn("notice not sent", "event", e.Kind, "proposal", e.Proposal.ID, "attempts", attempt+1, "error", err)
+			n.log.Warn("notice not sent", "notice", e.name(), "attempts", attempt+1, "error", err)
 			return
 		}
 		select {
 		case <-time.After(n.cfg.Backoff[attempt]):
 		case <-n.ctx.Done():
-			n.log.Warn("notice not sent: shutting down", "event", e.Kind, "proposal", e.Proposal.ID, "error", err)
+			n.log.Warn("notice not sent: shutting down", "notice", e.name(), "error", err)
 			return
 		}
 	}
@@ -214,6 +247,39 @@ const maxExcerpt = 300
 // render builds the request body for a format.
 func render(f Format, e port.ProposalEvent, publicURL string) ([]byte, error) {
 	lines := message(e, publicURL)
+	if f == FormatJSON {
+		body := eventBody(e, strings.Join(lines, "\n"))
+		if publicURL != "" {
+			body.URL = proposalURL(publicURL, e.Proposal.ID)
+		}
+		return json.Marshal(body)
+	}
+	return renderLines(f, lines)
+}
+
+// renderDigest builds the request body of a digest.
+func renderDigest(f Format, d port.Digest, publicURL string) ([]byte, error) {
+	lines := digestMessage(d, publicURL)
+	if f == FormatJSON {
+		body := digestEvent{Event: "digest", Text: strings.Join(lines, "\n"), NoteAgeDays: int(d.NoteAge / (24 * time.Hour))}
+		if publicURL != "" {
+			body.URL = publicURL + "/web/"
+		}
+		for _, p := range d.Projects {
+			item := digestProject{Project: p.Project, Proposals: p.Proposals, Notes: p.Notes, More: p.More}
+			if p.Proposals > 0 {
+				item.OldestProposalAt = &p.OldestProposal
+			}
+			body.Projects = append(body.Projects, item)
+		}
+		return json.Marshal(body)
+	}
+	return renderLines(f, lines)
+}
+
+// renderLines builds a chat message from lines of plain text, the first
+// of which is the summary.
+func renderLines(f Format, lines []string) ([]byte, error) {
 	switch f {
 	case FormatSlack:
 		escaped := make([]string, len(lines))
@@ -235,14 +301,80 @@ func render(f Format, e port.ProposalEvent, publicURL string) ([]byte, error) {
 				Schema: "http://adaptivecards.io/schemas/adaptive-card.json", Type: "AdaptiveCard", Version: "1.4", Body: blocks,
 			},
 		}}})
-	case FormatJSON:
-		body := eventBody(e, strings.Join(lines, "\n"))
-		if publicURL != "" {
-			body.URL = proposalURL(publicURL, e.Proposal.ID)
-		}
-		return json.Marshal(body)
 	}
 	return nil, fmt.Errorf("unknown webhook format %q", f)
+}
+
+// maxDigestProjects bounds the projects a digest names, so that the
+// message stays within what chat services take.
+const maxDigestProjects = 20
+
+// digestMessage is the digest as lines of plain text: a summary, then a
+// line for each project.
+func digestMessage(d port.Digest, publicURL string) []string {
+	proposals, notes := 0, 0
+	for _, p := range d.Projects {
+		proposals += p.Proposals
+		notes += p.Notes
+	}
+	days := int(d.NoteAge / (24 * time.Hour))
+	var parts []string
+	if proposals > 0 {
+		parts = append(parts, count(proposals, "proposal waits", "proposals wait")+" for review")
+	}
+	if notes > 0 {
+		parts = append(parts, fmt.Sprintf("%s older than %d days %s neither a document nor dismissed",
+			count(notes, "note", "notes"), days, map[bool]string{true: "is", false: "are"}[notes == 1]))
+	}
+	lines := []string{"Waiting in dolphin: " + strings.Join(parts, ", and ") + "."}
+	for i, p := range d.Projects {
+		if i == maxDigestProjects {
+			lines = append(lines, fmt.Sprintf("And %d more projects.", len(d.Projects)-i))
+			break
+		}
+		var what []string
+		if p.Proposals > 0 {
+			what = append(what, fmt.Sprintf("%s, the oldest since %s", count(p.Proposals, "proposal", "proposals"), p.OldestProposal.UTC().Format(time.DateOnly)))
+		}
+		if p.Notes > 0 {
+			what = append(what, count(p.Notes, "old note", "old notes"))
+		}
+		more := ""
+		if p.More {
+			more = " (or more)"
+		}
+		lines = append(lines, fmt.Sprintf("%s: %s%s", p.Project, strings.Join(what, "; "), more))
+	}
+	if publicURL != "" {
+		return append(lines, "Review them: "+publicURL+"/web/")
+	}
+	return append(lines, "Review them: dolphin proposals -p <project>, and dolphin notes -p <project>")
+}
+
+// count says a number with the right word.
+func count(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+// digestEvent is the body of FormatJSON for a digest.
+type digestEvent struct {
+	Event       string          `json:"event"`
+	Text        string          `json:"text"`
+	NoteAgeDays int             `json:"note_age_days"`
+	Projects    []digestProject `json:"projects"`
+	// URL is the web page, when the hub knows its address.
+	URL string `json:"url,omitempty"`
+}
+
+type digestProject struct {
+	Project          string     `json:"project"`
+	Proposals        int        `json:"proposals"`
+	OldestProposalAt *time.Time `json:"oldest_proposal_at,omitzero"`
+	Notes            int        `json:"notes"`
+	More             bool       `json:"more,omitempty"`
 }
 
 // message is the notice as lines of plain text: a summary, then details.

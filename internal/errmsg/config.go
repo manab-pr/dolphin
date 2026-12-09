@@ -22,6 +22,11 @@ const (
 	PublicURLInvalid       = "DOLPHIN_PUBLIC_URL must be the hub's address, such as https://hub.acme.com, with no path; got %q"
 	NotifyURLInvalid       = "DOLPHIN_NOTIFY_WEBHOOK_URL must be an http(s) URL"
 	NotifyFormatWithoutURL = "DOLPHIN_NOTIFY_WEBHOOK_FORMAT is set but DOLPHIN_NOTIFY_WEBHOOK_URL is not"
+	NotifyDigestWithoutURL = "DOLPHIN_NOTIFY_DIGEST_HOURS is set but DOLPHIN_NOTIFY_WEBHOOK_URL is not"
+	// NotifyDigestHoursInvalid: the maximum, the raw value.
+	NotifyDigestHoursInvalid = "DOLPHIN_NOTIFY_DIGEST_HOURS must be a number of hours from 0 (no digest) to %d, got %q"
+	// NotifyDigestNoteDaysInvalid: the maximum, the raw value.
+	NotifyDigestNoteDaysInvalid = "DOLPHIN_NOTIFY_DIGEST_NOTE_DAYS must be a number of days from 1 to %d, got %q"
 	// NotifyFormatInvalid: the raw value.
 	NotifyFormatInvalid = "DOLPHIN_NOTIFY_WEBHOOK_FORMAT must be slack, discord, teams or json, got %q"
 	// OIDCIssuerInvalid: the raw value.

@@ -66,6 +66,9 @@ services:
       # Post notices about proposals to a chat webhook; empty keeps it off.
       DOLPHIN_NOTIFY_WEBHOOK_URL: ${DOLPHIN_NOTIFY_WEBHOOK_URL:-}
       DOLPHIN_NOTIFY_WEBHOOK_FORMAT: ${DOLPHIN_NOTIFY_WEBHOOK_FORMAT:-}
+      # A digest of what waits, every so many hours; empty means none.
+      DOLPHIN_NOTIFY_DIGEST_HOURS: ${DOLPHIN_NOTIFY_DIGEST_HOURS:-}
+      DOLPHIN_NOTIFY_DIGEST_NOTE_DAYS: ${DOLPHIN_NOTIFY_DIGEST_NOTE_DAYS:-}
       # Single sign-on with OpenID Connect; an empty issuer keeps it off.
       DOLPHIN_OIDC_ISSUER: ${DOLPHIN_OIDC_ISSUER:-}
       DOLPHIN_OIDC_CLIENT_ID: ${DOLPHIN_OIDC_CLIENT_ID:-}

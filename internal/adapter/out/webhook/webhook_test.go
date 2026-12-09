@@ -235,3 +235,90 @@ func TestParseFormat(t *testing.T) {
 		t.Error("email accepted")
 	}
 }
+
+func digest() port.Digest {
+	return port.Digest{NoteAge: 14 * 24 * time.Hour, Projects: []port.ProjectDigest{
+		{Project: "core", Proposals: 3, OldestProposal: time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC), Notes: 1},
+		{Project: "web", Notes: 12, More: true},
+	}}
+}
+
+func TestDigest(t *testing.T) {
+	n, r, _ := start(t, webhook.FormatSlack)
+	// Nothing waits: nothing is sent, and the next notice is the first.
+	n.SendDigest(port.Digest{NoteAge: time.Hour})
+	n.SendDigest(digest())
+	var body struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal([]byte(r.wait(t, 1)[0]), &body); err != nil {
+		t.Fatal(err)
+	}
+	want := "Waiting in dolphin: 3 proposals wait for review, and 13 notes older than 14 days are neither a document nor dismissed.\n" +
+		"core: 3 proposals, the oldest since 2026-03-02; 1 old note\n" +
+		"web: 12 old notes (or more)\n" +
+		"Review them: dolphin proposals -p &lt;project&gt;, and dolphin notes -p &lt;project&gt;"
+	if body.Text != want {
+		t.Errorf("text =\n%s\nwant\n%s", body.Text, want)
+	}
+
+	one := port.Digest{NoteAge: 24 * time.Hour, Projects: []port.ProjectDigest{{Project: "core", Proposals: 1, OldestProposal: time.Now()}}}
+	n.SendDigest(one)
+	if got := r.wait(t, 1)[1]; !strings.Contains(got, "Waiting in dolphin: 1 proposal waits for review.") {
+		t.Errorf("one proposal = %s", got)
+	}
+}
+
+func TestDigestInOtherFormats(t *testing.T) {
+	for _, f := range []webhook.Format{webhook.FormatDiscord, webhook.FormatTeams, webhook.FormatJSON} {
+		t.Run(string(f), func(t *testing.T) {
+			r := &receiver{got: make(chan struct{}, 16)}
+			srv := httptest.NewServer(r)
+			t.Cleanup(srv.Close)
+			n := webhook.New(webhook.Config{URL: srv.URL, Format: f, PublicURL: "https://hub.acme.test"}, slog.New(slog.DiscardHandler))
+			t.Cleanup(func() { n.Close(t.Context()) })
+			n.SendDigest(digest())
+			body := r.wait(t, 1)[0]
+			for _, want := range []string{"3 proposals wait for review", "web: 12 old notes", "Review them: https://hub.acme.test/web/"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("body lacks %q:\n%s", want, body)
+				}
+			}
+			if f != webhook.FormatJSON {
+				return
+			}
+			var got struct {
+				Event       string `json:"event"`
+				NoteAgeDays int    `json:"note_age_days"`
+				URL         string `json:"url"`
+				Projects    []struct {
+					Project          string `json:"project"`
+					Proposals, Notes int
+					OldestProposalAt *time.Time `json:"oldest_proposal_at"`
+					More             bool       `json:"more"`
+				} `json:"projects"`
+			}
+			if err := json.Unmarshal([]byte(body), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Event != "digest" || got.NoteAgeDays != 14 || got.URL != "https://hub.acme.test/web/" || len(got.Projects) != 2 ||
+				got.Projects[0].Project != "core" || got.Projects[0].OldestProposalAt == nil || got.Projects[1].OldestProposalAt != nil || !got.Projects[1].More {
+				t.Errorf("json = %+v", got)
+			}
+		})
+	}
+}
+
+// A hub with very many projects still sends a message chat services take.
+func TestDigestNamesAtMostTwentyProjects(t *testing.T) {
+	n, r, _ := start(t, webhook.FormatSlack)
+	var d port.Digest
+	for i := range 30 {
+		d.Projects = append(d.Projects, port.ProjectDigest{Project: "p" + string(rune('a'+i%26)) + string(rune('a'+i/26)), Notes: 1})
+	}
+	n.SendDigest(d)
+	body := r.wait(t, 1)[0]
+	if !strings.Contains(body, "And 10 more projects.") || strings.Count(body, "1 old note") != 20 {
+		t.Errorf("body = %s", body)
+	}
+}
