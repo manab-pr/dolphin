@@ -10,6 +10,7 @@ import (
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
 // --- home ---
@@ -190,6 +191,7 @@ type documentData struct {
 	History []historyRow
 	// Overdue: the document is past its review-by day.
 	Overdue bool
+	Done    string
 }
 
 type historyRow struct {
@@ -207,6 +209,9 @@ func (s *server) handleDocument(w http.ResponseWriter, r *http.Request, p domain
 	}
 	project := r.PathValue("project")
 	var data documentData
+	if r.URL.Query().Get("done") == "reviewed" {
+		data.Done = "Marked as still right."
+	}
 	if data.View, err = s.knowledge.GetDocument(ctx, p, project, knowledge.DocumentRef{Path: r.PathValue("path")}, ""); err != nil {
 		s.renderError(w, r, &me, err)
 		return
@@ -239,4 +244,19 @@ func (s *server) handleDocument(w http.ResponseWriter, r *http.Request, p domain
 		data.History = append(data.History, row)
 	}
 	s.render(w, r, http.StatusOK, "document", &me, data)
+}
+
+// handleReviewed says a flagged document is still right. The use case
+// lets approvers only.
+func (s *server) handleReviewed(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	if err := r.ParseForm(); err != nil {
+		s.renderError(w, r, nil, domain.Invalidf(errmsg.WebFormInvalid))
+		return
+	}
+	doc, err := s.knowledge.MarkReviewed(r.Context(), p, r.PathValue("project"), knowledge.DocumentRef{Path: r.PostFormValue("doc")})
+	if err != nil {
+		s.renderError(w, r, nil, err)
+		return
+	}
+	http.Redirect(w, r, "/web/projects/"+doc.Project+"/docs/"+doc.Path+"?done=reviewed", http.StatusSeeOther) //nolint:gosec // both come from the document just read
 }

@@ -53,8 +53,9 @@ type ProjectDigest struct {
 	// Notes is how many active notes are older than the digest's NoteAge:
 	// nobody made them a document or dismissed them.
 	Notes int
-	// Overdue is how many documents are past their review-by day.
-	Overdue int
+	// Overdue is how many documents are past their review-by day, and
+	// Flagged how many describe code that was reported as changed.
+	Overdue, Flagged int
 	// More reports that there were more proposals or notes than the
 	// digest counts, so the numbers are a lower bound.
 	More bool

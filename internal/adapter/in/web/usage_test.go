@@ -54,6 +54,46 @@ func TestUsagePage(t *testing.T) {
 	bad := url.Values{"path": {"x.md"}, "title": {"X"}, "type": {"reference"}, "body": {"x\n"}, "rationale": {"x"}, "review_by": {"tomorrow"}}
 	want(t, e.do("POST", "/web/projects/core/propose", dev, bad), http.StatusBadRequest, "YYYY-MM-DD")
 
+	// Code paths through the form; a reported change flags the document until an approver says it is still right.
+	cur, err := e.knowledge.GetDocument(ctx, e.approver, "core", knowledge.DocumentRef{Path: docs[0].Path}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Set("version", cur.Document.Version)
+	form.Set("code_paths", "internal/api\r\nmigrations/*.sql\r\n")
+	res = e.do("POST", "/web/projects/core/propose", dev, form)
+	want(t, res, http.StatusSeeOther)
+	if id, err = domain.ParseID(strings.TrimSuffix(strings.TrimPrefix(res.header.Get("Location"), "/web/proposals/"), "?done=propose")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.knowledge.Approve(ctx, e.approver, id, ""); err != nil {
+		t.Fatal(err)
+	}
+	docPage := "/web/projects/core/docs/" + docs[0].Path
+	res = e.do("GET", docPage, approver, nil)
+	want(t, res, http.StatusOK, "Describes: <code>internal/api</code>, <code>migrations/*.sql</code>")
+	if strings.Contains(res.body, "It is still right") {
+		t.Error("a document nobody flagged offers to be marked as still right")
+	}
+	want(t, e.do("GET", "/web/projects/core/propose?doc="+docs[0].Path, approver, nil), http.StatusOK, "internal/api\nmigrations/*.sql</textarea>")
+	if _, err := e.knowledge.ReportCodeChange(ctx, e.dev, "core", knowledge.CodeChange{Paths: []string{"internal/api/server.go"}, Ref: "abc123"}); err != nil {
+		t.Fatal(err)
+	}
+	want(t, e.do("GET", docPage, approver, nil), http.StatusOK, "The code this document describes changed on", "(abc123)",
+		"<code>internal/api/server.go</code>", "It is still right")
+	want(t, e.do("GET", path, approver, nil), http.StatusOK, "Their code changed (1)", "<code>internal/api/server.go</code>")
+	reviewed := url.Values{"doc": {docs[0].Path}}
+	want(t, e.do("POST", "/web/projects/core/reviewed", dev, reviewed), http.StatusForbidden)
+	res = e.do("POST", "/web/projects/core/reviewed", approver, reviewed)
+	want(t, res, http.StatusSeeOther)
+	res = e.do("GET", res.header.Get("Location"), approver, nil)
+	want(t, res, http.StatusOK, "Marked as still right.")
+	if strings.Contains(res.body, "It is still right") {
+		t.Error("the flag is still shown after the review")
+	}
+	want(t, e.do("POST", "/web/projects/core/reviewed", approver, reviewed), http.StatusConflict)
+	want(t, e.do("GET", path, approver, nil), http.StatusOK, "Their code changed (0)")
+
 	want(t, e.do("GET", path+"?days=9999", approver, nil), http.StatusBadRequest)
 	// It shows what people searched for, so readers do not see it.
 	want(t, e.do("GET", path, e.signIn(e.reader), nil), http.StatusForbidden)

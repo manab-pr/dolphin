@@ -14,8 +14,10 @@ type Document struct {
 	Pinned  bool     `json:"pinned"`
 	// ReviewBy is the day to check the document again by, as YYYY-MM-DD.
 	ReviewBy string `json:"review_by,omitempty"`
-	Version  string `json:"version,omitempty"`
-	Body     string `json:"body,omitempty"`
+	// CodePaths are the places in the code the document describes.
+	CodePaths []string `json:"code_paths,omitempty"`
+	Version   string   `json:"version,omitempty"`
+	Body      string   `json:"body,omitempty"`
 }
 
 // DocumentView is a document at a revision, with how to cite it.
@@ -23,6 +25,29 @@ type DocumentView struct {
 	Document Document `json:"document"`
 	Revision string   `json:"revision"`
 	Citation string   `json:"citation"`
+	// Flag is set when code the document describes was reported as
+	// changed since it was last checked.
+	Flag *DocumentFlag `json:"flag,omitempty"`
+}
+
+// DocumentFlag says that code a document describes changed.
+type DocumentFlag struct {
+	FlaggedAt time.Time `json:"flagged_at"`
+	Ref       string    `json:"ref,omitempty"`
+	Paths     []string  `json:"paths"`
+}
+
+// CodeChangeRequest reports that files of the code changed.
+type CodeChangeRequest struct {
+	// Paths are relative to the root of their repository.
+	Paths []string `json:"paths"`
+	// Ref says which change it was, such as a commit. Optional.
+	Ref string `json:"ref,omitempty"`
+}
+
+// CodeChangeResult lists the documents a reported change flagged.
+type CodeChangeResult struct {
+	Flagged []Document `json:"flagged"`
 }
 
 // DocumentList lists a project's documents at the indexed revision.
@@ -76,10 +101,13 @@ type ProposeRequest struct {
 	Tags        []string `json:"tags,omitempty"`
 	Pinned      *bool    `json:"pinned,omitempty"`
 	// ReviewBy is a day as YYYY-MM-DD, or "none" to remove it.
-	ReviewBy  string `json:"review_by,omitempty"`
-	Body      string `json:"body,omitempty"`
-	Rationale string `json:"rationale,omitempty"`
-	FromNote  string `json:"from_note,omitempty"`
+	ReviewBy string `json:"review_by,omitempty"`
+	// CodePaths, when present, replaces the document's code paths; an
+	// empty list removes them.
+	CodePaths []string `json:"code_paths,omitzero"`
+	Body      string   `json:"body,omitempty"`
+	Rationale string   `json:"rationale,omitempty"`
+	FromNote  string   `json:"from_note,omitempty"`
 	// MoreNotes are further notes the proposal makes canonical.
 	MoreNotes []string `json:"more_notes,omitempty"`
 }
@@ -156,11 +184,12 @@ type UsageReport struct {
 // DocumentUsage is how one document was used. Reads counts the times it,
 // or a section of it, was given to someone.
 type DocumentUsage struct {
-	Document      Document   `json:"document"`
-	Reads         int        `json:"reads"`
-	AgentReads    int        `json:"agent_reads"`
-	LastReadAt    *time.Time `json:"last_read_at,omitzero"`
-	LastChangedAt *time.Time `json:"last_changed_at,omitzero"`
+	Document      Document      `json:"document"`
+	Reads         int           `json:"reads"`
+	AgentReads    int           `json:"agent_reads"`
+	LastReadAt    *time.Time    `json:"last_read_at,omitzero"`
+	LastChangedAt *time.Time    `json:"last_changed_at,omitzero"`
+	Flag          *DocumentFlag `json:"flag,omitempty"`
 }
 
 // SearchMiss is a search that found no section.

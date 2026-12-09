@@ -272,7 +272,7 @@ func newServer(d Deps, p domain.Principal) *sdk.Server {
 		}
 		pi := knowledge.ProposeInput{
 			Project: project, Kind: kind, DocumentID: docID, BaseVersion: in.BaseVersion, Path: in.Path,
-			Title: in.Title, Owner: in.Owner, Tags: in.Tags, Pinned: in.Pinned, ReviewBy: in.ReviewBy, Body: in.Body,
+			Title: in.Title, Owner: in.Owner, Tags: in.Tags, Pinned: in.Pinned, ReviewBy: in.ReviewBy, CodePaths: in.CodePaths, Body: in.Body,
 			Rationale: in.Rationale, FromNote: fromNote,
 		}
 		for _, raw := range in.MoreNotes {

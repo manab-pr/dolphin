@@ -54,7 +54,7 @@ func newAPI(t *testing.T, ready func(context.Context) error) *api {
 	}
 	know := knowledge.NewService(knowledge.Deps{
 		Tx: store, Access: svc, Orgs: store, Users: store, Projects: store, Store: git, Index: store,
-		Proposals: store, Notes: store, Locker: locallock.New(), Clock: clock{}, Logger: slog.New(slog.DiscardHandler),
+		Proposals: store, Notes: store, Flags: store, Locker: locallock.New(), Clock: clock{}, Logger: slog.New(slog.DiscardHandler),
 	})
 	server := httptest.NewServer(rest.NewHandler(rest.Deps{
 		Access: svc, Knowledge: know, Ready: ready, Logger: slog.New(slog.DiscardHandler),

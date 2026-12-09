@@ -296,7 +296,7 @@ func (s *server) handleUsage(w http.ResponseWriter, r *http.Request, p domain.Pr
 	for _, d := range rep.Documents {
 		out.Documents = append(out.Documents, dto.DocumentUsage{
 			Document: toDocument(d.Document), Reads: d.Reads, AgentReads: d.AgentReads,
-			LastReadAt: d.LastReadAt, LastChangedAt: d.LastChangedAt,
+			LastReadAt: d.LastReadAt, LastChangedAt: d.LastChangedAt, Flag: toFlag(d.Flag),
 		})
 	}
 	for _, m := range rep.Misses {
@@ -324,5 +324,35 @@ func (s *server) handleDismissNotes(w http.ResponseWriter, r *http.Request, p do
 		return err
 	}
 	s.writeJSON(w, http.StatusOK, dto.DismissedNotes{Dismissed: n})
+	return nil
+}
+
+func (s *server) handleCodeChange(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
+	var req dto.CodeChangeRequest
+	if err := readJSON(w, r, &req); err != nil {
+		return err
+	}
+	docs, err := s.knowledge.ReportCodeChange(r.Context(), p, r.PathValue("project"), knowledge.CodeChange{Paths: req.Paths, Ref: req.Ref})
+	if err != nil {
+		return err
+	}
+	out := dto.CodeChangeResult{Flagged: make([]dto.Document, 0, len(docs))}
+	for _, d := range docs {
+		out.Flagged = append(out.Flagged, toDocument(d))
+	}
+	s.writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (s *server) handleMarkReviewed(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
+	ref, err := documentRef(r.PathValue("document"))
+	if err != nil {
+		return err
+	}
+	doc, err := s.knowledge.MarkReviewed(r.Context(), p, r.PathValue("project"), ref)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, toDocument(doc))
 	return nil
 }

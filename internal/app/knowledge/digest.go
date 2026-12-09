@@ -83,7 +83,16 @@ func (s *Service) PendingDigest(ctx context.Context, noteAge time.Duration) (por
 					item.Overdue++
 				}
 			}
-			if item.Proposals > 0 || item.Notes > 0 || item.Overdue > 0 {
+			flags, err := s.projectFlags(ctx, project.ID)
+			if err != nil {
+				return port.Digest{}, err
+			}
+			for _, doc := range docs {
+				if flags[doc.ID] != nil {
+					item.Flagged++
+				}
+			}
+			if item.Proposals > 0 || item.Notes > 0 || item.Overdue > 0 || item.Flagged > 0 {
 				d.Projects = append(d.Projects, item)
 			}
 		}

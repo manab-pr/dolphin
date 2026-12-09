@@ -67,7 +67,7 @@ func newEnvWith(t *testing.T, secure bool, idp port.IdentityProvider, policy acc
 	})
 	kn := knowledge.NewService(knowledge.Deps{
 		Tx: store, Access: acc, Orgs: store, Users: store, Projects: store, Store: git, Index: store,
-		Proposals: store, Notes: store, Locker: locallock.New(), Clock: clk, Logger: slog.New(slog.DiscardHandler),
+		Proposals: store, Notes: store, Flags: store, Locker: locallock.New(), Clock: clk, Logger: slog.New(slog.DiscardHandler),
 	})
 	search := assembly.NewService(assembly.Deps{Access: acc, Index: store, Notes: store, Users: store})
 	notes := note.NewService(note.Deps{Tx: store, Access: acc, Notes: store, Clock: clk})

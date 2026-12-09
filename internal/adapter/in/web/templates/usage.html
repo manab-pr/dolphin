@@ -8,6 +8,26 @@
 <p class="muted">Period:{{range .Periods}} {{if eq . $.Page.Report.Days}}<strong>{{.}} days</strong>{{else}}<a href="/web/projects/{{$.Page.Project.Slug}}/usage?days={{.}}">{{.}} days</a>{{end}}{{end}}</p>
 {{if .Report.Truncated}}<p class="muted">There was more activity than one report reads; the counts are of the most recent part.</p>{{end}}
 
+<h2>Their code changed ({{len .Changed}})</h2>
+{{if .Changed}}
+<table>
+  <thead><tr><th>Document</th><th>Title</th><th>Since</th><th>Owner</th><th>Changed</th></tr></thead>
+  <tbody>
+  {{range .Changed}}
+  <tr>
+    <td><a href="/web/projects/{{$.Page.Project.Slug}}/docs/{{.Document.Path}}">{{.Document.Path}}</a></td>
+    <td>{{.Document.Title}}</td>
+    <td>{{.Flag.FlaggedAt.UTC.Format "2006-01-02"}}</td>
+    <td>{{.Document.Owner}}</td>
+    <td>{{range $i, $p := .Flag.Paths}}{{if $i}}, {{end}}<code>{{$p}}</code>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">None. A document is listed when it names the code it describes and a change to that code is reported.</p>
+{{end}}
+
 <h2>Past their review date ({{len .Due}})</h2>
 {{if .Due}}
 <table>

@@ -115,6 +115,7 @@ Propose creating, updating or deleting an approved document. A human reviews it;
 | `body` | string | The full Markdown body. Required for create. For an update, the complete new body, not a diff. |
 | `rationale` | string | Why this change is right. Reviewers read it. |
 | `review_by` | string | The day by which someone should check the document again, as `YYYY-MM-DD`. Pass `none` to remove it. |
+| `code_paths` | list of strings | Files, directories or patterns in the code that the document describes. An empty list removes them. |
 | `from_note` | string | Id of a note this proposal makes canonical |
 | `more_notes` | list of strings | Ids of further notes the same proposal makes canonical, up to 50 in all |
 

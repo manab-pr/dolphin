@@ -134,6 +134,7 @@ func (s *AccessStore) DeleteProject(ctx context.Context, id domain.ID) error {
 			`delete from proposals where project_id = ?`,
 			`delete from notes where project_id = ?`,
 			`delete from documents where project_id = ?`,
+			`delete from document_flags where project_id = ?`,
 		} {
 			if _, err := s.db.exec(ctx, stmt, project); err != nil {
 				return err

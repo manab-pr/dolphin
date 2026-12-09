@@ -191,7 +191,9 @@ type proposeData struct {
 	Error     string
 	// What was typed, or what the document holds now.
 	Path, Title, Type, Tags, Body, Rationale, ReviewBy string
-	Pinned                                             bool
+	// CodePaths has one path on a line.
+	CodePaths string
+	Pinned    bool
 	// Version is the version of the document the form was filled from.
 	Version string
 }
@@ -211,6 +213,7 @@ func (s *server) handleProposePage(w http.ResponseWriter, r *http.Request, p dom
 		data.Editing = &d
 		data.Path, data.Title, data.Type, data.Tags, data.Body, data.Pinned, data.Version, data.ReviewBy =
 			d.Path, d.Title, string(d.Type), strings.Join(d.Tags, ", "), d.Body, d.Pinned, d.Version, d.ReviewBy
+		data.CodePaths = strings.Join(d.CodePaths, "\n")
 	}
 	if raw := slices.Concat(q["ids"], q["note"]); len(raw) > 0 {
 		// One note from its own link, or the notes ticked on the page.
@@ -314,6 +317,7 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request, p domain.
 		Type: r.PostFormValue("type"), Tags: r.PostFormValue("tags"), Body: strings.ReplaceAll(r.PostFormValue("body"), "\r\n", "\n"),
 		Rationale: strings.TrimSpace(r.PostFormValue("rationale")), Pinned: r.PostFormValue("pinned") != "",
 		Version: r.PostFormValue("version"), ReviewBy: strings.TrimSpace(r.PostFormValue("review_by")),
+		CodePaths: strings.ReplaceAll(r.PostFormValue("code_paths"), "\r\n", "\n"),
 	}
 	tags := splitTags(data.Tags)
 	if tags == nil {
@@ -324,6 +328,8 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request, p domain.
 		Tags: tags, Pinned: &data.Pinned, Body: data.Body, Rationale: data.Rationale,
 		// The form always sends the field: an emptied one removes the day.
 		ReviewBy: cmp.Or(data.ReviewBy, knowledge.NoReviewBy),
+		// Likewise: an emptied field removes the code paths.
+		CodePaths: append([]string{}, strings.Fields(data.CodePaths)...),
 	}
 	fail := func(err error) {
 		data.Error = s.message(r, err)

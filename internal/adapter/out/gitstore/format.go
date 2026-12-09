@@ -22,7 +22,8 @@ type frontMatter struct {
 	Tags   []string `yaml:"tags,flow,omitempty"`
 	Pinned bool     `yaml:"pinned,omitempty"`
 	// ReviewBy is quoted in the file, so that YAML reads a text and not a date.
-	ReviewBy string `yaml:"review_by,omitempty"`
+	ReviewBy  string   `yaml:"review_by,omitempty"`
+	CodePaths []string `yaml:"code_paths,omitempty"`
 }
 
 const fence = "---\n"
@@ -31,7 +32,7 @@ const fence = "---\n"
 func encodeDocument(d domain.Document) ([]byte, error) {
 	meta, err := yaml.Marshal(frontMatter{
 		ID: d.ID.String(), Title: d.Title, Type: string(d.Type), Owner: d.Owner, Tags: d.Tags, Pinned: d.Pinned,
-		ReviewBy: d.ReviewBy,
+		ReviewBy: d.ReviewBy, CodePaths: d.CodePaths,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode front matter: %w", err)
@@ -74,7 +75,7 @@ func decodeDocument(project, path string, content []byte) (domain.Document, erro
 	}
 	return domain.Document{
 		ID: id, Project: project, Path: path, Title: fm.Title, Type: docType, Owner: fm.Owner,
-		Tags: fm.Tags, Pinned: fm.Pinned, ReviewBy: fm.ReviewBy,
+		Tags: fm.Tags, Pinned: fm.Pinned, ReviewBy: fm.ReviewBy, CodePaths: fm.CodePaths,
 		Body: strings.TrimSuffix(strings.TrimPrefix(string(body), "\n"), "\n"),
 	}, nil
 }

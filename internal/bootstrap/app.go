@@ -92,6 +92,7 @@ type accessStore interface {
 type recordStore interface {
 	port.SearchIndex
 	port.ProposalRepo
+	port.FlagStore
 	port.NoteStore
 	port.VectorIndex
 }
@@ -242,6 +243,7 @@ func wire(cfg Config, log *slog.Logger, st storage) *App {
 		Store:     st.knowledge,
 		Index:     st.records,
 		Proposals: st.records,
+		Flags:     st.records,
 		Notes:     st.records,
 		Locker:    st.locker,
 		Clock:     clock,

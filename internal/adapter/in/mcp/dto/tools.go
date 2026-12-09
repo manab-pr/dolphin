@@ -55,6 +55,7 @@ type ProposeInput struct {
 	Body        string   `json:"body,omitempty" jsonschema:"The full Markdown body. Required for create. For an update, the complete new body, not a diff."`
 	Rationale   string   `json:"rationale,omitempty" jsonschema:"Why this change is right. Reviewers read this."`
 	ReviewBy    string   `json:"review_by,omitempty" jsonschema:"The day by which someone should check the document again, as YYYY-MM-DD. Pass none to remove it."`
+	CodePaths   []string `json:"code_paths,omitzero" jsonschema:"Files, directories or patterns in the code that the document describes, relative to the root of the repository, such as internal/api or migrations/*.sql. When a change to one is reported, the document is flagged for review. An empty list removes them."`
 	FromNote    string   `json:"from_note,omitempty" jsonschema:"Id of a note this proposal makes canonical."`
 	MoreNotes   []string `json:"more_notes,omitempty" jsonschema:"Ids of further notes the same proposal makes canonical, when one document is made from several notes."`
 }

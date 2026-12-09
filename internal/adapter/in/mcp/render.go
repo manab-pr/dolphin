@@ -114,6 +114,13 @@ func renderDocument(v knowledge.DocumentView) string {
 	if d.ReviewBy != "" {
 		fmt.Fprintf(&out, "- review by: %s\n", d.ReviewBy)
 	}
+	if len(d.CodePaths) > 0 {
+		fmt.Fprintf(&out, "- code paths: %s\n", strings.Join(d.CodePaths, ", "))
+	}
+	if f := v.Flag; f != nil {
+		fmt.Fprintf(&out, "- WARNING: code this document describes changed on %s (%s) and nobody has checked the document since. Where it disagrees with the code, the code is right.\n",
+			f.FlaggedAt.UTC().Format(time.DateOnly), strings.Join(f.Paths, ", "))
+	}
 	if len(d.Tags) > 0 {
 		fmt.Fprintf(&out, "- tags: %s\n", strings.Join(d.Tags, ", "))
 	}

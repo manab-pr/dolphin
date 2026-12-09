@@ -90,7 +90,7 @@ func toAuditEvent(e domain.AuditEvent) dto.AuditEvent {
 func toDocument(d domain.Document) dto.Document {
 	return dto.Document{
 		ID: d.ID.String(), Project: d.Project, Path: d.Path, Title: d.Title, Type: string(d.Type), Owner: d.Owner,
-		Tags: nonNil(d.Tags), Pinned: d.Pinned, ReviewBy: d.ReviewBy, Version: d.Version, Body: d.Body,
+		Tags: nonNil(d.Tags), Pinned: d.Pinned, ReviewBy: d.ReviewBy, CodePaths: d.CodePaths, Version: d.Version, Body: d.Body,
 	}
 }
 
@@ -98,7 +98,15 @@ func toDocumentView(v knowledge.DocumentView) dto.DocumentView {
 	return dto.DocumentView{
 		Document: toDocument(v.Document), Revision: v.Revision,
 		Citation: domain.Citation(v.Document.Project, v.Document.Path, v.Revision),
+		Flag:     toFlag(v.Flag),
 	}
+}
+
+func toFlag(f *domain.DocumentFlag) *dto.DocumentFlag {
+	if f == nil {
+		return nil
+	}
+	return &dto.DocumentFlag{FlaggedAt: f.FlaggedAt, Ref: f.Ref, Paths: nonNil(f.Paths)}
 }
 
 func toProposal(p domain.Proposal) dto.Proposal {
@@ -141,7 +149,7 @@ func toProposeInput(project string, req dto.ProposeRequest) (knowledge.ProposeIn
 	}
 	in := knowledge.ProposeInput{
 		Project: project, Kind: kind, BaseVersion: req.BaseVersion, Path: req.Path, Title: req.Title,
-		Owner: req.Owner, Tags: req.Tags, Pinned: req.Pinned, ReviewBy: req.ReviewBy, Body: req.Body, Rationale: req.Rationale,
+		Owner: req.Owner, Tags: req.Tags, Pinned: req.Pinned, ReviewBy: req.ReviewBy, CodePaths: req.CodePaths, Body: req.Body, Rationale: req.Rationale,
 	}
 	if in.DocumentID, err = parseOptionalID(req.DocumentID); err != nil {
 		return knowledge.ProposeInput{}, err

@@ -129,7 +129,7 @@ func (s *AccessStore) ProjectsByMember(ctx context.Context, userID domain.ID) ([
 func (s *AccessStore) DeleteProject(ctx context.Context, id domain.ID) error {
 	return s.db.WithinTx(ctx, func(ctx context.Context) error {
 		q := s.db.q(ctx)
-		for _, table := range []string{"memberships", "tokens", "invites", "proposals", "notes", "documents"} {
+		for _, table := range []string{"memberships", "tokens", "invites", "proposals", "notes", "documents", "document_flags"} {
 			if _, err := q.Exec(ctx, `delete from `+table+` where project_id = $1`, id); err != nil {
 				return translate(err)
 			}

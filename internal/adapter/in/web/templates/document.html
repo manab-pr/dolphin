@@ -10,6 +10,17 @@
   {{with $d.Owner}}<span class="muted">Owner: {{.}}</span>{{end}}
   {{with $d.ReviewBy}}<span class="muted">Review by: {{.}}</span>{{if $.Page.Overdue}} <span class="status rejected">due for review</span>{{end}}{{end}}
 </p>
+{{if .Done}}<p class="done">{{.Done}}</p>{{end}}
+{{with .View.Flag}}
+<div class="error">
+  <p><strong>The code this document describes changed on {{.FlaggedAt.UTC.Format "2006-01-02"}}</strong>{{with .Ref}} ({{.}}){{end}}, and nobody has checked the document since: {{range $i, $p := .Paths}}{{if $i}}, {{end}}<code>{{$p}}</code>{{end}}.</p>
+  <form method="post" action="/web/projects/{{$d.Project}}/reviewed">
+    <input type="hidden" name="doc" value="{{$d.Path}}">
+    <button class="quiet" type="submit">It is still right</button> or propose a change below. Approvers only.
+  </form>
+</div>
+{{end}}
+{{with $d.CodePaths}}<p class="muted">Describes: {{range $i, $p := .}}{{if $i}}, {{end}}<code>{{$p}}</code>{{end}}</p>{{end}}
 <p><a class="button quiet" href="/web/projects/{{$d.Project}}/propose?doc={{$d.Path}}">Propose a change</a></p>
 <article class="doc">
 {{range .Blocks}}
