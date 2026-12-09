@@ -29,9 +29,12 @@
 <div class="empty">
   <h2>No projects yet</h2>
   {{if .OrgAdmin}}
-  <p>A project holds the documents and notes of one codebase or team. Create the first one from a terminal:</p>
-  <pre class="cmd">dolphin project create core --name "Core"</pre>
-  <p>Then invite people with <code>dolphin invite</code>, and connect an agent under <a href="/web/tokens">My agents</a>.</p>
+  <p>A project holds the documents and notes of one codebase or team.</p>
+  <ol>
+    <li><a href="/web/admin/projects">Create the first project</a>.</li>
+    <li><a href="/web/admin/people">Invite the people</a> who work on it.</li>
+    <li>Connect an agent under <a href="/web/tokens">My agents</a>.</li>
+  </ol>
   {{else}}
   <p>You are not a member of any project. Ask an admin of your hub to add you to one.</p>
   {{end}}

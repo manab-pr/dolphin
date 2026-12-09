@@ -600,6 +600,10 @@ func (s *Service) Deny(ctx context.Context, p domain.Principal, action string, p
 // action.
 var ErrHumanOnly = errHumanOnly
 
+// ErrOrgAdminOnly is the refusal for anyone but an org admin, for other
+// packages that enforce the same rule.
+var ErrOrgAdminOnly = errOrgAdminOnly
+
 // maxAuditTarget bounds what an audit event says its target was. A refused
 // request is recorded with what the caller sent, before anyone checked it.
 const maxAuditTarget = 200

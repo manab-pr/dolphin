@@ -1,0 +1,52 @@
+{{define "title"}}dolphin: {{.Page.User.Name}}{{end}}
+{{define "content"}}
+{{with .Page}}
+<p class="crumbs"><a href="/web/admin/people">People</a> / {{.User.Email}}</p>
+<h1>{{.User.Name}}</h1>
+<p class="docfacts">
+  <span class="muted">{{.User.Email}}</span>
+  {{if .User.OrgAdmin}}<span class="tag">org admin</span>{{end}}
+  {{if .User.DisabledAt}}<span class="status rejected">disabled {{day .User.DisabledAt}}</span>{{end}}
+</p>
+{{if .Done}}<p class="done">{{.Done}}</p>{{end}}
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+
+<h2>Agents and sign-ins</h2>
+{{if .Tokens}}
+<table>
+  <thead><tr><th>Name</th><th>Kind</th><th>Project</th><th>Last used</th><th>Expires</th><th></th></tr></thead>
+  <tbody>
+  {{range .Tokens}}
+  <tr>
+    <td>{{.Token.Label}}{{if .Current}} <span class="tag">this session</span>{{end}}</td>
+    <td>{{if eq (print .Token.Kind) "agent"}}agent{{else}}sign-in{{end}}</td>
+    <td>{{if .Project}}{{.Project}}{{else}}<span class="muted">all theirs</span>{{end}}</td>
+    <td>{{if .Token.LastUsedAt}}{{whenp .Token.LastUsedAt}}{{else}}<span class="muted">never</span>{{end}}</td>
+    <td>{{if .Token.ExpiresAt}}{{day .Token.ExpiresAt}}{{else}}<span class="muted">never</span>{{end}}</td>
+    <td class="side">{{if not .Current}}<form method="post" action="/web/admin/people/{{$.Page.User.ID}}/revoke"><input type="hidden" name="token" value="{{.Token.ID}}"><button class="link danger" type="submit">Revoke</button></form>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">None in use.</p>
+{{end}}
+{{if .Past}}<p class="muted">{{.Past}} more revoked or expired.</p>{{end}}
+
+{{if .User.DisabledAt}}
+<h2>Enable</h2>
+<p>They may be invited and sign in again. Their old tokens stay revoked.</p>
+<form method="post" action="/web/admin/people/{{.User.ID}}/enable"><button type="submit">Enable {{.User.Name}}</button></form>
+{{else if not .Self}}
+<h2>Disable</h2>
+<p>For someone who left. They can no longer sign in, and every token of theirs is revoked at once, so their agents are cut off. What they wrote stays.</p>
+<form class="stack" method="post" action="/web/admin/people/{{.User.ID}}/disable">
+  <div>
+    <label for="confirm">Type <strong>{{.User.Email}}</strong> to confirm</label>
+    <input id="confirm" name="confirm" autocomplete="off" required>
+  </div>
+  <button class="danger" type="submit">Disable {{.User.Name}}</button>
+</form>
+{{end}}
+{{end}}
+{{end}}

@@ -1,0 +1,87 @@
+{{define "title"}}dolphin: people{{end}}
+{{define "content"}}
+{{with .Page}}
+<h1>Admin</h1>
+{{template "adminnav" "people"}}
+{{if .Done}}<p class="done">{{.Done}}</p>{{end}}
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+
+{{if .Code}}
+<section class="secret">
+  <h2>Invite for {{.Invited.Email}}</h2>
+  <p><strong>Send them this now.</strong> It is shown this once, works once, and stops working on {{dayt .Invited.ExpiresAt}}.</p>
+  <p class="muted">A link that signs them in to this page</p>
+  <pre class="cmd">{{.Link}}</pre>
+  <p class="muted">Or, with the dolphin CLI, the code to give <code>dolphin login</code></p>
+  <pre class="cmd">{{.Code}}</pre>
+  <p class="muted">Whoever holds it becomes {{.Invited.Email}} on this hub. Send it over a channel only they read.</p>
+</section>
+{{end}}
+
+<h2>People</h2>
+<table>
+  <thead><tr><th>Name</th><th>Email</th><th>Since</th><th></th></tr></thead>
+  <tbody>
+  {{range .Users}}
+  <tr{{if .DisabledAt}} class="off"{{end}}>
+    <td><a href="/web/admin/people/{{.ID}}">{{.Name}}</a>{{if .OrgAdmin}} <span class="tag">org admin</span>{{end}}{{if eq .ID $.Page.Me}} <span class="tag">you</span>{{end}}</td>
+    <td>{{.Email}}</td>
+    <td>{{dayt .CreatedAt}}</td>
+    <td class="side">{{if .DisabledAt}}<span class="status rejected">disabled</span>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+
+<h2>Invite someone</h2>
+<form class="stack" method="post" action="/web/admin/invites">
+  <div class="row">
+    <div>
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" value="{{.Email}}" required>
+    </div>
+    <div>
+      <label for="name">Name</label>
+      <input id="name" name="name" value="{{.Name}}">
+      <p class="hint">Needed for someone new.</p>
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label for="project">Add to project</label>
+      <select id="project" name="project">
+        <option value="">none yet</option>
+        {{range .Projects}}<option value="{{.Slug}}"{{if eq .Slug $.Page.Project}} selected{{end}}>{{.Slug}}</option>{{end}}
+      </select>
+    </div>
+    <div>
+      <label for="role">As</label>
+      <select id="role" name="role">
+        {{range .Roles}}<option{{if eq (print .) $.Page.Role}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+    </div>
+  </div>
+  <label class="check flat"><input type="checkbox" name="org_admin" value="1"{{if .OrgAdmin}} checked{{end}}> Org admin: may manage everyone, every project and this page</label>
+  <p class="hint">Readers read. Contributors also add notes and propose. Approvers also decide proposals. Project admins also manage members. Inviting someone who is already here lets them sign in again.</p>
+  <button type="submit">Create invite</button>
+</form>
+
+{{if .Invites}}
+<h2>Invites</h2>
+<table>
+  <thead><tr><th>For</th><th>Gives</th><th>State</th><th>Until</th><th></th></tr></thead>
+  <tbody>
+  {{range .Invites}}
+  <tr>
+    <td>{{.Email}}{{with .Name}}<div class="muted">{{.}}</div>{{end}}</td>
+    <td>{{if .Project}}{{.Role}} in {{.Project}}{{end}}{{if .OrgAdmin}} <span class="tag">org admin</span>{{end}}</td>
+    <td><span class="status {{.State}}">{{.State}}</span></td>
+    <td>{{dayt .ExpiresAt}}</td>
+    <td class="side">{{if eq (print .State) "pending"}}<form method="post" action="/web/admin/invites/{{.ID}}/revoke"><button class="link danger" type="submit">Revoke</button></form>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}
+{{end}}
+{{end}}

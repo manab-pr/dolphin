@@ -116,3 +116,19 @@ label.check input { width: auto; }
 a.button.quiet { background: none; color: var(--accent); border: 1px solid var(--line); font-size: .9rem; padding: .3rem .8rem; }
 .status.promoted { color: var(--ok); } .status.dismissed { color: var(--muted); }
 @media (max-width: 40rem) { .stack .row { grid-template-columns: 1fr; } header { flex-wrap: wrap; gap: .5rem; } }
+
+/* admin */
+tr.off td { color: var(--muted); }
+form.inline { display: flex; gap: .5rem; align-items: center; margin: 0; }
+form.inline select { width: auto; }
+button.quiet { margin: 0; background: none; color: var(--accent); border-color: var(--line); padding: .3rem .7rem; }
+label.check.flat { margin: 0; align-items: flex-start; }
+label.check.flat input { margin-top: .3rem; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: .6rem 1rem; margin-bottom: .6rem; max-width: 34rem; }
+details summary { cursor: pointer; color: var(--bad); }
+details form { margin-top: .8rem; }
+.filters input { width: 10rem; }
+.filters { flex-wrap: wrap; }
+table.audit { font-size: .9rem; }
+.nowrap { white-space: nowrap; }
+.status.used { color: var(--ok); } .status.revoked, .status.expired { color: var(--muted); }

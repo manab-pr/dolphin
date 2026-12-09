@@ -1,0 +1,63 @@
+{{define "title"}}dolphin: projects{{end}}
+{{define "content"}}
+{{with .Page}}
+<h1>Admin</h1>
+{{template "adminnav" "projects"}}
+{{if .Done}}<p class="done">{{.Done}}</p>{{end}}
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+
+<h2>Projects</h2>
+{{if .Projects}}
+<table>
+  <thead><tr><th>Project</th><th>Approval</th><th>Since</th><th></th></tr></thead>
+  <tbody>
+  {{range .Projects}}
+  <tr>
+    <td><a href="/web/projects/{{.Slug}}">{{.Name}}</a><div class="muted">{{.Slug}}</div></td>
+    <td>{{if .RequireDistinctApprover}}by someone else{{else}}proposers may approve their own{{end}}</td>
+    <td>{{dayt .CreatedAt}}</td>
+    <td class="side"><a href="/web/projects/{{.Slug}}/members">Members</a></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">None yet.</p>
+{{end}}
+
+<h2>Create a project</h2>
+<form class="stack" method="post" action="/web/admin/projects">
+  <div class="row">
+    <div>
+      <label for="name">Name</label>
+      <input id="name" name="name" value="{{.Name}}" placeholder="Payments API" required>
+    </div>
+    <div>
+      <label for="slug">Slug</label>
+      <input id="slug" name="slug" value="{{.Slug}}" placeholder="payments-api" required>
+      <p class="hint">Short, lower-case, with dashes. Agents and commands use it; it cannot be changed later.</p>
+    </div>
+  </div>
+  <label class="check flat"><input type="checkbox" name="self_approval" value="1"{{if .SelfApproval}} checked{{end}}> Let proposers approve their own changes (only for a project with one maintainer)</label>
+  <button type="submit">Create project</button>
+</form>
+
+{{if .Projects}}
+<h2>Delete a project</h2>
+<p>For good: its documents, proposals, notes and members, and the tokens and invites limited to it. Agents using those tokens lose access. The audit log keeps its events.</p>
+{{range .Projects}}
+<details{{if eq .Slug $.Page.DeleteConfirm}} open{{end}}>
+  <summary>Delete {{.Name}} ({{.Slug}})</summary>
+  <form class="stack" method="post" action="/web/admin/projects/{{.Slug}}/delete">
+    <div>
+      <label for="confirm-{{.Slug}}">Type <strong>{{.Slug}}</strong> to confirm</label>
+      <input id="confirm-{{.Slug}}" name="confirm" autocomplete="off" required>
+    </div>
+    <label class="check flat"><input type="checkbox" name="purge" value="1"> Also remove its documents from the knowledge history, for content that must not be kept. Revisions of every project get new names, so old citations of them stop working.</label>
+    <button class="danger" type="submit">Delete {{.Slug}}</button>
+  </form>
+</details>
+{{end}}
+{{end}}
+{{end}}
+{{end}}

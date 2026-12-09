@@ -19,6 +19,10 @@ const (
 	WebFormInvalid  = "the form could not be read"
 	// WebNoteStatusInvalid: the status.
 	WebNoteStatusInvalid = "status must be active, promoted, dismissed or all, got %q"
+	WebConfirmEmail      = "type the person's email address to confirm"
+	WebConfirmSlug       = "type the project's slug to confirm"
+	WebChoosePerson      = "choose a person"
+	WebOutcomeInvalid    = "outcome must be ok or denied"
 	WebLifetimeInvalid   = "choose one of the lifetimes offered"
 	WebRevokeOwnSession  = "this is the session you are using; sign out to end it"
 	// WebStatusInvalid: the value given.
