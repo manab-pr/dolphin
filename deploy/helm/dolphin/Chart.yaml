@@ -3,8 +3,8 @@ name: dolphin
 description: The dolphin context hub, which keeps a team's AI agents on the same approved engineering knowledge.
 type: application
 # The chart's version, and the hub version it installs by default.
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.3.0
+appVersion: "0.3.0"
 home: https://manab-pr.github.io/dolphin/
 sources:
   - https://github.com/manab-pr/dolphin
