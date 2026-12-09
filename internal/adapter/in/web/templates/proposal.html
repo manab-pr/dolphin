@@ -7,7 +7,7 @@
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 <dl class="facts">
   <dt>Status</dt><dd><span class="status {{$p.Status}}">{{$p.Status}}</span></dd>
-  <dt>Project</dt><dd>{{$p.Document.Project}}</dd>
+  <dt>Project</dt><dd><a href="/web/projects/{{$p.Document.Project}}">{{$p.Document.Project}}</a></dd>
   <dt>Title</dt><dd>{{$p.Document.Title}}</dd>
   <dt>Proposed by</dt><dd>{{.View.Proposer.Name}} &lt;{{.View.Proposer.Email}}&gt;{{if eq (print $p.ProposedTokenKind) "agent"}} <span class="tag">through an agent</span>{{end}}, {{when $p.CreatedAt}}</dd>
   {{with .View.Reviewer}}<dt>Decided by</dt><dd>{{.Name}} &lt;{{.Email}}&gt;, {{whenp $p.DecidedAt}}</dd>{{end}}

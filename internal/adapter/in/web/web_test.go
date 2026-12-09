@@ -16,6 +16,7 @@ import (
 	"github.com/manab-pr/dolphin/internal/adapter/out/locallock"
 	"github.com/manab-pr/dolphin/internal/adapter/out/memory"
 	"github.com/manab-pr/dolphin/internal/app/access"
+	"github.com/manab-pr/dolphin/internal/app/assembly"
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/domain"
@@ -34,6 +35,9 @@ type env struct {
 	// approver is a human approver in "core"; dev is a contributor using
 	// an agent token; reader only reads "core".
 	approver, dev, reader domain.Principal
+	// admin is the org admin.
+	admin        domain.Principal
+	readerSecret string
 }
 
 func newEnv(t *testing.T, secure bool) *env { return newEnvWith(t, secure, nil, access.SSOPolicy{}) }
@@ -55,6 +59,7 @@ func newEnvWith(t *testing.T, secure bool, idp port.IdentityProvider, policy acc
 		Tx: store, Access: acc, Orgs: store, Users: store, Projects: store, Store: git, Index: store,
 		Proposals: store, Notes: store, Locker: locallock.New(), Clock: clock{}, Logger: slog.New(slog.DiscardHandler),
 	})
+	search := assembly.NewService(assembly.Deps{Access: acc, Index: store, Notes: store, Users: store})
 	e := &env{t: t, access: acc, knowledge: kn, sso: idp}
 	res, err := acc.Bootstrap(ctx, access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "root@acme.test", Name: "Root"})
 	if err != nil {
@@ -64,6 +69,7 @@ func newEnvWith(t *testing.T, secure bool, idp port.IdentityProvider, policy acc
 	if _, err := acc.CreateProject(ctx, admin, access.CreateProjectInput{Slug: "core", Name: "Core"}); err != nil {
 		t.Fatal(err)
 	}
+	e.admin = admin
 	member := func(email, name string, kind domain.TokenKind, role domain.Role) domain.Principal {
 		user, err := acc.CreateUser(ctx, admin, access.CreateUserInput{Email: email, Name: name})
 		if err != nil {
@@ -76,13 +82,15 @@ func newEnvWith(t *testing.T, secure bool, idp port.IdentityProvider, policy acc
 		if err != nil {
 			t.Fatal(err)
 		}
+		e.readerSecret = secret
 		return e.auth(secret)
 	}
 	e.approver = member("ada@acme.test", "Ada", domain.TokenHuman, domain.RoleApprover)
 	e.dev = member("dev@acme.test", `Dev "Quotes" & Co`, domain.TokenAgent, domain.RoleContributor)
 	e.reader = member("rita@acme.test", "Rita", domain.TokenHuman, domain.RoleReader)
 	e.server = httptest.NewServer(web.NewHandler(web.Deps{
-		Access: acc, Knowledge: kn, Logger: slog.New(slog.DiscardHandler), SecureCookies: secure,
+		Access: acc, Knowledge: kn, Assembly: search, Logger: slog.New(slog.DiscardHandler), SecureCookies: secure,
+		PublicURL: "https://hub.acme.test/",
 	}))
 	t.Cleanup(e.server.Close)
 	return e
@@ -260,8 +268,8 @@ func TestSignInRedirectsStayOnThePage(t *testing.T) {
 			}
 			continue
 		}
-		if loc != "/web/proposals" {
-			t.Fatalf("next %q: Location = %q, want /web/proposals", next, loc)
+		if loc != "/web/" {
+			t.Fatalf("next %q: Location = %q, want /web/", next, loc)
 		}
 	}
 }

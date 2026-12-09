@@ -1,0 +1,214 @@
+package web
+
+import (
+	"cmp"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/manab-pr/dolphin/internal/app/knowledge"
+	"github.com/manab-pr/dolphin/internal/app/port"
+	"github.com/manab-pr/dolphin/internal/domain"
+)
+
+// --- home ---
+
+type projectCard struct {
+	Project   domain.Project
+	Documents int
+	// Pending is how many proposals wait for a decision.
+	Pending int
+}
+
+type homeData struct {
+	Projects []projectCard
+	// Waiting is how many proposals by others wait for a decision; Mine,
+	// how many of the person's own do.
+	Waiting, Mine int
+	OrgAdmin      bool
+	// Agents is how many agent tokens of the person's are in use.
+	Agents int
+}
+
+func (s *server) handleHome(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	ctx := r.Context()
+	me, err := s.access.Whoami(ctx, p)
+	if err != nil {
+		s.renderError(w, r, nil, err)
+		return
+	}
+	data := homeData{OrgAdmin: p.OrgAdmin}
+	projects, err := s.access.ListProjects(ctx, p)
+	if err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
+	for _, project := range projects {
+		docs, _, err := s.knowledge.ListDocuments(ctx, p, project.Slug, domain.DocumentFilter{})
+		if err != nil {
+			s.renderError(w, r, &me, err)
+			return
+		}
+		pending, err := s.knowledge.ListProposals(ctx, p, project.Slug,
+			domain.ProposalFilter{Status: domain.ProposalPending, Limit: maxPerProject})
+		if err != nil {
+			s.renderError(w, r, &me, err)
+			return
+		}
+		for _, prop := range pending {
+			if prop.ProposedBy == p.UserID {
+				data.Mine++
+			} else {
+				data.Waiting++
+			}
+		}
+		data.Projects = append(data.Projects, projectCard{Project: project, Documents: len(docs), Pending: len(pending)})
+	}
+	tokens, err := s.access.ListUserTokens(ctx, p, p.UserID)
+	if err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
+	now := time.Now()
+	for _, t := range tokens {
+		if t.Kind == domain.TokenAgent && t.Usable(now) {
+			data.Agents++
+		}
+	}
+	s.render(w, r, http.StatusOK, "home", &me, data)
+}
+
+// --- a project's documents ---
+
+type docGroup struct {
+	Type domain.DocType
+	Docs []domain.Document
+}
+
+type projectData struct {
+	Project domain.Project
+	Groups  []docGroup
+	Count   int
+	// Query is what was searched for, and Hits what it found.
+	Query    string
+	Searched bool
+	Hits     []port.ChunkHit
+	// CanSearch is false on a hub without a search service.
+	CanSearch bool
+}
+
+// docTypes is the order documents are listed in.
+var docTypes = []domain.DocType{
+	domain.DocArchitecture, domain.DocDecision, domain.DocConvention, domain.DocRunbook, domain.DocReference,
+}
+
+// maxSearchHits bounds a search's results on the page.
+const maxSearchHits = 20
+
+func (s *server) handleProject(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	ctx := r.Context()
+	me, err := s.access.Whoami(ctx, p)
+	if err != nil {
+		s.renderError(w, r, nil, err)
+		return
+	}
+	project, err := s.access.AuthorizeProject(ctx, p, r.PathValue("project"), domain.RoleReader)
+	if err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
+	data := projectData{Project: project, Query: strings.TrimSpace(r.URL.Query().Get("q")), CanSearch: s.assembly != nil}
+	if data.Query != "" && s.assembly != nil {
+		res, err := s.assembly.Search(ctx, p, project.Slug, data.Query, maxSearchHits, false)
+		if err != nil {
+			s.renderError(w, r, &me, err)
+			return
+		}
+		data.Searched, data.Hits = true, res.Sections
+		s.render(w, r, http.StatusOK, "project", &me, data)
+		return
+	}
+	docs, _, err := s.knowledge.ListDocuments(ctx, p, project.Slug, domain.DocumentFilter{})
+	if err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
+	data.Count = len(docs)
+	// Pinned documents first: they are what every agent is given.
+	slices.SortStableFunc(docs, func(a, b domain.Document) int {
+		if a.Pinned != b.Pinned {
+			if a.Pinned {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.Path, b.Path)
+	})
+	for _, t := range docTypes {
+		group := docGroup{Type: t}
+		for _, d := range docs {
+			if d.Type == t {
+				group.Docs = append(group.Docs, d)
+			}
+		}
+		if len(group.Docs) > 0 {
+			data.Groups = append(data.Groups, group)
+		}
+	}
+	s.render(w, r, http.StatusOK, "project", &me, data)
+}
+
+// --- one document ---
+
+type documentData struct {
+	View    knowledge.DocumentView
+	Blocks  []block
+	History []historyRow
+}
+
+type historyRow struct {
+	Proposal domain.Proposal
+	Proposer string
+	Reviewer string
+}
+
+func (s *server) handleDocument(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	ctx := r.Context()
+	me, err := s.access.Whoami(ctx, p)
+	if err != nil {
+		s.renderError(w, r, nil, err)
+		return
+	}
+	project := r.PathValue("project")
+	var data documentData
+	if data.View, err = s.knowledge.GetDocument(ctx, p, project, knowledge.DocumentRef{Path: r.PathValue("path")}, ""); err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
+	data.Blocks = blocks(data.View.Document.Body)
+	// The page already shows the title; a document that opens with it
+	// would say it twice.
+	if len(data.Blocks) > 0 && data.Blocks[0].Kind == "h" && data.Blocks[0].Text == data.View.Document.Title {
+		data.Blocks = data.Blocks[1:]
+	}
+	history, err := s.knowledge.History(ctx, p, project, data.View.Document.ID)
+	if err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
+	names, err := s.names(r, p)
+	if err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
+	// Newest change first.
+	for _, prop := range slices.Backward(history) {
+		row := historyRow{Proposal: prop, Proposer: cmp.Or(names[prop.ProposedBy], "unknown")}
+		if prop.ReviewedBy != nil {
+			row.Reviewer = cmp.Or(names[*prop.ReviewedBy], "unknown")
+		}
+		data.History = append(data.History, row)
+	}
+	s.render(w, r, http.StatusOK, "document", &me, data)
+}

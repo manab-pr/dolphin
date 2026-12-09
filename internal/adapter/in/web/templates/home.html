@@ -1,0 +1,48 @@
+{{define "title"}}dolphin{{end}}
+{{define "content"}}
+{{with .Page}}
+<h1>Knowledge</h1>
+<p class="lead">What your team has approved for its agents to work from.</p>
+
+{{if or .Waiting .Mine}}
+<div class="notices">
+  {{if .Waiting}}<a class="notice" href="/web/proposals?status=pending"><strong>{{.Waiting}}</strong> {{if eq .Waiting 1}}proposal waits{{else}}proposals wait{{end}} for a decision</a>{{end}}
+  {{if .Mine}}<a class="notice quiet" href="/web/proposals?status=pending"><strong>{{.Mine}}</strong> of your own {{if eq .Mine 1}}is{{else}}are{{end}} pending</a>{{end}}
+</div>
+{{end}}
+
+{{if .Projects}}
+<h2>Projects</h2>
+<div class="cards">
+  {{range .Projects}}
+  <a class="card" href="/web/projects/{{.Project.Slug}}">
+    <span class="card-title">{{.Project.Name}}</span>
+    <span class="muted">{{.Project.Slug}}</span>
+    <span class="card-facts">
+      <span><strong>{{.Documents}}</strong> {{if eq .Documents 1}}document{{else}}documents{{end}}</span>
+      {{if .Pending}}<span class="status pending">{{.Pending}} pending</span>{{end}}
+    </span>
+  </a>
+  {{end}}
+</div>
+{{else}}
+<div class="empty">
+  <h2>No projects yet</h2>
+  {{if .OrgAdmin}}
+  <p>A project holds the documents and notes of one codebase or team. Create the first one from a terminal:</p>
+  <pre class="cmd">dolphin project create core --name "Core"</pre>
+  <p>Then invite people with <code>dolphin invite</code>, and connect an agent under <a href="/web/tokens">My agents</a>.</p>
+  {{else}}
+  <p>You are not a member of any project. Ask an admin of your hub to add you to one.</p>
+  {{end}}
+</div>
+{{end}}
+
+<h2>Your agents</h2>
+{{if .Agents}}
+<p>{{.Agents}} {{if eq .Agents 1}}agent is{{else}}agents are{{end}} connected as you. <a href="/web/tokens">See and manage them</a>.</p>
+{{else}}
+<p>No agent is connected as you yet. <a href="/web/tokens">Connect one</a>, so that it reads this knowledge before it works and can propose what it learns.</p>
+{{end}}
+{{end}}
+{{end}}

@@ -1,9 +1,15 @@
 ---
 title: The web page
-description: The hub's page for reviewing proposals in a browser, and how signing in to it works.
+description: The hub's page for reading the knowledge, reviewing proposals and managing your agents in a browser, and how signing in to it works.
 ---
 
-The hub serves a page for reviewing proposals at `/web/`, and `/` sends you there. Approvers list proposals across their projects, read the rationale and diff, and approve, reject or withdraw. It needs nothing to set up.
+The hub serves a page at `/web/`, and `/` sends you there. It needs nothing to set up, and everyone sees only the projects they belong to.
+
+- **Knowledge.** Your projects, each project's approved documents by type, and a search within a project. A document shows its text, owner, tags and the history of who proposed and approved each change.
+- **Proposals.** Approvers list proposals across their projects, read the rationale and diff, and approve, reject or withdraw.
+- **My agents.** The agents connected as you, with when each was last used and when it expires. Revoke one, or create a token for a new agent; the page shows the token once, with the command that gives it to Claude Code and the address and header for any other agent. Your sign-ins (the CLI on each machine, browser sessions) are listed too and can be revoked.
+
+Creating projects, inviting people and the other admin tasks still need the [CLI](../../guides/admin/).
 
 ```sh
 dolphin web                  # opens it, signed in as you
@@ -27,5 +33,8 @@ A session is a human token labelled `web session`, valid for 12 hours. `dolphin 
 - The token is kept in an HttpOnly, SameSite=Lax cookie for `/web/`. It is marked Secure when the request came over HTTPS, when the proxy says so with `X-Forwarded-Proto: https` (Caddy in the Compose file does), or when `DOLPHIN_PUBLIC_URL` starts with `https://`.
 - Forms refuse cross-site requests. The page has no JavaScript, its Content-Security-Policy allows nothing but its own style sheet, and it cannot be framed. Responses are not cached.
 - After sign-in, it only ever sends you to a page under `/web/`, so a crafted link cannot send you elsewhere.
+
+- The page creates agent tokens only. An agent token cannot approve, issue tokens or administer, so a stolen browser session cannot make itself a lasting sign-in here. A new token is in one response that is never cached, and never in an address.
+- Documents are shown as text: nothing in a document becomes markup, a link or an image on the page.
 
 Serve the hub over HTTPS for anyone but yourself, as with the CLI.

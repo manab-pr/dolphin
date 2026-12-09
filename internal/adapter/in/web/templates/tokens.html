@@ -1,0 +1,107 @@
+{{define "title"}}dolphin: my agents{{end}}
+{{define "content"}}
+{{with .Page}}
+<h1>My agents</h1>
+<p class="lead">Each agent reaches the hub with a token of its own, acting as you. Revoke one and that agent is cut off at once.</p>
+{{if .Done}}<p class="done">{{.Done}}</p>{{end}}
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+
+{{if .Secret}}
+<section class="secret">
+  <h2>Token for &ldquo;{{.Created.Label}}&rdquo;</h2>
+  <p><strong>Copy it now.</strong> It is shown this once, and the hub keeps no copy it can show again.</p>
+  <pre class="cmd">{{.Secret}}</pre>
+  <h3>Give it to an agent</h3>
+  <p>With the dolphin CLI on your machine, <code>dolphin connect</code> does all of this for you. Without it:</p>
+  <p class="muted">Claude Code</p>
+  <pre class="cmd">claude mcp add --scope user --transport http dolphin {{.MCPURL}} --header "Authorization: Bearer {{.Secret}}"</pre>
+  <p class="muted">Any other agent that speaks MCP over HTTP</p>
+  <dl class="facts">
+    <dt>Address</dt><dd><code>{{.MCPURL}}</code></dd>
+    <dt>Header</dt><dd><code>Authorization: Bearer {{.Secret}}</code></dd>
+  </dl>
+  <p class="muted">Other people on a shared computer can see a token typed on a command line while the command runs.</p>
+</section>
+{{end}}
+
+<h2>Connected agents</h2>
+{{if .Agents}}
+<table>
+  <thead><tr><th>Agent</th><th>Project</th><th>Last used</th><th>Expires</th><th></th></tr></thead>
+  <tbody>
+  {{range .Agents}}
+  <tr>
+    <td>{{.Token.Label}}<div class="muted">since {{dayt .Token.CreatedAt}}</div></td>
+    <td>{{if .Project}}{{.Project}}{{else}}<span class="muted">all yours</span>{{end}}</td>
+    <td>{{if .Token.LastUsedAt}}{{whenp .Token.LastUsedAt}}{{else}}<span class="muted">never</span>{{end}}</td>
+    <td>{{if .Token.ExpiresAt}}{{day .Token.ExpiresAt}}{{else}}<span class="muted">never</span>{{end}}</td>
+    <td class="side"><form method="post" action="/web/tokens/{{.Token.ID}}/revoke"><button class="link danger" type="submit">Revoke</button></form></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">No agent is connected as you.</p>
+{{end}}
+
+<h2>Connect an agent</h2>
+<form class="stack" method="post" action="/web/tokens">
+  <div>
+    <label for="label">Name</label>
+    <input id="label" name="label" value="{{.Label}}" placeholder="Claude Code on my laptop" maxlength="100" required>
+    <p class="hint">Which agent, on which machine: this is how you will tell it apart later.</p>
+  </div>
+  <div class="row">
+    <div>
+      <label for="project">May use</label>
+      <select id="project" name="project">
+        <option value="">all my projects</option>
+        {{range .Projects}}<option value="{{.Slug}}"{{if eq .Slug $.Page.Project}} selected{{end}}>only {{.Slug}}</option>{{end}}
+      </select>
+    </div>
+    <div>
+      <label for="days">Works for</label>
+      <select id="days" name="days">
+        {{range .Lifetimes}}<option value="{{.}}"{{if eq . $.Page.Days}} selected{{end}}>{{if .}}{{.}} days{{else}}until revoked{{end}}</option>{{end}}
+      </select>
+    </div>
+  </div>
+  <button type="submit">Create token</button>
+</form>
+
+{{if .Sessions}}
+<h2>Your sign-ins</h2>
+<p class="muted">The CLI on each machine and each browser session. These can approve and administer as you.</p>
+<table>
+  <thead><tr><th>Where</th><th>Project</th><th>Last used</th><th>Expires</th><th></th></tr></thead>
+  <tbody>
+  {{range .Sessions}}
+  <tr>
+    <td>{{.Token.Label}}{{if .Current}} <span class="tag">this session</span>{{end}}</td>
+    <td>{{if .Project}}{{.Project}}{{else}}<span class="muted">all yours</span>{{end}}</td>
+    <td>{{if .Token.LastUsedAt}}{{whenp .Token.LastUsedAt}}{{else}}<span class="muted">never</span>{{end}}</td>
+    <td>{{if .Token.ExpiresAt}}{{day .Token.ExpiresAt}}{{else}}<span class="muted">never</span>{{end}}</td>
+    <td class="side">{{if not .Current}}<form method="post" action="/web/tokens/{{.Token.ID}}/revoke"><button class="link danger" type="submit">Revoke</button></form>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}
+
+{{if .Past}}
+<h2>No longer working</h2>
+<table class="past">
+  <thead><tr><th>Name</th><th>Kind</th><th>Ended</th></tr></thead>
+  <tbody>
+  {{range .Past}}
+  <tr>
+    <td>{{.Token.Label}}</td>
+    <td>{{.Token.Kind}}</td>
+    <td>{{if .Token.RevokedAt}}revoked {{day .Token.RevokedAt}}{{else}}expired {{day .Token.ExpiresAt}}{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}
+{{end}}
+{{end}}
