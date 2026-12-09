@@ -1,0 +1,30 @@
+name: Documentation
+description: A page that is wrong, unclear or missing.
+labels: [documentation, triage]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      description: The page's address, or the file in `site/src/content/docs/`. For a missing page, where you looked.
+      placeholder: https://manab-pr.github.io/dolphin/hub/kubernetes/
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong
+      options:
+        - It is wrong or out of date
+        - It is unclear or hard to follow
+        - Something is missing
+        - A link or example is broken
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Quote the part you mean, and say what it should say, or what you needed to find.
+    validations:
+      required: true

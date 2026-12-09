@@ -9,7 +9,7 @@ dolphin is written in Go and released under the [MIT license](https://github.com
 
 ## Set up
 
-You need Go 1.27 or newer, [Task](https://taskfile.dev), [golangci-lint](https://golangci-lint.run), and Docker for the tests that need PostgreSQL.
+You need Go 1.27.4 or newer, [Task](https://taskfile.dev), [golangci-lint](https://golangci-lint.run) 2.15 or newer, and Docker for the tests that need PostgreSQL.
 
 ```sh
 git clone https://github.com/manab-pr/dolphin && cd dolphin
@@ -56,6 +56,10 @@ go test ./cmd/dolphin -run TestCLIReference -update-docs
 
 Every push to `main` that changes `site/` publishes the site to GitHub Pages.
 
+## Issues and pull requests
+
+[CONTRIBUTING.md](https://github.com/manab-pr/dolphin/blob/main/CONTRIBUTING.md) says how to report a bug, ask for a feature and send a pull request, and how they are handled. Issues are opened from [forms](https://github.com/manab-pr/dolphin/issues/new/choose), one for each kind: bug report, feature request, documentation and question.
+
 <Aside>
-Please open an issue to discuss a larger change before you start on it.
+Please open an issue to discuss a larger change before you start on it. Report a security problem [privately](https://github.com/manab-pr/dolphin/security/advisories/new), never in a public issue.
 </Aside>

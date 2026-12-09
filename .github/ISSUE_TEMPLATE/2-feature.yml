@@ -1,0 +1,60 @@
+name: Feature request
+description: Something dolphin does not do yet, or should do differently.
+labels: [enhancement, triage]
+body:
+  - type: markdown
+    attributes:
+      value: Describe the problem first. A clear problem is easier to agree on than a solution, and there may be a way to solve it already.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - dolphin CLI
+        - Agents and MCP (dolphin connect, dolphin mcp, tools)
+        - Hub REST API
+        - Web page (reviewing proposals)
+        - Sign-in, invites, tokens or single sign-on
+        - Search and embeddings
+        - Local mode (no hub)
+        - Deployment (Docker Compose, Helm, Render, install.sh)
+        - Other or not sure
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way today? Who runs into it?
+      placeholder: When a project is renamed, every agent still uses the old slug, so ...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: How dolphin could solve it. Commands, settings or API changes, if you have them in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and workarounds
+      description: Other ways to solve it, and what you do today.
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Would you like to build it?
+      options:
+        - Yes, once the approach is agreed here
+        - Maybe, with some guidance
+        - No
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I searched the existing issues, open and closed, and this is not one of them.
+          required: true
