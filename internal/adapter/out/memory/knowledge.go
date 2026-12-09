@@ -159,7 +159,13 @@ func (s *Store) CreateProposal(_ context.Context, p domain.Proposal) error {
 			return domain.ErrNotFound
 		}
 	}
+	for _, id := range p.MoreNoteIDs {
+		if _, ok := s.st.notes[id]; !ok {
+			return domain.ErrNotFound
+		}
+	}
 	p.Document.Tags = slices.Clone(p.Document.Tags)
+	p.MoreNoteIDs = slices.Clone(p.MoreNoteIDs)
 	p.Document.Version = ""
 	s.st.proposals[p.ID] = p
 	return nil

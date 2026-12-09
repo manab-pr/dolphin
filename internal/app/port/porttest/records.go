@@ -284,7 +284,7 @@ func RunRecordStore(t *testing.T, newStore func(t *testing.T) RecordStore) {
 		p := domain.Proposal{
 			ID: domain.NewID(), OrgID: f.org.ID, ProjectID: f.project.ID, Kind: domain.ProposeCreate,
 			Document:     domain.Document{ID: domain.NewID(), Path: "flaky.md", Title: "Flaky", Type: domain.DocReference, Body: "b"},
-			SourceNoteID: &flaky.ID, ProposedBy: f.user.ID, ProposedTokenID: domain.NewID(),
+			SourceNoteID: &flaky.ID, MoreNoteIDs: []domain.ID{all[1].ID}, ProposedBy: f.user.ID, ProposedTokenID: domain.NewID(),
 			ProposedTokenKind: domain.TokenHuman, CreatedAt: baseTime, Status: domain.ProposalPending,
 		}
 		must(t, s.CreateProposal(ctx, p))
@@ -292,6 +292,15 @@ func RunRecordStore(t *testing.T, newStore func(t *testing.T) RecordStore) {
 		must(t, err)
 		if gotP.SourceNoteID == nil || *gotP.SourceNoteID != flaky.ID {
 			t.Errorf("source note = %v, want %v", gotP.SourceNoteID, flaky.ID)
+		}
+		// And at the further notes that go into the same document.
+		if len(gotP.MoreNoteIDs) != 1 || gotP.MoreNoteIDs[0] != all[1].ID {
+			t.Errorf("more notes = %v, want %v", gotP.MoreNoteIDs, all[1].ID)
+		}
+		listed, err := s.ListProposals(ctx, f.project.ID, domain.ProposalFilter{Limit: 10})
+		must(t, err)
+		if len(listed) != 1 || len(listed[0].MoreNoteIDs) != 1 {
+			t.Errorf("listed proposals = %+v, want one with its further note", listed)
 		}
 	})
 

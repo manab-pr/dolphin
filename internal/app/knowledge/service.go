@@ -206,7 +206,14 @@ type ProposeInput struct {
 	// FromNote, when set, marks the proposal as promoting that note. The
 	// note is marked promoted when the proposal is approved.
 	FromNote *domain.ID
+	// MoreNotes are further notes the proposal promotes, for a document
+	// made from several. The first stands in for FromNote when that is
+	// not set.
+	MoreNotes []domain.ID
 }
+
+// MaxNotesPerProposal is the most notes one proposal promotes.
+const MaxNotesPerProposal = 50
 
 // Propose records a change for an approver to review. Agents and people
 // with the contributor role may propose.
@@ -221,10 +228,22 @@ func (s *Service) Propose(ctx context.Context, p domain.Principal, in ProposeInp
 	if err := domain.ValidateText("rationale", in.Rationale); err != nil {
 		return domain.Proposal{}, err
 	}
+	var fromNotes []domain.ID
 	if in.FromNote != nil {
-		note, err := s.d.Notes.NoteByID(ctx, *in.FromNote)
+		fromNotes = append(fromNotes, *in.FromNote)
+	}
+	for _, id := range in.MoreNotes {
+		if !slices.Contains(fromNotes, id) {
+			fromNotes = append(fromNotes, id)
+		}
+	}
+	if len(fromNotes) > MaxNotesPerProposal {
+		return domain.Proposal{}, domain.Invalidf(errmsg.TooManyNotes, MaxNotesPerProposal)
+	}
+	for _, id := range fromNotes {
+		note, err := s.d.Notes.NoteByID(ctx, id)
 		if err != nil || note.ProjectID != project.ID {
-			return domain.Proposal{}, domain.NotFoundf(errmsg.NoteNotFound, *in.FromNote, project.Slug)
+			return domain.Proposal{}, domain.NotFoundf(errmsg.NoteNotFound, id, project.Slug)
 		}
 		if note.Status != domain.NoteActive {
 			return domain.Proposal{}, domain.Conflictf(errmsg.NoteNotActive, note.ID, note.Status)
@@ -237,8 +256,15 @@ func (s *Service) Propose(ctx context.Context, p domain.Principal, in ProposeInp
 
 	prop := domain.Proposal{
 		ID: domain.NewID(), OrgID: p.OrgID, ProjectID: project.ID, Kind: in.Kind, Rationale: in.Rationale,
-		SourceNoteID: in.FromNote, ProposedBy: p.UserID, ProposedTokenID: p.TokenID, ProposedTokenKind: p.TokenKind,
+		ProposedBy: p.UserID, ProposedTokenID: p.TokenID, ProposedTokenKind: p.TokenKind,
 		CreatedAt: s.d.Clock.Now(), Status: domain.ProposalPending,
+	}
+	if len(fromNotes) > 0 {
+		prop.SourceNoteID = &fromNotes[0]
+		prop.MoreNoteIDs = slices.Clone(fromNotes[1:])
+		if len(prop.MoreNoteIDs) == 0 {
+			prop.MoreNoteIDs = nil
+		}
 	}
 	switch in.Kind {
 	case domain.ProposeCreate:
@@ -638,8 +664,12 @@ func (s *Service) recordApproval(ctx context.Context, p domain.Principal, prop d
 	if err := s.d.Proposals.DecideProposal(ctx, prop.ID, d); err != nil {
 		return fmt.Errorf("record approval: %w", err)
 	}
+	promoted := slices.Clone(prop.MoreNoteIDs)
 	if prop.SourceNoteID != nil {
-		err := s.d.Notes.SetNoteStatus(ctx, *prop.SourceNoteID, domain.NotePromoted, p.UserID, d.At)
+		promoted = append(promoted, *prop.SourceNoteID)
+	}
+	for _, id := range promoted {
+		err := s.d.Notes.SetNoteStatus(ctx, id, domain.NotePromoted, p.UserID, d.At)
 		// A note dismissed meanwhile stays dismissed.
 		if err != nil && !errors.Is(err, domain.ErrConflict) && !errors.Is(err, domain.ErrNotFound) {
 			return fmt.Errorf("promote note: %w", err)

@@ -134,7 +134,7 @@ func TestProposeFromAForm(t *testing.T) {
 	}
 	want(t, e.do("GET", "/web/projects/core/propose?note="+n.ID.String(), session, nil), http.StatusOK, "Backups run at 02:00 UTC.", "From a note")
 	res = e.do("POST", "/web/projects/core/propose", session, url.Values{
-		"note": {n.ID.String()}, "title": {"Backups"}, "type": {"reference"}, "path": {"reference/backups.md"},
+		"notes": {n.ID.String()}, "title": {"Backups"}, "type": {"reference"}, "path": {"reference/backups.md"},
 		"body": {"Backups run at 02:00 UTC.\n"}, "rationale": {"Proved right."},
 	})
 	want(t, res, http.StatusSeeOther)
@@ -150,6 +150,56 @@ func TestProposeFromAForm(t *testing.T) {
 
 // Notes that say the same thing are shown once, and several notes are
 // dismissed together.
+func TestSeveralNotesIntoOneDocument(t *testing.T) {
+	e := newEnv(t, false)
+	ctx := t.Context()
+	add := func(text string, tags ...string) domain.Note {
+		t.Helper()
+		n, err := e.notes.Add(ctx, e.dev, "core", text, tags)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	a := add("Deploys freeze on Fridays.", "deploy")
+	again := add("deploys freeze on fridays", "deploy")
+	b := add("Deploys need two approvals.", "deploy", "review")
+	left := add("The cache is Redis.")
+	session := e.signIn(e.approver)
+	want(t, e.do("GET", "/web/projects/core/notes", session, nil), http.StatusOK,
+		"Make ticked one document", `formaction="/web/projects/core/propose"`)
+
+	// The ticked notes fill the form, each text once.
+	ids := a.ID.String() + "," + again.ID.String() + "," + b.ID.String()
+	q := url.Values{"ids": {a.ID.String() + "," + again.ID.String(), b.ID.String()}, "reason": {""}}
+	res := e.do("GET", "/web/projects/core/propose?"+q.Encode(), session, nil)
+	want(t, res, http.StatusOK, "From 3 notes", "- Deploys freeze on Fridays.\n- Deploys need two approvals.",
+		`name="notes" value="`+ids+`"`, `value="deploy, review"`)
+	if strings.Contains(res.body, "deploys freeze on fridays") {
+		t.Error("a note that repeats another is in the text twice")
+	}
+	want(t, e.do("GET", "/web/projects/core/propose?ids=", session, nil), http.StatusBadRequest)
+	want(t, e.do("GET", "/web/projects/core/propose?ids="+domain.NewID().String(), session, nil), http.StatusNotFound)
+
+	res = e.do("POST", "/web/projects/core/propose", session, url.Values{
+		"notes": {ids}, "title": {"Deploys"}, "type": {"runbook"}, "path": {"runbooks/deploys.md"},
+		"body": {"- Fridays\n- Two approvals\n"}, "rationale": {"Proved right."},
+	})
+	want(t, res, http.StatusSeeOther)
+	id, err := domain.ParseID(strings.TrimSuffix(strings.TrimPrefix(res.header.Get("Location"), "/web/proposals/"), "?done=propose"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Someone else approves: nobody approves their own proposal.
+	if _, err := e.knowledge.Approve(ctx, e.admin, id, ""); err != nil {
+		t.Fatal(err)
+	}
+	active, err := e.notes.List(ctx, e.admin, "core", domain.NoteFilter{Status: domain.NoteActive, Limit: 50})
+	if err != nil || len(active) != 1 || active[0].ID != left.ID {
+		t.Errorf("active notes after approval = %+v, %v; want only the one not ticked", active, err)
+	}
+}
+
 func TestNotesGroupedAndDismissedTogether(t *testing.T) {
 	e := newEnv(t, false)
 	ctx := t.Context()

@@ -40,6 +40,7 @@ type Proposal struct {
 	BasePath    string     `json:"base_path,omitempty"`
 	Rationale   string     `json:"rationale,omitempty"`
 	FromNote    string     `json:"from_note,omitempty"`
+	MoreNotes   []string   `json:"more_notes,omitempty"`
 	ProposedBy  string     `json:"proposed_by"`
 	ProposedVia string     `json:"proposed_via"`
 	CreatedAt   time.Time  `json:"created_at"`
@@ -75,6 +76,8 @@ type ProposeRequest struct {
 	Body        string   `json:"body,omitempty"`
 	Rationale   string   `json:"rationale,omitempty"`
 	FromNote    string   `json:"from_note,omitempty"`
+	// MoreNotes are further notes the proposal makes canonical.
+	MoreNotes []string `json:"more_notes,omitempty"`
 }
 
 // ApproveRequest approves a proposal.

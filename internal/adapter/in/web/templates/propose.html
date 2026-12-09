@@ -6,11 +6,12 @@
 {{if not .Editing}}{{template "projectnav" dict "Slug" .Project.Slug "At" "propose"}}{{end}}
 <p class="lead">Nothing changes until an approver of this project approves it.</p>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
-{{with .FromNote}}<p class="muted">From a note. When the proposal is approved, the note is marked as promoted.</p>{{end}}
+{{if eq .NoteCount 1}}<p class="muted">From a note. When the proposal is approved, the note is marked as promoted.</p>{{end}}
+{{if gt .NoteCount 1}}<p class="muted">From {{.NoteCount}} notes. When the proposal is approved, all of them are marked as promoted.</p>{{end}}
 
 <form class="stack wide" method="post" action="/web/projects/{{.Project.Slug}}/propose">
   {{with .Editing}}<input type="hidden" name="doc" value="{{.Path}}">{{end}}
-  {{with .FromNote}}<input type="hidden" name="note" value="{{.ID}}">{{end}}
+  {{with .FromNotes}}<input type="hidden" name="notes" value="{{.}}">{{end}}
   <input type="hidden" name="version" value="{{.Version}}">
   <div class="row">
     <div>

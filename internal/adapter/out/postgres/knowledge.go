@@ -151,7 +151,7 @@ func nonNil(tags []string) []string {
 
 const proposalColumns = `id, org_id, project_id, kind, document_id, path, title, type, owner, tags, pinned, body,
 	base_version, base_path, rationale, source_note_id, proposed_by, proposed_token_id, proposed_token_kind,
-	created_at, status, reviewed_by, review_note, commit_revision, decided_at`
+	created_at, status, reviewed_by, review_note, commit_revision, decided_at, more_note_ids`
 
 func scanProposal(row pgx.CollectableRow) (domain.Proposal, error) {
 	var p domain.Proposal
@@ -159,7 +159,10 @@ func scanProposal(row pgx.CollectableRow) (domain.Proposal, error) {
 	err := row.Scan(&p.ID, &p.OrgID, &p.ProjectID, &p.Kind, &d.ID, &d.Path, &d.Title, &d.Type, &d.Owner, &d.Tags,
 		&d.Pinned, &d.Body, &p.BaseVersion, &p.BasePath, &p.Rationale, &p.SourceNoteID, &p.ProposedBy,
 		&p.ProposedTokenID, &p.ProposedTokenKind, &p.CreatedAt, &p.Status, &p.ReviewedBy, &p.ReviewNote,
-		&p.CommitRevision, &p.DecidedAt)
+		&p.CommitRevision, &p.DecidedAt, &p.MoreNoteIDs)
+	if len(p.MoreNoteIDs) == 0 {
+		p.MoreNoteIDs = nil
+	}
 	return p, err
 }
 
@@ -184,10 +187,11 @@ func (s *KnowledgeStore) CreateProposal(ctx context.Context, p domain.Proposal) 
 	d := p.Document
 	_, err := s.db.q(ctx).Exec(ctx,
 		`insert into proposals (`+proposalColumns+`)
-		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)`,
+		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)`,
 		p.ID, p.OrgID, p.ProjectID, string(p.Kind), d.ID, d.Path, d.Title, string(d.Type), d.Owner, nonNil(d.Tags),
 		d.Pinned, d.Body, p.BaseVersion, p.BasePath, p.Rationale, p.SourceNoteID, p.ProposedBy, p.ProposedTokenID,
-		string(p.ProposedTokenKind), p.CreatedAt, string(p.Status), p.ReviewedBy, p.ReviewNote, p.CommitRevision, p.DecidedAt)
+		string(p.ProposedTokenKind), p.CreatedAt, string(p.Status), p.ReviewedBy, p.ReviewNote, p.CommitRevision, p.DecidedAt,
+		append([]domain.ID{}, p.MoreNoteIDs...))
 	return translate(err)
 }
 
