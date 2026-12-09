@@ -513,6 +513,8 @@ Running it again replaces the token: the new one is issued and the one from the 
 
 The token is written only to configuration in your home directory, never into a repository.
 
+With --hooks, Claude Code also gets the project's pinned documents at the start of every session, without having to ask: connect adds a hook to its settings that runs dolphin, with your own login. Other agents have no such hook; for them, use --instructions. disconnect removes it.
+
 ```sh
 dolphin connect [agent...] [flags]
 ```
@@ -523,12 +525,14 @@ Examples:
 dolphin connect                      # every agent found here
 dolphin connect claude codex -p core # only these, limited to project core
 dolphin connect --instructions       # also add the instructions to AGENTS.md / CLAUDE.md here
+dolphin connect claude --hooks -p core  # Claude Code starts every session with core's pinned documents
 ```
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--days` | int | `90` | token lifetime in days; 0 means no expiry |
 | `--dry-run` | bool |  | show what would change, and change nothing |
+| `--hooks` | bool |  | also make Claude Code start every session with the project's pinned documents |
 | `--instructions` | bool |  | also add instructions for the agents to AGENTS.md / CLAUDE.md in this directory |
 | `--name` | string | `dolphin` | the server's name in the agents' configuration |
 

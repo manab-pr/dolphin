@@ -28,6 +28,9 @@ type fakeHub struct {
 	// projects are the caller's; notReady makes /readyz fail.
 	projects []dto.Project
 	notReady bool
+	// pinned and omitted are what "core" gives as context.
+	pinned  []dto.Pinned
+	omitted []dto.Omitted
 	// docs and notes are those of the project "core".
 	docs  []dto.Document
 	notes []dto.Note
@@ -97,6 +100,8 @@ func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.notes = append(h.notes, dto.Note{ID: "n" + strconv.Itoa(len(h.notes)+1), Text: req.Text, Tags: req.Tags})
 		out = h.notes[len(h.notes)-1]
+	case "POST /v1/projects/core/context":
+		out = dto.Context{Project: "core", Pinned: h.pinned, Omitted: h.omitted}
 	case "GET /v1/me":
 		out = dto.Me{User: dto.User{ID: "u0", Name: "Ada", Email: "ada@acme.test"},
 			Token: dto.MeToken{ID: "login", Kind: cmp.Or(h.meKind, "human"), Label: "laptop"}}

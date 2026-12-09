@@ -32,6 +32,7 @@ func (a *app) connectCmd() *cobra.Command {
 		name         string
 		days         int
 		instructions bool
+		hooks        bool
 		dryRun       bool
 	)
 	cmd := &cobra.Command{
@@ -47,10 +48,16 @@ Running it again replaces the token: the new one is issued and the one from
 the previous run is revoked. Agents that are running must be restarted.
 
 The token is written only to configuration in your home directory, never
-into a repository.`,
+into a repository.
+
+With --hooks, Claude Code also gets the project's pinned documents at the
+start of every session, without having to ask: connect adds a hook to its
+settings that runs dolphin, with your own login. Other agents have no such
+hook; for them, use --instructions. disconnect removes it.`,
 		Example: `  dolphin connect                      # every agent found here
   dolphin connect claude codex -p core # only these, limited to project core
-  dolphin connect --instructions       # also add the instructions to AGENTS.md / CLAUDE.md here`,
+  dolphin connect --instructions       # also add the instructions to AGENTS.md / CLAUDE.md here
+  dolphin connect claude --hooks -p core  # Claude Code starts every session with core's pinned documents`,
 		GroupID:   groupSetup,
 		ValidArgs: agentIDs(),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -71,11 +78,17 @@ into a repository.`,
 				project = a.project
 			}
 			if a.local != nil {
-				return a.connectLocal(cmd, targets, name, instructions, dryRun)
+				if err := a.connectLocal(cmd, targets, name, instructions, dryRun); err != nil {
+					return err
+				}
+				return a.connectHooks(targets, "", hooks, dryRun)
 			}
 			srv := mcpServer{name: name, url: strings.TrimRight(a.url, "/") + "/mcp"}
 			if dryRun {
-				return a.planConnect(targets, srv, project, instructions)
+				if err := a.planConnect(targets, srv, project, instructions); err != nil {
+					return err
+				}
+				return a.connectHooks(targets, project, hooks, true)
 			}
 			if err := a.requireHumanToken(cmd.Context()); err != nil {
 				return err
@@ -108,6 +121,9 @@ into a repository.`,
 					return err
 				}
 			}
+			if err := a.connectHooks(targets, project, hooks, false); err != nil {
+				failed = append(failed, err)
+			}
 			return errors.Join(failed...)
 		},
 	}
@@ -115,8 +131,32 @@ into a repository.`,
 	f.StringVar(&name, "name", defaultServerName, "the server's name in the agents' configuration")
 	f.IntVar(&days, "days", defaultConnectDays, "token lifetime in days; 0 means no expiry")
 	f.BoolVar(&instructions, "instructions", false, "also add instructions for the agents to AGENTS.md / CLAUDE.md in this directory")
+	f.BoolVar(&hooks, "hooks", false, "also make Claude Code start every session with the project's pinned documents")
 	f.BoolVar(&dryRun, "dry-run", false, "show what would change, and change nothing")
 	return cmd
+}
+
+// connectHooks installs the session-start hook when --hooks asks for it,
+// for the agents among targets that have hooks: Claude Code.
+func (a *app) connectHooks(targets []agentKind, project string, hooks, dryRun bool) error {
+	if !hooks {
+		return nil
+	}
+	if !slices.ContainsFunc(targets, func(k agentKind) bool { return k.id == "claude" }) {
+		return a.printf("Hooks: none added. Only Claude Code has them, and it is not among the agents connected.\n")
+	}
+	command, err := a.hookCommand(project)
+	if err != nil {
+		return err
+	}
+	path := claudeSettings(a.sys)
+	if dryRun {
+		return a.printf("A hook would be added to %s, run at the start of every Claude Code session:\n  %s\n", path, command)
+	}
+	if _, err := editClaudeHooks(a.sys, command); err != nil {
+		return fmt.Errorf("hooks of Claude Code: %w", err)
+	}
+	return a.printf("Hooks: Claude Code now starts every session with the pinned documents (%s).\n", path)
 }
 
 func (a *app) disconnectCmd() *cobra.Command {
@@ -145,6 +185,18 @@ disconnects every supported agent it finds.`,
 			}
 			var failed []error
 			for _, k := range targets {
+				if k.id == "claude" {
+					// Whatever else fails, the hook must not stay behind
+					// and run for an agent that is no longer connected.
+					changed, err := editClaudeHooks(a.sys, "")
+					if err != nil {
+						failed = append(failed, fmt.Errorf("%s hooks: %w", k.name, err))
+					} else if changed {
+						if err := a.printf("%s: removed the session-start hook\n", k.name); err != nil {
+							return err
+						}
+					}
+				}
 				ctx, cancel := context.WithTimeout(cmd.Context(), agentTimeout)
 				err := k.remove(ctx, a.sys, name)
 				cancel()
