@@ -31,4 +31,10 @@ type AuditEvent struct {
 type AuditFilter struct {
 	Limit  int
 	Before *ID // return only events older than this event
+	// ProjectID, when set, keeps only that project's events.
+	ProjectID *ID
+	// Actions, when not empty, keeps only events with one of these actions.
+	Actions []string
+	// Since, when set, keeps only events from that time on.
+	Since *time.Time
 }

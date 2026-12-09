@@ -32,8 +32,8 @@ Org admins read it with [`GET /v1/audit`](../rest-api/#audit-log).
 | `invite.create`, `invite.revoke`, `invite.redeem` | An invite was created, revoked or used to log in |
 | `signin.code`, `signin.redeem` | A one-time sign-in code was made, or used (for the web page or `login --sso`) |
 | `sso.login` | Someone signed in with single sign-on (with the issuer and subject) |
-| `context.get` | An agent or person asked for context for a task |
-| `knowledge.search` | A search |
+| `context.get` | An agent or person asked for context for a task. `docs` lists the documents it was given |
+| `knowledge.search` | A search. `query` is its text, `results` how many sections it found, `docs` their documents |
 | `document.read` | A document was read |
 | `note.add`, `note.dismiss` | A note was added or dismissed |
 | `proposal.create` | A change was proposed |

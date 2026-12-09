@@ -133,3 +133,32 @@ type Context struct {
 	Omitted         []Omitted `json:"omitted"`
 	EstimatedTokens int       `json:"estimated_tokens"`
 }
+
+// UsageReport says how a project's knowledge was used over some days.
+type UsageReport struct {
+	Days      int             `json:"days"`
+	Since     time.Time       `json:"since"`
+	Documents []DocumentUsage `json:"documents"`
+	Misses    []SearchMiss    `json:"misses"`
+	Searches  int             `json:"searches"`
+	Contexts  int             `json:"contexts"`
+	// Truncated: there were more events than one report reads.
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// DocumentUsage is how one document was used. Reads counts the times it,
+// or a section of it, was given to someone.
+type DocumentUsage struct {
+	Document      Document   `json:"document"`
+	Reads         int        `json:"reads"`
+	AgentReads    int        `json:"agent_reads"`
+	LastReadAt    *time.Time `json:"last_read_at,omitzero"`
+	LastChangedAt *time.Time `json:"last_changed_at,omitzero"`
+}
+
+// SearchMiss is a search that found no section.
+type SearchMiss struct {
+	Query  string    `json:"query"`
+	Count  int       `json:"count"`
+	LastAt time.Time `json:"last_at"`
+}

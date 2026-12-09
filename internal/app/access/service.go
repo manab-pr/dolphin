@@ -614,6 +614,29 @@ func (s *Service) ListAudit(ctx context.Context, p domain.Principal, filter doma
 	return s.d.Audit.List(ctx, p.OrgID, filter)
 }
 
+// ProjectEvents returns a project's audit events with one of the given
+// actions since a time, newest first, at most max of them, and whether
+// there were more. It checks nothing: it is for use cases that have
+// authorized the caller and report on the events, not for showing them.
+func (s *Service) ProjectEvents(ctx context.Context, orgID, projectID domain.ID, actions []string, since time.Time, maxEvents int) ([]domain.AuditEvent, bool, error) {
+	filter := domain.AuditFilter{Limit: 1000, ProjectID: &projectID, Actions: actions, Since: &since}
+	var out []domain.AuditEvent
+	for {
+		page, err := s.d.Audit.List(ctx, orgID, filter)
+		if err != nil {
+			return nil, false, err
+		}
+		out = append(out, page...)
+		if len(out) >= maxEvents {
+			return out[:maxEvents], true, nil
+		}
+		if len(page) < filter.Limit {
+			return out, false, nil
+		}
+		filter.Before = &page[len(page)-1].ID
+	}
+}
+
 var (
 	errOrgAdminOnly = domain.Forbiddenf(errmsg.OrgAdminOnly)
 	errHumanOnly    = domain.Forbiddenf(errmsg.HumanOnly)

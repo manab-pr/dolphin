@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/manab-pr/dolphin/internal/domain"
@@ -358,11 +359,20 @@ func (a *AuditLog) Record(ctx context.Context, e domain.AuditEvent) error {
 }
 
 func (a *AuditLog) List(ctx context.Context, orgID domain.ID, f domain.AuditFilter) ([]domain.AuditEvent, error) {
+	// The actions as one text, each between line breaks, which no action
+	// holds; null means any.
+	var actions any
+	if len(f.Actions) > 0 {
+		actions = "\n" + strings.Join(f.Actions, "\n") + "\n"
+	}
 	return queryAll(ctx, a.db, scanAuditEvent,
 		`select `+auditColumns+` from audit_log
 		  where org_id = ?1 and (?2 is null or id < ?2)
+		    and (?4 is null or project_id = ?4)
+		    and (?5 is null or instr(?5, char(10) || action || char(10)) > 0)
+		    and (?6 is null or occurred_at >= ?6)
 		  order by id desc limit ?3`,
-		idArg(orgID), nullIDArg(f.Before), f.Limit)
+		idArg(orgID), nullIDArg(f.Before), f.Limit, nullIDArg(f.ProjectID), actions, nullTimeArg(f.Since))
 }
 
 func scanAuditEvent(row scanner) (domain.AuditEvent, error) {

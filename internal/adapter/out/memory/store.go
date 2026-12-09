@@ -557,6 +557,15 @@ func (s *Store) List(_ context.Context, orgID domain.ID, filter domain.AuditFilt
 		if filter.Before != nil && e.ID.Compare(*filter.Before) >= 0 {
 			continue
 		}
+		if filter.ProjectID != nil && (e.ProjectID == nil || *e.ProjectID != *filter.ProjectID) {
+			continue
+		}
+		if len(filter.Actions) > 0 && !slices.Contains(filter.Actions, e.Action) {
+			continue
+		}
+		if filter.Since != nil && e.OccurredAt.Before(*filter.Since) {
+			continue
+		}
 		out = append(out, e)
 	}
 	slices.SortFunc(out, func(a, b domain.AuditEvent) int { return b.ID.Compare(a.ID) })
