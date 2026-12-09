@@ -82,6 +82,8 @@ func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		tok.Secret = "dph_secret" + n
 		out = tok
+	case "DELETE /v1/projects/old":
+		out = dto.DeletedProject{Project: dto.Project{Slug: "old", Name: "Old docs"}, Documents: 3}
 	case "POST /v1/proposals/p1/reject":
 		w.WriteHeader(http.StatusConflict)
 		out = dto.Error{Error: dto.ErrorDetail{Code: dto.CodeConflict, Message: "proposal p1 is approved, not pending"}}
@@ -129,6 +131,7 @@ func runWith(t *testing.T, hub *fakeHub, env map[string]string, sys *system, arg
 	}
 	cmd, a := newRoot(getenv, sys)
 	t.Cleanup(a.close)
+	cmd.SetIn(strings.NewReader("")) // never the terminal running the tests
 	cmd.SetOut(&out)
 	cmd.SetErr(io.Discard)
 	cmd.SetArgs(args)
@@ -220,6 +223,32 @@ func TestAdminCommands(t *testing.T) {
 	}
 	if hub.bodies[0] != `{"email":"alice@acme.test","name":"Alice"}` || hub.bodies[1] != `{"role":"contributor"}` {
 		t.Errorf("bodies = %q", hub.bodies)
+	}
+}
+
+func TestProjectDeleteNeedsConfirmation(t *testing.T) {
+	hub := &fakeHub{t: t}
+	env := map[string]string{"DOLPHIN_TOKEN": "tok"}
+
+	// Without a terminal to ask on, it needs --confirm.
+	_, err := run(t, hub, env, "project", "delete", "old")
+	if err == nil || !strings.Contains(err.Error(), "--confirm old") {
+		t.Errorf("without --confirm: %v", err)
+	}
+	_, err = run(t, hub, env, "project", "delete", "old", "--confirm", "other")
+	if err == nil || !strings.Contains(err.Error(), "nothing was deleted") {
+		t.Errorf("with the wrong slug: %v", err)
+	}
+	if len(hub.requests) != 0 {
+		t.Fatalf("requests before confirming = %q", hub.requests)
+	}
+
+	out, err := run(t, hub, env, "project", "delete", "old", "--confirm", "old")
+	if err != nil || !strings.Contains(out, "Deleted project old (Old docs) and its 3 documents.") {
+		t.Errorf("delete = %q, %v", out, err)
+	}
+	if len(hub.requests) != 1 || hub.requests[0] != "DELETE /v1/projects/old" {
+		t.Errorf("requests = %q", hub.requests)
 	}
 }
 

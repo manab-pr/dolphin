@@ -71,6 +71,20 @@ From that moment none of their tokens works, human or agent, web sessions includ
 Removing someone at your identity provider stops new sign-ins, but not the tokens they already have. Disable them on the hub too.
 </Aside>
 
+## Delete a project
+
+```sh
+dolphin project delete old-docs
+```
+
+It asks you to type the slug again; in a script, pass `--confirm old-docs`. Only an org admin can delete a project, and it cannot be undone. It removes:
+
+- its approved documents, with one commit in the knowledge history;
+- its proposals, notes and members;
+- the tokens and invites limited to it, so agents using them lose access.
+
+The knowledge history keeps the documents' earlier versions, and the audit log keeps the project's events. A new project with the same slug starts empty.
+
 ## Audit
 
 Every change, every decision, every refusal and every read by an agent is in the audit log. Read it with an org admin's token:

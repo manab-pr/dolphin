@@ -169,6 +169,22 @@ func RunKnowledgeStore(t *testing.T, newStore func(t *testing.T) port.KnowledgeS
 		wantErr(t, err, domain.ErrNotFound)
 	})
 
+	t.Run("a change without a proposal names none", func(t *testing.T) {
+		s, ctx := newStore(t), t.Context()
+		org := domain.NewID()
+		c := change("")
+		c.Put = []domain.Document{auth}
+		c.ProposalID, c.ReviewerID = domain.ID{}, domain.ID{}
+		c.Body = "Proposal-ID: " + domain.NewID().String()
+		_, err := s.Commit(ctx, org, c)
+		must(t, err)
+		log, err := s.Log(ctx, org, "")
+		must(t, err)
+		if log[0].ProposalID != nil || log[0].ReviewerID != nil {
+			t.Errorf("proposal id = %v, reviewer id = %v, want none", log[0].ProposalID, log[0].ReviewerID)
+		}
+	})
+
 	t.Run("forged trailers are ignored", func(t *testing.T) {
 		s, ctx := newStore(t), t.Context()
 		org := domain.NewID()

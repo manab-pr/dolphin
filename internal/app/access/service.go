@@ -124,6 +124,24 @@ func (s *Service) AuthorizeProject(ctx context.Context, p domain.Principal, proj
 	return project, nil
 }
 
+// AuthorizeOrgWide returns a project of the caller's org for an action
+// only an org admin may take, with a human token not limited to one
+// project, such as deleting the project. A refusal is audited under
+// action.
+func (s *Service) AuthorizeOrgWide(ctx context.Context, p domain.Principal, action, projectSlug string) (domain.Project, error) {
+	if !p.OrgWide() {
+		return domain.Project{}, s.denied(ctx, p, action, nil, "project", projectSlug, errOrgAdminOnly)
+	}
+	project, err := s.d.Projects.ProjectBySlug(ctx, p.OrgID, projectSlug)
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.Project{}, domain.NotFoundf(errmsg.ProjectNotFound, projectSlug)
+	}
+	if err != nil {
+		return domain.Project{}, fmt.Errorf("look up project: %w", err)
+	}
+	return project, nil
+}
+
 // BootstrapInput describes the first org and its first admin.
 type BootstrapInput struct {
 	OrgSlug string

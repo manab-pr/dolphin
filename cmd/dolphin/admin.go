@@ -1,13 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
 	"github.com/manab-pr/dolphin/internal/errmsg"
@@ -201,6 +206,60 @@ func (a *app) projectCmd() *cobra.Command {
 			return a.printf("Removed user %s from %s.\n", args[0], project)
 		},
 	}
-	cmd.AddCommand(createCmd, members, setMember, removeMember)
+	cmd.AddCommand(createCmd, a.projectDeleteCmd(), members, setMember, removeMember)
 	return cmd
+}
+
+func (a *app) projectDeleteCmd() *cobra.Command {
+	var confirm string
+	cmd := &cobra.Command{
+		Use:   "delete <slug>",
+		Short: "Delete a project and everything in it (org admins)",
+		Long: `delete removes a project for good: its approved documents, proposals,
+notes and members, and the tokens and invites limited to it. Agents
+using those tokens lose access. The knowledge history keeps the
+documents' earlier versions, and the audit log keeps the project's
+events. It asks you to type the slug to confirm, or takes --confirm.`,
+		Example: `  dolphin project delete old-docs
+  dolphin project delete old-docs --confirm old-docs     # in a script`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if a.local != nil {
+				return errors.New(errmsg.ProjectDeleteNeedsHub)
+			}
+			slug := args[0]
+			if !cmd.Flags().Changed("confirm") {
+				typed, err := readConfirmation(cmd, fmt.Sprintf("This deletes project %s and everything in it. Type its slug to confirm: ", slug))
+				if err != nil {
+					return fmt.Errorf(errmsg.ProjectDeleteConfirm, slug, slug)
+				}
+				confirm = typed
+			}
+			if confirm != slug {
+				return fmt.Errorf(errmsg.ProjectDeleteMismatch, slug)
+			}
+			var res dto.DeletedProject
+			if err := a.client.do(cmd.Context(), "DELETE", "/v1/projects/"+url.PathEscape(slug), nil, nil, &res); err != nil {
+				return err
+			}
+			return a.printf("Deleted project %s (%s) and its %d documents.\n", res.Project.Slug, res.Project.Name, res.Documents)
+		},
+	}
+	cmd.Flags().StringVar(&confirm, "confirm", "", "the project's slug again, to delete without being asked")
+	return cmd
+}
+
+// readConfirmation asks a question on a terminal and returns the answer.
+// Without a terminal it fails, so a script must confirm with a flag.
+func readConfirmation(cmd *cobra.Command, prompt string) (string, error) {
+	f, ok := cmd.InOrStdin().(*os.File)
+	if !ok || !term.IsTerminal(int(f.Fd())) {
+		return "", errors.New("no terminal")
+	}
+	_, _ = fmt.Fprint(cmd.ErrOrStderr(), prompt)
+	line, err := bufio.NewReader(f).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	return strings.TrimSpace(line), nil
 }
