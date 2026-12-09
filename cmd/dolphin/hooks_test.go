@@ -86,10 +86,19 @@ func TestConnectHooks(t *testing.T) {
 		t.Error("the settings hold a token")
 	}
 
-	// Only Claude Code has hooks.
+	// Codex keeps its hooks in a file of its own, in the same form, and asks to trust them.
 	out, err = runWith(t, &fakeHub{t: t}, env, m.sys, "connect", "codex", "--hooks")
-	if err != nil || !strings.Contains(out, "Hooks: none added") {
+	if err != nil || !strings.Contains(out, "Hooks: Codex now starts every session") || !strings.Contains(out, "/hooks") {
 		t.Errorf("connect codex --hooks: %v\n%s", err, out)
+	}
+	if got := m.file(t, ".codex/hooks.json"); strings.Count(got, "hook session-start") != 3 || strings.Contains(got, "timeout") || strings.Contains(got, "--format") {
+		t.Errorf("codex hooks:\n%s", got)
+	}
+	if out, err = runWith(t, &fakeHub{t: t}, env, m.sys, "disconnect", "codex"); err != nil || !strings.Contains(out, "Codex: removed the session-start hook") {
+		t.Errorf("disconnect codex: %v\n%s", err, out)
+	}
+	if got := m.file(t, ".codex/hooks.json"); strings.Contains(got, "dolphin") {
+		t.Errorf("codex hooks after disconnect:\n%s", got)
 	}
 
 	out, err = runWith(t, &fakeHub{t: t}, env, m.sys, "disconnect", "claude")
@@ -188,5 +197,95 @@ func TestSessionStartHookInLocalMode(t *testing.T) {
 	out = mustRun(t, m, "hook", "session-start")
 	if !strings.Contains(out, "## Errors") || !strings.Contains(out, "Return 422") || strings.Contains(out, "unverified note") {
 		t.Errorf("hook output = %s", out)
+	}
+}
+
+func TestConnectHooksForCursorAndAntigravity(t *testing.T) {
+	m := newFakeMachine(t, "cursor", "agy")
+	m.sys.executable = func() (string, error) { return "/usr/local/bin/dolphin", nil }
+	env := map[string]string{"DOLPHIN_TOKEN": "tok"}
+	// Hooks the person already has.
+	m.write(t, ".cursor/hooks.json", `{"version": 1, "hooks": {"stop": [{"command": "./audit.sh"}], "sessionStart": [{"command": "./mine.sh"}]}}`)
+	m.write(t, ".gemini/config/hooks.json", `{"mine": {"Stop": [{"type": "command", "command": "./mine.sh"}]}}`)
+
+	for range 2 { // a second run does not add another
+		out, err := runWith(t, &fakeHub{t: t}, env, m.sys, "connect", "--hooks", "-p", "core")
+		if err != nil || !strings.Contains(out, "Hooks: Cursor now starts") || !strings.Contains(out, "Hooks: Antigravity now starts") {
+			t.Fatalf("connect --hooks: %v\n%s", err, out)
+		}
+	}
+	var cursor struct {
+		Version int `json:"version"`
+		Hooks   map[string][]struct {
+			Command string `json:"command"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(m.file(t, ".cursor/hooks.json")), &cursor); err != nil {
+		t.Fatal(err)
+	}
+	start := cursor.Hooks["sessionStart"]
+	if cursor.Version != 1 || len(cursor.Hooks["stop"]) != 1 || len(start) != 2 || start[0].Command != "./mine.sh" ||
+		!strings.HasPrefix(start[1].Command, "/usr/local/bin/dolphin hook session-start") || !strings.Contains(start[1].Command, " --format cursor --project core") {
+		t.Errorf("cursor hooks = %+v", cursor)
+	}
+	var agy map[string]map[string][]struct {
+		Type    string `json:"type"`
+		Command string `json:"command"`
+	}
+	if err := json.Unmarshal([]byte(m.file(t, ".gemini/config/hooks.json")), &agy); err != nil {
+		t.Fatal(err)
+	}
+	ours := agy["dolphin"]["SessionStart"]
+	if len(agy) != 2 || len(agy["mine"]["Stop"]) != 1 || len(ours) != 1 || ours[0].Type != "command" || !strings.Contains(ours[0].Command, " --format agy --project core") {
+		t.Errorf("antigravity hooks = %+v", agy)
+	}
+
+	if _, err := runWith(t, &fakeHub{t: t}, env, m.sys, "disconnect"); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.file(t, ".cursor/hooks.json"); strings.Contains(got, "dolphin") || !strings.Contains(got, "./mine.sh") || !strings.Contains(got, "./audit.sh") {
+		t.Errorf("cursor hooks after disconnect:\n%s", got)
+	}
+	if got := m.file(t, ".gemini/config/hooks.json"); strings.Contains(got, "dolphin") || !strings.Contains(got, "./mine.sh") {
+		t.Errorf("antigravity hooks after disconnect:\n%s", got)
+	}
+}
+
+func TestSessionStartHookFormats(t *testing.T) {
+	m := newFakeMachine(t)
+	env := map[string]string{"DOLPHIN_TOKEN": "tok"}
+	hub := func() *fakeHub {
+		return &fakeHub{t: t, projects: []dto.Project{{Slug: "core"}}, pinned: []dto.Pinned{
+			{Document: dto.Document{Path: "errors.md", Title: "Error handling", Body: "Return 422 for \"validation\" errors.\n"}, Citation: "core/errors.md@abc"},
+		}}
+	}
+	out, err := runWith(t, hub(), env, m.sys, "hook", "session-start", "--format", "cursor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cursor struct {
+		Context string `json:"additional_context"`
+	}
+	if err := json.Unmarshal([]byte(out), &cursor); err != nil || !strings.Contains(cursor.Context, `Return 422 for "validation" errors.`) {
+		t.Errorf("cursor output: %v\n%s", err, out)
+	}
+	out, err = runWith(t, hub(), env, m.sys, "hook", "session-start", "--format", "agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var agy struct {
+		Steps []struct {
+			System struct {
+				Text string `json:"systemMessage"`
+			} `json:"systemMessage"`
+		} `json:"injectSteps"`
+	}
+	if err := json.Unmarshal([]byte(out), &agy); err != nil || len(agy.Steps) != 1 || !strings.Contains(agy.Steps[0].System.Text, "## Error handling") {
+		t.Errorf("antigravity output: %v\n%s", err, out)
+	}
+	// Nothing to say is still nothing printed, in every form.
+	out, err = runWith(t, &fakeHub{t: t}, env, m.sys, "hook", "session-start", "--format", "cursor")
+	if err != nil || out != "" {
+		t.Errorf("no project: %v, %q", err, out)
 	}
 }

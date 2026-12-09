@@ -574,7 +574,7 @@ dolphin connect claude --hooks -p core  # Claude Code starts every session with 
 |---|---|---|---|
 | `--days` | int | `90` | token lifetime in days; 0 means no expiry |
 | `--dry-run` | bool |  | show what would change, and change nothing |
-| `--hooks` | bool |  | also make Claude Code start every session with the project's pinned documents |
+| `--hooks` | bool |  | also make the agents start every session with the project's pinned documents |
 | `--instructions` | bool |  | also add instructions for the agents to AGENTS.md / CLAUDE.md in this directory |
 | `--name` | string | `dolphin` | the server's name in the agents' configuration |
 

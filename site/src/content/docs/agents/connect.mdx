@@ -58,31 +58,39 @@ It removes the server from the agents' settings and revokes their tokens.
 `--name` gives the server another name, for example to connect to the hubs of two orgs at once.
 </Aside>
 
-## Giving Claude Code the context without it asking
+## Giving agents the context without their asking
 
-An agent uses the hub only when it decides to call `get_context`, which depends on a line of [instructions](../instructions/) it may skip. For Claude Code, `--hooks` removes that step:
+An agent uses the hub only when it decides to call `get_context`, which depends on a line of [instructions](../instructions/) it may skip. `--hooks` removes that step:
 
 ```sh
-dolphin connect claude --hooks -p backend
+dolphin connect --hooks -p backend
 dolphin connect claude --hooks --dry-run     # see the hook first
 ```
 
-connect adds a hook to Claude Code's user settings (`~/.claude/settings.json`) that runs `dolphin hook session-start` when a session starts, after `/clear`, and after the context is compacted. Claude Code adds what it prints to the model's context:
+connect adds a hook to each agent's own settings that runs `dolphin hook session-start` when a session starts. The agent adds what it prints to the model's context:
 
 - the project's pinned documents, in full, up to about 8,000 characters; the paths of those that did not fit, to read with `get_document`
 - one line on when to call `get_context` and `add_note`
 
+| Agent | Where the hook goes | Notes |
+| --- | --- | --- |
+| Claude Code | `~/.claude/settings.json` | Runs at a new session, after `/clear`, and after the context is compacted |
+| Codex | `~/.codex/hooks.json` | The same three moments. Codex runs a new hook only once you have trusted it: start Codex and run `/hooks` |
+| Cursor | `~/.cursor/hooks.json` | When a new chat is created. Some versions of Cursor do not pass the text on to the model: ask a new chat what the pinned documents say |
+| Antigravity | `~/.gemini/config/hooks.json` | When a new conversation starts |
+
 Things to know:
 
-- **It is off unless you ask**, and only Claude Code has such a hook. For other agents, use `--instructions`.
-- **It runs as you.** The command uses your own login from `dolphin login`, so the read is in the audit log under your name, not the agent's. If you work with `DOLPHIN_URL` and `DOLPHIN_TOKEN` set only in a shell, Claude Code may not have them and the hook prints nothing.
+- **It is off unless you ask.**
+- **The hooks follow each agent's documentation**, and agents change how hooks work between versions. If a hook does nothing, the agent still works as before: check with a new session, and keep `--instructions` as well.
+- **It runs as you.** The command uses your own login from `dolphin login`, so the read is in the audit log under your name, not the agent's. If you work with `DOLPHIN_URL` and `DOLPHIN_TOKEN` set only in a shell, the agent may not have them and the hook prints nothing.
 - **Which project.** The one given with `-p`, or your only project. With several projects and no `-p`, the hook names them and asks the agent to call `get_context` with the right one.
 - **Only approved documents.** Notes are unverified and are not given this way.
 - **It never holds a session up.** If the hub does not answer within 10 seconds or refuses the token, the hook prints nothing and the session starts as usual.
 - **It costs context.** Every session starts with those documents, so pin few and keep them short.
-- Everything else in the settings file is kept, and your own hooks stay. A settings file that is not valid JSON is left untouched and connect says so. `dolphin disconnect claude` removes the hook.
+- Everything else in a settings file is kept, and your own hooks stay. A file that is not valid JSON is left untouched and connect says so. `dolphin disconnect` removes the hook.
 
-There is no hook that asks the agent for notes when a session ends: Claude Code has none that can put a question to the model at that point without forcing the session to go on. The line the hook prints at the start asks for notes as they come up.
+There is no hook that asks the agent for notes when a session ends. Claude Code, Codex, Cursor and Antigravity each have a hook for the end of a turn that can send the agent a message, but it fires after every answer, not once at the end of the work, and makes the agent go on. Asking for notes there would interrupt every exchange. The line the hook prints at the start asks for notes as they come up.
 
 ## Next
 

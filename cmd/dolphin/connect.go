@@ -131,32 +131,48 @@ hook; for them, use --instructions. disconnect removes it.`,
 	f.StringVar(&name, "name", defaultServerName, "the server's name in the agents' configuration")
 	f.IntVar(&days, "days", defaultConnectDays, "token lifetime in days; 0 means no expiry")
 	f.BoolVar(&instructions, "instructions", false, "also add instructions for the agents to AGENTS.md / CLAUDE.md in this directory")
-	f.BoolVar(&hooks, "hooks", false, "also make Claude Code start every session with the project's pinned documents")
+	f.BoolVar(&hooks, "hooks", false, "also make the agents start every session with the project's pinned documents")
 	f.BoolVar(&dryRun, "dry-run", false, "show what would change, and change nothing")
 	return cmd
 }
 
 // connectHooks installs the session-start hook when --hooks asks for it,
-// for the agents among targets that have hooks: Claude Code.
+// for the agents among targets that have one.
 func (a *app) connectHooks(targets []agentKind, project string, hooks, dryRun bool) error {
 	if !hooks {
 		return nil
 	}
-	if !slices.ContainsFunc(targets, func(k agentKind) bool { return k.id == "claude" }) {
-		return a.printf("Hooks: none added. Only Claude Code has them, and it is not among the agents connected.\n")
+	var failed []error
+	for _, k := range targets {
+		t, ok := hookTargets[k.id]
+		if !ok {
+			continue
+		}
+		command, err := a.hookCommand(project, t.format)
+		if err != nil {
+			return err
+		}
+		file := t.file(a.sys)
+		if dryRun {
+			if err := a.printf("A hook would be added to %s, run at the start of every %s session:\n  %s\n", file, k.name, command); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := t.edit(file, command); err != nil {
+			failed = append(failed, fmt.Errorf("hooks of %s: %w", k.name, err))
+			continue
+		}
+		if err := a.printf("Hooks: %s now starts every session with the pinned documents (%s).\n", k.name, file); err != nil {
+			return err
+		}
+		if t.note != "" {
+			if err := a.printf("  %s\n", t.note); err != nil {
+				return err
+			}
+		}
 	}
-	command, err := a.hookCommand(project)
-	if err != nil {
-		return err
-	}
-	path := claudeSettings(a.sys)
-	if dryRun {
-		return a.printf("A hook would be added to %s, run at the start of every Claude Code session:\n  %s\n", path, command)
-	}
-	if _, err := editClaudeHooks(a.sys, command); err != nil {
-		return fmt.Errorf("hooks of Claude Code: %w", err)
-	}
-	return a.printf("Hooks: Claude Code now starts every session with the pinned documents (%s).\n", path)
+	return errors.Join(failed...)
 }
 
 func (a *app) disconnectCmd() *cobra.Command {
@@ -185,10 +201,10 @@ disconnects every supported agent it finds.`,
 			}
 			var failed []error
 			for _, k := range targets {
-				if k.id == "claude" {
+				if t, ok := hookTargets[k.id]; ok {
 					// Whatever else fails, the hook must not stay behind
 					// and run for an agent that is no longer connected.
-					changed, err := editClaudeHooks(a.sys, "")
+					changed, err := t.edit(t.file(a.sys), "")
 					if err != nil {
 						failed = append(failed, fmt.Errorf("%s hooks: %w", k.name, err))
 					} else if changed {
