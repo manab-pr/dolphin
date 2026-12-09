@@ -100,10 +100,20 @@ func loadFirstAdmin(getenv func(string) string) (*access.BootstrapInput, error) 
 		Name:    strings.TrimSpace(getenv("DOLPHIN_BOOTSTRAP_ADMIN_NAME")),
 	}
 	if in == (access.BootstrapInput{}) {
+		if getenv("DOLPHIN_BOOTSTRAP_RECOVER") != "" {
+			return nil, errors.New(errmsg.FirstAdminIncomplete)
+		}
 		return nil, nil
 	}
 	if in.OrgSlug == "" || in.OrgName == "" || in.Email == "" || in.Name == "" {
 		return nil, errors.New(errmsg.FirstAdminIncomplete)
+	}
+	if raw := strings.TrimSpace(getenv("DOLPHIN_BOOTSTRAP_RECOVER")); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			return nil, fmt.Errorf(errmsg.BootstrapRecoverInvalid, raw)
+		}
+		in.Recover = v
 	}
 	return &in, nil
 }

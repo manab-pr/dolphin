@@ -16,6 +16,7 @@ docker compose run --rm hub <command>
 | `hub serve` | `task up` | Run the HTTP server: the REST API, MCP and the web page. The image's default. |
 | `hub migrate` | | Apply pending schema migrations and exit. `serve` does this itself unless `DOLPHIN_AUTO_MIGRATE=false`. |
 | `hub bootstrap` | `task bootstrap` | Create the first org, its admin and the admin's token, printed once. |
+| `hub invite` | | Print a new one-time invite code for an org admin who cannot log in. |
 | `hub embeddings sync` | | Embed new sections and notes now, and remove vectors no longer needed. |
 | `hub healthcheck` | | Exit 0 if the hub on this machine answers its health check. Container health checks use it, since the image has no shell. |
 
@@ -33,6 +34,14 @@ hub bootstrap --org-slug acme --org-name "Acme" --email lead@acme.com --name "Le
 | `--name` | Name of the first admin |
 
 It applies migrations first, so it works on an empty database. Running it again for an existing org fails and creates nothing. On a host with no shell, set the `DOLPHIN_BOOTSTRAP_*` settings instead: `hub serve` then creates the org and admin and logs a one-time invite code. See [Deploy on Render](../../hub/render/).
+
+## `hub invite`
+
+```sh
+hub invite --org-slug acme --email lead@acme.com
+```
+
+Prints a one-time invite code for an existing org admin, for example when every token of theirs expired, or when nobody else can invite them. They run `dolphin login <hub-url>` with it, within 7 days. It runs only where the hub runs (`docker compose run --rm hub invite …`, or `kubectl exec`), never over the network.
 
 ## `hub --version`
 

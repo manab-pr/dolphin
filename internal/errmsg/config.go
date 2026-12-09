@@ -36,6 +36,8 @@ const (
 	// TrustedProxyInvalid: the value.
 	TrustedProxyInvalid  = "DOLPHIN_TRUSTED_PROXIES must be addresses or CIDR ranges, such as 10.0.0.0/8; %q is neither"
 	FirstAdminIncomplete = "set all of DOLPHIN_BOOTSTRAP_ORG_SLUG, _ORG_NAME, _ADMIN_EMAIL and _ADMIN_NAME, or none"
+	// BootstrapRecoverInvalid: the raw value.
+	BootstrapRecoverInvalid = "DOLPHIN_BOOTSTRAP_RECOVER must be true or false, got %q"
 	// EmbeddingsModelInvalid: the raw value.
 	EmbeddingsModelInvalid = "the embeddings model %q is not a valid model name"
 )

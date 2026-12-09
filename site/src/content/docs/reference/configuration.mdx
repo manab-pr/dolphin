@@ -23,7 +23,7 @@ The hub reads its settings from environment variables. With `hub init`, they liv
 
 ### First org and admin
 
-For hosts with no shell, such as [Render](../../hub/render/). All four, or none.
+For hosts with no shell, such as [Render](../../hub/render/). The first four go together: all, or none.
 
 | Variable | Meaning |
 |---|---|
@@ -31,6 +31,7 @@ For hosts with no shell, such as [Render](../../hub/render/). All four, or none.
 | `DOLPHIN_BOOTSTRAP_ORG_NAME` | Display name of the org |
 | `DOLPHIN_BOOTSTRAP_ADMIN_EMAIL` | Email of the first admin |
 | `DOLPHIN_BOOTSTRAP_ADMIN_NAME` | Name of the first admin |
+| `DOLPHIN_BOOTSTRAP_RECOVER` | `true` to log a new code for that admin at the next start when they have no usable token, after they logged in before. For a host with no shell to run `hub invite`; remove it once they are back in |
 
 At each start, the hub creates the org and admin if they do not exist, and logs a one-time invite code for the admin until they have logged in. Each start's code cancels the previous one.
 

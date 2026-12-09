@@ -79,7 +79,7 @@ func newEnvWith(t *testing.T, secure bool, idp port.IdentityProvider, policy acc
 		return e.auth(secret)
 	}
 	e.approver = member("ada@acme.test", "Ada", domain.TokenHuman, domain.RoleApprover)
-	e.dev = member("dev@acme.test", "Dev <script>alert(1)</script>", domain.TokenAgent, domain.RoleContributor)
+	e.dev = member("dev@acme.test", `Dev "Quotes" & Co`, domain.TokenAgent, domain.RoleContributor)
 	e.reader = member("rita@acme.test", "Rita", domain.TokenHuman, domain.RoleReader)
 	e.server = httptest.NewServer(web.NewHandler(web.Deps{
 		Access: acc, Knowledge: kn, Logger: slog.New(slog.DiscardHandler), SecureCookies: secure,
@@ -302,8 +302,8 @@ func TestReviewProposal(t *testing.T) {
 
 	// The list shows it, escaped.
 	res := e.do("GET", "/web/proposals", session, nil)
-	want(t, res, http.StatusOK, "conventions/errors.md", "Dev &lt;script&gt;")
-	if strings.Contains(res.body, "<script>") {
+	want(t, res, http.StatusOK, "conventions/errors.md", "Dev &#34;Quotes&#34; &amp; Co")
+	if strings.Contains(res.body, `"Quotes" &`) {
 		t.Fatal("a name was not escaped")
 	}
 

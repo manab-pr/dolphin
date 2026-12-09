@@ -149,7 +149,7 @@ func (s *Service) ssoDomainAllowed(email string) bool {
 func (s *Service) ssoUser(ctx context.Context, orgID domain.ID, email, name string) (domain.User, error) {
 	local, _, _ := strings.Cut(email, "@")
 	name = strings.TrimSpace(name)
-	if domain.ValidateName("name", name) != nil {
+	if domain.ValidatePersonName("name", name) != nil {
 		name = local
 	}
 	user := domain.User{ID: domain.NewID(), OrgID: orgID, Email: email, Name: cmp.Or(name, email), CreatedAt: s.d.Clock.Now()}

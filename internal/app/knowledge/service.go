@@ -197,6 +197,9 @@ func (s *Service) Propose(ctx context.Context, p domain.Principal, in ProposeInp
 	if len(in.Rationale) > domain.MaxRationaleLen {
 		return domain.Proposal{}, domain.Invalidf(errmsg.RationaleTooLong, domain.MaxRationaleLen)
 	}
+	if err := domain.ValidateText("rationale", in.Rationale); err != nil {
+		return domain.Proposal{}, err
+	}
 	if in.FromNote != nil {
 		note, err := s.d.Notes.NoteByID(ctx, *in.FromNote)
 		if err != nil || note.ProjectID != project.ID {
@@ -480,6 +483,9 @@ func (s *Service) Approve(ctx context.Context, p domain.Principal, id domain.ID,
 	if len(note) > domain.MaxRationaleLen {
 		return domain.Proposal{}, domain.Invalidf(errmsg.ReviewNoteTooLong, domain.MaxRationaleLen)
 	}
+	if err := domain.ValidateText("review note", note); err != nil {
+		return domain.Proposal{}, err
+	}
 	prop, project, err := s.loadProposal(ctx, p, id, domain.RoleApprover)
 	if err != nil {
 		return domain.Proposal{}, err
@@ -637,6 +643,9 @@ func (s *Service) Reject(ctx context.Context, p domain.Principal, id domain.ID, 
 	}
 	if len(reason) > domain.MaxRationaleLen {
 		return domain.Proposal{}, domain.Invalidf(errmsg.ReasonTooLong, domain.MaxRationaleLen)
+	}
+	if err := domain.ValidateText("reason", reason); err != nil {
+		return domain.Proposal{}, err
 	}
 	prop, project, err := s.loadProposal(ctx, p, id, domain.RoleApprover)
 	if err != nil {

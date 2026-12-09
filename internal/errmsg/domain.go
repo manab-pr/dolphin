@@ -25,7 +25,13 @@ const (
 	// FieldTooLongBytes: the field name, the limit.
 	FieldTooLongBytes = "%s must be at most %d bytes"
 	// FieldNotUTF8: the field name.
-	FieldNotUTF8      = "%s must be valid UTF-8"
+	FieldNotUTF8 = "%s must be valid UTF-8"
+	// FieldControlChar: the field name, the character.
+	FieldControlChar = "%s must not contain the control character %U; only tabs and line breaks are allowed"
+	// NameControlChar: the field name, the character.
+	NameControlChar = "%s must be one line without control characters, but contains %U"
+	// NameAngleBracket: the field name.
+	NameAngleBracket  = "%s must not contain < or >"
 	InvalidTokenKind  = "token kind must be agent or human"
 	InvalidRole       = "role must be one of reader, contributor, approver, admin"
 	InvalidDocType    = "type must be one of architecture, decision, convention, runbook, reference"

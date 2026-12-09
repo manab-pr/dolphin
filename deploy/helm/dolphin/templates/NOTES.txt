@@ -20,6 +20,13 @@ a managed database with pgvector, such as Amazon RDS, in production.
      # then http://127.0.0.1:8080
 {{- end }}
 
+{{- if and .Values.ingress.enabled (not .Values.config.DOLPHIN_TRUSTED_PROXIES) }}
+
+   Warning: config.DOLPHIN_TRUSTED_PROXIES is empty, so every request seems
+   to come from the load balancer, and sign-ins from everyone share one rate
+   limit. Set it to the load balancer's addresses, such as the VPC's CIDR.
+{{- end }}
+
 3. Create the first admin:
 {{- if .Values.bootstrap.adminEmail }}
 
@@ -29,6 +36,11 @@ a managed database with pgvector, such as Amazon RDS, in production.
      kubectl -n {{ .Release.Namespace }} logs {{ include "dolphin.fullname" . }}-0 | grep "first admin"
 
    Then, on your machine: dolphin login <hub-url>, and enter the code.
+   Codes are logged only until the admin first logs in. Later, an admin who
+   cannot log in gets a new code from:
+
+     kubectl -n {{ .Release.Namespace }} exec {{ include "dolphin.fullname" . }}-0 -- \
+       hub invite --org-slug {{ .Values.bootstrap.orgSlug }} --email {{ .Values.bootstrap.adminEmail }}
 {{- else }}
 
      kubectl -n {{ .Release.Namespace }} exec {{ include "dolphin.fullname" . }}-0 -- \

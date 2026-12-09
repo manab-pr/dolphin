@@ -90,6 +90,9 @@ func (s *Service) CreateInvite(ctx context.Context, p domain.Principal, in Creat
 		if name == "" {
 			return InviteView{}, "", domain.Invalidf(errmsg.InviteNameRequired, email)
 		}
+		if err := domain.ValidatePersonName("name", name); err != nil {
+			return InviteView{}, "", err
+		}
 	case err != nil:
 		return InviteView{}, "", fmt.Errorf("look up user: %w", err)
 	case existing.DisabledAt != nil:

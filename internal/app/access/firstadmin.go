@@ -14,12 +14,15 @@ import (
 // it gives the admin a one-time invite instead of a token, because the code
 // is shown in the hub's log: once used, or after it expires, it is useless.
 //
-// It returns a new invite code whenever the admin cannot log in yet: the
-// org was just created, or the admin has no usable token. A new code
-// revokes the previous one, which only an old log still shows: logs are
-// often lost with a restarted container, and the code itself is not kept.
-// Once the admin has a token, it returns "". Run it at every start. Like
-// Bootstrap, it takes no principal, so only the operator may reach it.
+// It returns a new invite code until the admin has logged in once: the org
+// was just created, or the admin has never had a token. A new code revokes
+// the previous one, which only an old log still shows: logs are often lost
+// with a restarted container, and the code itself is not kept. Once the
+// admin has had a token, it returns "" for good, even when every token has
+// expired, so that whoever reads the logs later cannot take over the
+// account; OperatorInvite lets an admin back in, or in.Recover, set for one
+// restart, where no shell can run it. Run it at every start.
+// Like Bootstrap, it takes no principal, so only the operator may reach it.
 func (s *Service) EnsureFirstAdmin(ctx context.Context, in BootstrapInput) (string, error) {
 	email, err := in.check()
 	if err != nil {
@@ -42,7 +45,7 @@ func (s *Service) EnsureFirstAdmin(ctx context.Context, in BootstrapInput) (stri
 			if err := s.record(ctx, p, "org.bootstrap", domain.AuditOK, nil, "org", org.Slug, nil); err != nil {
 				return err
 			}
-			code, err = s.firstAdminInvite(ctx, admin)
+			code, err = s.adminInvite(ctx, admin, "first_admin")
 			return err
 		})
 		if err != nil {
@@ -68,6 +71,9 @@ func (s *Service) EnsureFirstAdmin(ctx context.Context, in BootstrapInput) (stri
 	if err != nil {
 		return "", fmt.Errorf("list tokens: %w", err)
 	}
+	if len(tokens) > 0 && !in.Recover {
+		return "", nil
+	}
 	for _, t := range tokens {
 		if t.Usable(now) {
 			return "", nil
@@ -89,7 +95,7 @@ func (s *Service) EnsureFirstAdmin(ctx context.Context, in BootstrapInput) (stri
 				return fmt.Errorf("revoke invite: %w", err)
 			}
 		}
-		code, err = s.firstAdminInvite(ctx, admin)
+		code, err = s.adminInvite(ctx, admin, "first_admin")
 		return err
 	})
 	if err != nil {
@@ -98,9 +104,43 @@ func (s *Service) EnsureFirstAdmin(ctx context.Context, in BootstrapInput) (stri
 	return code, nil
 }
 
-// firstAdminInvite creates an org-admin invite for the admin, from
-// themselves, inside the caller's transaction.
-func (s *Service) firstAdminInvite(ctx context.Context, admin domain.User) (string, error) {
+// OperatorInvite gives an org admin who can no longer log in a new
+// one-time invite code, for example after every token of theirs expired.
+// Like Bootstrap, it takes no principal, so only the operator may reach
+// it, never the network.
+func (s *Service) OperatorInvite(ctx context.Context, orgSlug, email string) (string, error) {
+	email, err := domain.NormalizeEmail(email)
+	if err != nil {
+		return "", err
+	}
+	org, err := s.d.Orgs.OrgBySlug(ctx, orgSlug)
+	if errors.Is(err, domain.ErrNotFound) {
+		return "", domain.NotFoundf(errmsg.OrgNotFound, orgSlug)
+	}
+	if err != nil {
+		return "", fmt.Errorf("look up org: %w", err)
+	}
+	admin, err := s.d.Users.UserByEmail(ctx, org.ID, email)
+	if errors.Is(err, domain.ErrNotFound) {
+		return "", domain.NotFoundf(errmsg.OperatorInviteNoUser, email, orgSlug)
+	}
+	if err != nil {
+		return "", fmt.Errorf("look up user: %w", err)
+	}
+	if admin.DisabledAt != nil || !admin.OrgAdmin {
+		return "", domain.Invalidf(errmsg.OperatorInviteNotAdmin, email)
+	}
+	var code string
+	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		code, err = s.adminInvite(ctx, admin, "operator")
+		return err
+	})
+	return code, err
+}
+
+// adminInvite creates an org-admin invite for the admin, from themselves,
+// inside the caller's transaction. via says how, for the audit log.
+func (s *Service) adminInvite(ctx context.Context, admin domain.User, via string) (string, error) {
 	now := s.d.Clock.Now()
 	code := domain.NewInviteCode()
 	invite := domain.Invite{
@@ -112,7 +152,7 @@ func (s *Service) firstAdminInvite(ctx context.Context, admin domain.User) (stri
 	}
 	p := domain.Principal{UserID: admin.ID, OrgID: admin.OrgID, OrgAdmin: true, TokenKind: domain.TokenHuman}
 	if err := s.record(ctx, p, "invite.create", domain.AuditOK, nil, "invite", invite.ID.String(),
-		map[string]string{"email": admin.Email, "org_admin": "true", "via": "first_admin"}); err != nil {
+		map[string]string{"email": admin.Email, "org_admin": "true", "via": via}); err != nil {
 		return "", err
 	}
 	return code, nil

@@ -47,7 +47,7 @@ Configuration comes from DOLPHIN_* environment variables; see .env.example.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(serveCmd(), migrateCmd(), bootstrapCmd(), embeddingsCmd(), healthcheckCmd())
+	root.AddCommand(serveCmd(), migrateCmd(), bootstrapCmd(), inviteCmd(), embeddingsCmd(), healthcheckCmd())
 	return root
 }
 
@@ -127,6 +127,42 @@ Use it as:  Authorization: Bearer <token>
 	for _, name := range []string{"org-slug", "org-name", "email", "name"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
+	return cmd
+}
+
+// inviteCmd lets an org admin back in who can no longer log in. Like
+// bootstrap, it runs only where the hub runs, never over the network.
+func inviteCmd() *cobra.Command {
+	var orgSlug, email string
+	cmd := &cobra.Command{
+		Use:   "invite",
+		Short: "Give an org admin who cannot log in a new one-time invite code",
+		Long: `invite prints a new one-time invite code for an org admin, for example
+when every token of theirs has expired. They run dolphin login with it,
+within 7 days. It runs where the hub runs: with Kubernetes,
+kubectl exec dolphin-0 -- hub invite ...`,
+		Example: `  hub invite --org-slug acme --email lead@acme.com`,
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return withApp(cmd, func(ctx context.Context, app *bootstrap.App) error {
+				code, err := app.Access.OperatorInvite(ctx, orgSlug, email)
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), `Invite code for %s (works once, within 7 days):
+
+  %s
+
+They run: dolphin login <hub-url>   and enter the code.
+`, email, code)
+				return err
+			})
+		},
+	}
+	cmd.Flags().StringVar(&orgSlug, "org-slug", "", "the org")
+	cmd.Flags().StringVar(&email, "email", "", "the org admin's email address")
+	_ = cmd.MarkFlagRequired("org-slug")
+	_ = cmd.MarkFlagRequired("email")
 	return cmd
 }
 

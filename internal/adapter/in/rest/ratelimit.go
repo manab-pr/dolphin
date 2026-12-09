@@ -2,6 +2,7 @@ package rest
 
 import (
 	"crypto/sha256"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -13,12 +14,18 @@ import (
 	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
-// limiter is a token bucket per client: per bearer token when one is sent,
-// otherwise per remote address. It protects the hub from a runaway agent
-// loop, not from a determined attacker.
+// limiter is a token bucket per client: per bearer token or web session
+// when one is sent, otherwise per address. It protects the hub from a
+// runaway agent loop and from one client flooding it.
+//
+// A credential the limiter has not seen gets its first allowance out of its
+// address's bucket. So a client inventing a new token for every request
+// gets no more than the address's rate, while a real one, whose address
+// bucket is normally full, starts with a full burst of its own.
 type limiter struct {
 	rate  float64 // tokens added per second
 	burst float64
+	max   int // most buckets kept
 
 	mu      sync.Mutex
 	buckets map[string]*bucket
@@ -30,34 +37,65 @@ type bucket struct {
 	last   time.Time
 }
 
-// idleBucketTTL is how long an unused bucket is kept. After that long it
-// would be full anyway, so dropping it changes nothing.
-const idleBucketTTL = 10 * time.Minute
+const (
+	// idleBucketTTL is how long an unused bucket is kept. After that long
+	// it would be full anyway, so dropping it changes nothing.
+	idleBucketTTL = 10 * time.Minute
+	// maxBuckets bounds the limiter's memory. A dropped bucket comes back
+	// full, but a new credential still draws on its address's bucket.
+	maxBuckets = 100_000
+)
 
 func newLimiter(rate float64) *limiter {
-	return &limiter{rate: rate, burst: 2 * rate, buckets: map[string]*bucket{}}
+	return &limiter{rate: rate, burst: 2 * rate, max: maxBuckets, buckets: map[string]*bucket{}}
+}
+
+// clientKeys are the buckets a request is counted against: its address,
+// and its credential when it sends one.
+type clientKeys struct {
+	addr string
+	cred string
 }
 
 // allow takes one token from the client's bucket and reports whether there
 // was one.
-func (l *limiter) allow(key string, now time.Time) bool {
+func (l *limiter) allow(k clientKeys, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if now.Sub(l.sweep) > idleBucketTTL {
-		for k, b := range l.buckets {
-			if now.Sub(b.last) > idleBucketTTL {
-				delete(l.buckets, k)
-			}
-		}
-		l.sweep = now
+	l.prune(now)
+	addr := l.bucket(k.addr, now, l.burst)
+	if k.cred == "" {
+		return addr.take()
 	}
+	cred, ok := l.buckets[k.cred]
+	if !ok {
+		grant := min(l.burst, math.Floor(addr.tokens))
+		if grant < 1 {
+			return false
+		}
+		addr.tokens -= grant
+		cred = l.bucket(k.cred, now, grant)
+	}
+	cred.tokens = min(l.burst, cred.tokens+now.Sub(cred.last).Seconds()*l.rate)
+	cred.last = now
+	return cred.take()
+}
+
+// bucket returns the bucket for key, refilled to now, creating it with
+// tokens if there is none.
+func (l *limiter) bucket(key string, now time.Time, tokens float64) *bucket {
 	b, ok := l.buckets[key]
 	if !ok {
-		b = &bucket{tokens: l.burst, last: now}
+		b = &bucket{tokens: tokens, last: now}
 		l.buckets[key] = b
+		return b
 	}
 	b.tokens = min(l.burst, b.tokens+now.Sub(b.last).Seconds()*l.rate)
 	b.last = now
+	return b
+}
+
+func (b *bucket) take() bool {
 	if b.tokens < 1 {
 		return false
 	}
@@ -65,22 +103,61 @@ func (l *limiter) allow(key string, now time.Time) bool {
 	return true
 }
 
+// prune drops idle buckets every idleBucketTTL, and some buckets whenever
+// there are too many.
+func (l *limiter) prune(now time.Time) {
+	if now.Sub(l.sweep) > idleBucketTTL || len(l.buckets) >= l.max {
+		for k, b := range l.buckets {
+			if now.Sub(b.last) > idleBucketTTL {
+				delete(l.buckets, k)
+			}
+		}
+		l.sweep = now
+	}
+	// Still full: drop a tenth, in the map's random order.
+	if len(l.buckets) >= l.max {
+		n := l.max / 10
+		for k := range l.buckets {
+			if n == 0 {
+				break
+			}
+			delete(l.buckets, k)
+			n--
+		}
+	}
+}
+
 // webSessionCookie is the web page's session cookie.
 const webSessionCookie = "dolphin_session"
 
 // clientKey identifies the caller without keeping the secret in memory: by
-// bearer token, by web session, or else by address. Behind a proxy that is
-// not trusted, every address is the proxy's, so sign-ins share a bucket.
-func clientKey(r *http.Request, trusted []netip.Prefix) string {
+// address, and by bearer token or web session when it sends one. Behind a
+// proxy that is not trusted, every address is the proxy's.
+func clientKey(r *http.Request, trusted []netip.Prefix) clientKeys {
+	k := clientKeys{addr: "a:" + addrGroup(clientAddr(r, trusted))}
 	if secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		sum := sha256.Sum256([]byte(strings.TrimSpace(secret)))
-		return "t:" + string(sum[:16])
-	}
-	if c, err := r.Cookie(webSessionCookie); err == nil && c.Value != "" {
+		k.cred = "t:" + string(sum[:16])
+	} else if c, err := r.Cookie(webSessionCookie); err == nil && c.Value != "" {
 		sum := sha256.Sum256([]byte(c.Value))
-		return "t:" + string(sum[:16])
+		k.cred = "t:" + string(sum[:16])
 	}
-	return "a:" + clientAddr(r, trusted)
+	return k
+}
+
+// addrGroup is the unit an address is limited by: the address itself for
+// IPv4, and its /64 network for IPv6, which one subscriber usually holds
+// whole.
+func addrGroup(addr string) string {
+	a, err := netip.ParseAddr(addr)
+	if err != nil || !a.Is6() || a.Is4In6() {
+		return addr
+	}
+	p, err := a.Prefix(64)
+	if err != nil {
+		return addr
+	}
+	return p.String()
 }
 
 // clientAddr is the address the request came from. When it came through

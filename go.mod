@@ -1,6 +1,6 @@
 module github.com/manab-pr/dolphin
 
-go 1.27.1
+go 1.27.4
 
 require (
 	github.com/coreos/go-oidc/v3 v3.22.0

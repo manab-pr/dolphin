@@ -109,10 +109,7 @@ func ValidateBody(field, body string, maxLen int) error {
 	if len(body) > maxLen {
 		return Invalidf(errmsg.FieldTooLongBytes, field, maxLen)
 	}
-	if !utf8.ValidString(body) {
-		return Invalidf(errmsg.FieldNotUTF8, field)
-	}
-	return nil
+	return ValidateText(field, body)
 }
 
 // ValidateDocument checks every field of a document that is about to be
@@ -135,6 +132,9 @@ func ValidateDocument(d *Document) error {
 	}
 	if len(d.Owner) > MaxOwnerLen || strings.ContainsAny(d.Owner, "\r\n") {
 		return Invalidf(errmsg.OwnerInvalid, MaxOwnerLen)
+	}
+	if err := validateLine("owner", d.Owner); err != nil {
+		return err
 	}
 	tags, err := NormalizeTags(d.Tags)
 	if err != nil {
