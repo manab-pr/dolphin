@@ -8,6 +8,7 @@
   {{if $d.Pinned}}<span class="tag">pinned</span>{{end}}
   {{range $d.Tags}}<span class="tag">{{.}}</span> {{end}}
   {{with $d.Owner}}<span class="muted">Owner: {{.}}</span>{{end}}
+  {{with $d.ReviewBy}}<span class="muted">Review by: {{.}}</span>{{if $.Page.Overdue}} <span class="status rejected">due for review</span>{{end}}{{end}}
 </p>
 <p><a class="button quiet" href="/web/projects/{{$d.Project}}/propose?doc={{$d.Path}}">Propose a change</a></p>
 <article class="doc">

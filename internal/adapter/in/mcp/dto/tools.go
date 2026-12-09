@@ -54,6 +54,7 @@ type ProposeInput struct {
 	Pinned      *bool    `json:"pinned,omitempty" jsonschema:"Pinned documents are always included in get_context."`
 	Body        string   `json:"body,omitempty" jsonschema:"The full Markdown body. Required for create. For an update, the complete new body, not a diff."`
 	Rationale   string   `json:"rationale,omitempty" jsonschema:"Why this change is right. Reviewers read this."`
+	ReviewBy    string   `json:"review_by,omitempty" jsonschema:"The day by which someone should check the document again, as YYYY-MM-DD. Pass none to remove it."`
 	FromNote    string   `json:"from_note,omitempty" jsonschema:"Id of a note this proposal makes canonical."`
 	MoreNotes   []string `json:"more_notes,omitempty" jsonschema:"Ids of further notes the same proposal makes canonical, when one document is made from several notes."`
 }

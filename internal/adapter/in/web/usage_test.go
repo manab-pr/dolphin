@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestUsagePage(t *testing.T) {
 
 	res := e.do("GET", path, approver, nil)
 	want(t, res, http.StatusOK, `aria-current="page">Usage</a>`, "Last 30 days", "Not read (1)", docs[0].Path,
-		"Searches that found nothing (0)", "<strong>30 days</strong>", `usage?days=90`)
+		"Past their review date (0)", "Searches that found nothing (0)", "<strong>30 days</strong>", `usage?days=90`)
 
 	// Reading the document takes it off the list.
 	if _, err := e.knowledge.GetDocument(ctx, e.approver, "core", knowledge.DocumentRef{Path: docs[0].Path}, ""); err != nil {
@@ -33,6 +34,25 @@ func TestUsagePage(t *testing.T) {
 	if strings.Contains(res.body, "<script") {
 		t.Error("the page has a script")
 	}
+
+	// A review date through the form: shown on the document, and here once it is past.
+	form := url.Values{"doc": {docs[0].Path}, "version": {docs[0].Version}, "title": {docs[0].Title}, "type": {string(docs[0].Type)},
+		"body": {"# Errors\n\nHandlers return 422.\n"}, "rationale": {"Check it yearly."}, "review_by": {"2020-01-31"}}
+	_, dev := e.contributor()
+	res = e.do("POST", "/web/projects/core/propose", dev, form)
+	want(t, res, http.StatusSeeOther)
+	id, err := domain.ParseID(strings.TrimSuffix(strings.TrimPrefix(res.header.Get("Location"), "/web/proposals/"), "?done=propose"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.knowledge.Approve(ctx, e.approver, id, ""); err != nil {
+		t.Fatal(err)
+	}
+	want(t, e.do("GET", "/web/projects/core/docs/"+docs[0].Path, approver, nil), http.StatusOK, "Review by: 2020-01-31", "due for review")
+	want(t, e.do("GET", "/web/projects/core/propose?doc="+docs[0].Path, approver, nil), http.StatusOK, `type="date" value="2020-01-31"`)
+	want(t, e.do("GET", path, approver, nil), http.StatusOK, "Past their review date (1)", "<td>2020-01-31</td>")
+	bad := url.Values{"path": {"x.md"}, "title": {"X"}, "type": {"reference"}, "body": {"x\n"}, "rationale": {"x"}, "review_by": {"tomorrow"}}
+	want(t, e.do("POST", "/web/projects/core/propose", dev, bad), http.StatusBadRequest, "YYYY-MM-DD")
 
 	want(t, e.do("GET", path+"?days=9999", approver, nil), http.StatusBadRequest)
 	// It shows what people searched for, so readers do not see it.

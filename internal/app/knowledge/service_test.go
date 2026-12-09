@@ -298,6 +298,54 @@ func TestRename(t *testing.T) {
 	}
 }
 
+func TestReviewBy(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	in := createInput("runbooks/deploy.md", "Deploy", "body")
+	in.ReviewBy = "2027-01-31"
+	doc := e.approve(e.propose(e.dev, in)).Document
+	// It is written to the knowledge history and read back from it.
+	cur := e.get(doc.ID).Document
+	if cur.ReviewBy != "2027-01-31" {
+		t.Fatalf("review by = %q, want 2027-01-31", cur.ReviewBy)
+	}
+	update := func(by, body string) domain.Document {
+		t.Helper()
+		cur := e.get(doc.ID).Document
+		e.approve(e.propose(e.dev, knowledge.ProposeInput{
+			Kind: domain.ProposeUpdate, DocumentID: &doc.ID, BaseVersion: cur.Version, ReviewBy: by, Body: body,
+		}))
+		return e.get(doc.ID).Document
+	}
+	// A change that does not name the day keeps it; a new day alone is a change; "none" removes it.
+	if got := update("", "new body"); got.ReviewBy != "2027-01-31" || got.Body != "new body" {
+		t.Errorf("after a change of the text: %+v", got)
+	}
+	if got := update("2027-06-30", ""); got.ReviewBy != "2027-06-30" || got.Version == cur.Version {
+		t.Errorf("after a new day: %+v", got)
+	}
+	if got := update(knowledge.NoReviewBy, ""); got.ReviewBy != "" {
+		t.Errorf("after removing the day: %q", got.ReviewBy)
+	}
+	for _, bad := range []string{"next month", "2027-13-01", "31-01-2027", "2027-01-31T00:00:00Z"} {
+		in := createInput("x.md", "X", "x")
+		in.Project, in.ReviewBy = "core", bad
+		_, err := e.knowledge.Propose(ctx, e.dev, in)
+		wantErr(t, err, domain.ErrInvalid)
+	}
+
+	// The digest counts the documents past their day.
+	update(e.clock.now.Add(-48*time.Hour).UTC().Format(time.DateOnly), "")
+	d, err := e.knowledge.PendingDigest(ctx, time.Hour)
+	if err != nil || len(d.Projects) != 1 || d.Projects[0].Overdue != 1 || d.Projects[0].Proposals != 0 {
+		t.Errorf("digest = %+v, %v; want one document past its day", d, err)
+	}
+	update(e.clock.now.Add(48*time.Hour).UTC().Format(time.DateOnly), "")
+	if d, err := e.knowledge.PendingDigest(ctx, time.Hour); err != nil || len(d.Projects) != 0 {
+		t.Errorf("digest with the day ahead = %+v, %v", d, err)
+	}
+}
+
 func TestProposalValidation(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()

@@ -201,8 +201,11 @@ type ProposeInput struct {
 	Owner       string
 	Tags        []string
 	Pinned      *bool
-	Body        string
-	Rationale   string
+	// ReviewBy is the day to check the document again by, as YYYY-MM-DD.
+	// Empty keeps what an updated document has; NoReviewBy removes it.
+	ReviewBy  string
+	Body      string
+	Rationale string
 	// FromNote, when set, marks the proposal as promoting that note. The
 	// note is marked promoted when the proposal is approved.
 	FromNote *domain.ID
@@ -211,6 +214,9 @@ type ProposeInput struct {
 	// not set.
 	MoreNotes []domain.ID
 }
+
+// NoReviewBy, as a proposal's ReviewBy, removes the day from a document.
+const NoReviewBy = "none"
 
 // MaxNotesPerProposal is the most notes one proposal promotes.
 const MaxNotesPerProposal = 50
@@ -274,6 +280,9 @@ func (s *Service) Propose(ctx context.Context, p domain.Principal, in ProposeInp
 		doc := domain.Document{
 			ID: domain.NewID(), Project: project.Slug, Path: in.Path, Title: in.Title, Type: in.Type,
 			Owner: cmpOr(in.Owner, proposer.Email), Tags: in.Tags, Pinned: in.Pinned != nil && *in.Pinned, Body: in.Body,
+		}
+		if in.ReviewBy != NoReviewBy {
+			doc.ReviewBy = in.ReviewBy
 		}
 		if err := domain.ValidateDocument(&doc); err != nil {
 			return domain.Proposal{}, err
@@ -384,6 +393,13 @@ func applyUpdate(current domain.Document, in ProposeInput) (domain.Document, err
 	if in.Pinned != nil {
 		doc.Pinned = *in.Pinned
 	}
+	switch in.ReviewBy {
+	case "":
+	case NoReviewBy:
+		doc.ReviewBy = ""
+	default:
+		doc.ReviewBy = in.ReviewBy
+	}
 	if in.Body != "" {
 		doc.Body = in.Body
 	}
@@ -398,7 +414,7 @@ func applyUpdate(current domain.Document, in ProposeInput) (domain.Document, err
 
 func sameContent(a, b domain.Document) bool {
 	return a.Path == b.Path && a.Title == b.Title && a.Type == b.Type && a.Owner == b.Owner &&
-		slices.Equal(a.Tags, b.Tags) && a.Pinned == b.Pinned &&
+		slices.Equal(a.Tags, b.Tags) && a.Pinned == b.Pinned && a.ReviewBy == b.ReviewBy &&
 		strings.TrimRight(a.Body, "\n") == strings.TrimRight(b.Body, "\n")
 }
 

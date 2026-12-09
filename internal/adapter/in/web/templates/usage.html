@@ -8,6 +8,26 @@
 <p class="muted">Period:{{range .Periods}} {{if eq . $.Page.Report.Days}}<strong>{{.}} days</strong>{{else}}<a href="/web/projects/{{$.Page.Project.Slug}}/usage?days={{.}}">{{.}} days</a>{{end}}{{end}}</p>
 {{if .Report.Truncated}}<p class="muted">There was more activity than one report reads; the counts are of the most recent part.</p>{{end}}
 
+<h2>Past their review date ({{len .Due}})</h2>
+{{if .Due}}
+<table>
+  <thead><tr><th>Document</th><th>Title</th><th>Review by</th><th>Owner</th><th>Reads</th></tr></thead>
+  <tbody>
+  {{range .Due}}
+  <tr>
+    <td><a href="/web/projects/{{$.Page.Project.Slug}}/docs/{{.Document.Path}}">{{.Document.Path}}</a></td>
+    <td>{{.Document.Title}}</td>
+    <td>{{.Document.ReviewBy}}</td>
+    <td>{{.Document.Owner}}</td>
+    <td>{{.Reads}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">None. A document gets a review date when it is proposed or changed.</p>
+{{end}}
+
 <h2>Not read ({{len .Unread}})</h2>
 {{if .Unread}}
 <table>

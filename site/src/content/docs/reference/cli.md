@@ -99,6 +99,7 @@ dolphin push errors.md --id 01a23776-4914-741d-8659-0d1ee06f66d9 --rationale "ad
 | `--path` | string |  | document path in the project; defaults to the file name |
 | `--pin` | bool |  | pin the document so agents always get it |
 | `--rationale` | string |  | why this change is right; reviewers read it |
+| `--review-by` | string |  | the day to check the document again by, as YYYY-MM-DD; "none" removes it |
 | `--tags` | stringSlice |  | comma-separated tags |
 | `--title` | string |  | document title (required for a new document) |
 | `--type` | string |  | architecture, decision, convention, runbook or reference (required for a new document) |
@@ -169,7 +170,7 @@ dolphin reject <proposal-id> [flags]
 
 ### dolphin report
 
-Show how a project's knowledge was used: the documents nobody and no agent read in the last --days, the documents not changed for --unchanged days, and the searches that found nothing, which is what agents look for and the project does not have.
+Show how a project's knowledge was used: the documents nobody and no agent read in the last --days, the documents not changed for --unchanged days, the documents past their review date, and the searches that found nothing, which is what agents look for and the project does not have.
 
 A document counts as read when it was opened, came in a context bundle, or was a search result. The report is made from the hub's audit log, so it reaches back only as far as that is kept. For approvers: it shows what people and their agents searched for.
 

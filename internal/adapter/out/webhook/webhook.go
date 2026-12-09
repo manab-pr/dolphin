@@ -266,7 +266,7 @@ func renderDigest(f Format, d port.Digest, publicURL string) ([]byte, error) {
 			body.URL = publicURL + "/web/"
 		}
 		for _, p := range d.Projects {
-			item := digestProject{Project: p.Project, Proposals: p.Proposals, Notes: p.Notes, More: p.More}
+			item := digestProject{Project: p.Project, Proposals: p.Proposals, Notes: p.Notes, Overdue: p.Overdue, More: p.More}
 			if p.Proposals > 0 {
 				item.OldestProposalAt = &p.OldestProposal
 			}
@@ -312,10 +312,11 @@ const maxDigestProjects = 20
 // digestMessage is the digest as lines of plain text: a summary, then a
 // line for each project.
 func digestMessage(d port.Digest, publicURL string) []string {
-	proposals, notes := 0, 0
+	proposals, notes, overdue := 0, 0, 0
 	for _, p := range d.Projects {
 		proposals += p.Proposals
 		notes += p.Notes
+		overdue += p.Overdue
 	}
 	days := int(d.NoteAge / (24 * time.Hour))
 	var parts []string
@@ -325,6 +326,9 @@ func digestMessage(d port.Digest, publicURL string) []string {
 	if notes > 0 {
 		parts = append(parts, fmt.Sprintf("%s older than %d days %s neither a document nor dismissed",
 			count(notes, "note", "notes"), days, map[bool]string{true: "is", false: "are"}[notes == 1]))
+	}
+	if overdue > 0 {
+		parts = append(parts, count(overdue, "document is", "documents are")+" past the review date")
 	}
 	lines := []string{"Waiting in dolphin: " + strings.Join(parts, ", and ") + "."}
 	for i, p := range d.Projects {
@@ -338,6 +342,9 @@ func digestMessage(d port.Digest, publicURL string) []string {
 		}
 		if p.Notes > 0 {
 			what = append(what, count(p.Notes, "old note", "old notes"))
+		}
+		if p.Overdue > 0 {
+			what = append(what, count(p.Overdue, "document to review", "documents to review"))
 		}
 		more := ""
 		if p.More {
@@ -374,6 +381,7 @@ type digestProject struct {
 	Proposals        int        `json:"proposals"`
 	OldestProposalAt *time.Time `json:"oldest_proposal_at,omitzero"`
 	Notes            int        `json:"notes"`
+	Overdue          int        `json:"overdue_documents"`
 	More             bool       `json:"more,omitempty"`
 }
 
