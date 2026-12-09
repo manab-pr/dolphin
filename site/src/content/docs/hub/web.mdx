@@ -11,7 +11,15 @@ The hub serves a page at `/web/`, and `/` sends you there. It needs nothing to s
 - **Proposals.** Approvers list proposals across their projects, read the rationale and diff, and approve, reject or withdraw. **Only mine** lists your own.
 - **My agents.** The agents connected as you, with when each was last used and when it expires. Revoke one, or create a token for a new agent; the page shows the token once, with the command that gives it to Claude Code and the address and header for any other agent. Your sign-ins (the CLI on each machine, browser sessions) are listed too and can be revoked.
 
-Creating projects, inviting people and the other admin tasks still need the [CLI](../../guides/admin/).
+- **Members.** Each project lists its members and their roles. Its admins, and org admins, add and remove people and change roles there.
+
+Org admins also get **Admin**:
+
+- **People.** Everyone on the hub. Invite someone, straight into a project if you like: the page shows a link and a code once, to send to them. A person's page lists their agents and sign-ins, revokes any of them, and disables the person (after you type their email address), which revokes all their tokens at once.
+- **Projects.** Create a project, and delete one after typing its slug, with the option to [remove it from the knowledge history](../../guides/admin/#remove-it-from-the-history-too) too.
+- **Audit log.** Every event, newest first, by person, by how the action starts (`token.`, `proposal.`) and by outcome.
+
+Still only in the [CLI](../../guides/admin/): adding a user without an invite, issuing a human token for someone, and proposing to delete a document.
 
 ```sh
 dolphin web                  # opens it, signed in as you
@@ -37,6 +45,8 @@ A session is a human token labelled `web session`, valid for 12 hours. `dolphin 
 - After sign-in, it only ever sends you to a page under `/web/`, so a crafted link cannot send you elsewhere.
 
 - The page creates agent tokens only. An agent token cannot approve, issue tokens or administer, so a stolen browser session cannot make itself a lasting sign-in here. A new token is in one response that is never cached, and never in an address.
+- Deleting a project and disabling a person ask you to type its slug or their email address first. The admin pages call the same use cases as the CLI, which refuse and audit anyone who is not an org admin.
+- An invite's link and code are in one response that is never cached, like a new token.
 - Documents are shown as text: nothing in a document becomes markup, a link or an image on the page.
 
 Serve the hub over HTTPS for anyone but yourself, as with the CLI.

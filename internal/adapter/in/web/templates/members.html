@@ -1,0 +1,66 @@
+{{define "title"}}dolphin: members of {{.Page.Project.Name}}{{end}}
+{{define "content"}}
+{{with .Page}}
+<p class="crumbs"><a href="/web/">Knowledge</a> / <a href="/web/projects/{{.Project.Slug}}">{{.Project.Slug}}</a> / members</p>
+<h1>{{.Project.Name}}</h1>
+{{template "projectnav" dict "Slug" .Project.Slug "At" "members"}}
+<p class="lead">Readers read. Contributors also add notes and propose. Approvers also decide proposals. Admins also manage this list. Org admins can do all of it without being listed.</p>
+{{if .Done}}<p class="done">{{.Done}}</p>{{end}}
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+
+{{if .Rows}}
+<table>
+  <thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead>
+  <tbody>
+  {{range .Rows}}
+  <tr>
+    <td>{{.User.Name}}{{if .User.DisabledAt}} <span class="status rejected">disabled</span>{{end}}</td>
+    <td>{{.User.Email}}</td>
+    <td>
+      <form class="inline" method="post" action="/web/projects/{{$.Page.Project.Slug}}/members">
+        <input type="hidden" name="user" value="{{.User.ID}}">
+        <label class="hidden" for="role-{{.User.ID}}">Role of {{.User.Name}}</label>
+        <select id="role-{{.User.ID}}" name="role">
+          {{$role := print .Member.Role}}{{range $.Page.Roles}}<option{{if eq (print .) $role}} selected{{end}}>{{.}}</option>{{end}}
+        </select>
+        <button class="quiet" type="submit">Save</button>
+      </form>
+    </td>
+    <td class="side">
+      <form method="post" action="/web/projects/{{$.Page.Project.Slug}}/members">
+        <input type="hidden" name="user" value="{{.User.ID}}">
+        <button class="link danger" type="submit" name="remove" value="1">Remove</button>
+      </form>
+    </td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">No members yet. Only org admins can see this project.</p>
+{{end}}
+
+{{if .Others}}
+<h2>Add a member</h2>
+<form class="stack" method="post" action="/web/projects/{{.Project.Slug}}/members">
+  <div class="row">
+    <div>
+      <label for="user">Person</label>
+      <select id="user" name="user" required>
+        <option value="">choose</option>
+        {{range .Others}}<option value="{{.ID}}">{{.Name}} ({{.Email}})</option>{{end}}
+      </select>
+    </div>
+    <div>
+      <label for="role">As</label>
+      <select id="role" name="role">
+        {{range .Roles}}<option{{if eq (print .) "contributor"}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+    </div>
+  </div>
+  <button type="submit">Add</button>
+</form>
+{{end}}
+<p class="muted">Someone not on the hub yet? An org admin invites them under Admin, straight into this project.</p>
+{{end}}
+{{end}}

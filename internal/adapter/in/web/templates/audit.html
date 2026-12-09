@@ -1,0 +1,47 @@
+{{define "title"}}dolphin: audit log{{end}}
+{{define "content"}}
+{{with .Page}}
+<h1>Admin</h1>
+{{template "adminnav" "audit"}}
+<p class="lead">Every change, decision, refusal and read by an agent, newest first.</p>
+<form class="filters" method="get" action="/web/admin/audit">
+  <label>Person
+    <select name="person">
+      <option value="">anyone</option>
+      {{range .Users}}<option value="{{.ID}}"{{if eq (print .ID) $.Page.Person}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  <label>Action starts with
+    <input name="action" value="{{.Action}}" placeholder="token.">
+  </label>
+  <label>Outcome
+    <select name="outcome">
+      <option value="">any</option>
+      <option{{if eq .Outcome "ok"}} selected{{end}}>ok</option>
+      <option{{if eq .Outcome "denied"}} selected{{end}}>denied</option>
+    </select>
+  </label>
+  <button type="submit">Show</button>
+</form>
+{{if .Rows}}
+<table class="audit">
+  <thead><tr><th>When</th><th>Who</th><th>Action</th><th>On</th><th>Detail</th></tr></thead>
+  <tbody>
+  {{range .Rows}}
+  <tr>
+    <td class="nowrap">{{when .Event.OccurredAt}}</td>
+    <td>{{.Actor}}{{if eq (print .Event.TokenKind) "agent"}} <span class="tag">agent</span>{{end}}</td>
+    <td><code>{{.Event.Action}}</code>{{if eq (print .Event.Outcome) "denied"}} <span class="status rejected">denied</span>{{end}}</td>
+    <td>{{with .Project}}{{.}}<br>{{end}}<span class="muted">{{.Event.TargetType}} {{.Target}}</span></td>
+    <td class="muted">{{range .Details}}<div class="clip">{{.Key}}: {{.Value}}</div>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">No events match.</p>
+{{end}}
+{{if .Partial}}<p class="muted">The search stopped after many events without enough matches.</p>{{end}}
+{{if .Older}}<p><a href="/web/admin/audit?before={{.Older}}&amp;person={{.Person}}&amp;action={{.Action}}&amp;outcome={{.Outcome}}">Older events</a></p>{{end}}
+{{end}}
+{{end}}

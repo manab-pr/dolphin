@@ -79,6 +79,17 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("POST /web/projects/{project}/notes/{id}/dismiss", s.signedIn(s.handleDismissNote))
 	mux.HandleFunc("GET /web/projects/{project}/propose", s.signedIn(s.handleProposePage))
 	mux.HandleFunc("POST /web/projects/{project}/propose", s.signedIn(s.handlePropose))
+	mux.HandleFunc("GET /web/projects/{project}/members", s.signedIn(s.handleMembers))
+	mux.HandleFunc("POST /web/projects/{project}/members", s.signedIn(s.handleSetMember))
+	mux.HandleFunc("GET /web/admin/people", s.signedIn(s.handlePeople))
+	mux.HandleFunc("POST /web/admin/invites", s.signedIn(s.handleInvite))
+	mux.HandleFunc("POST /web/admin/invites/{id}/revoke", s.signedIn(s.handleRevokeInvite))
+	mux.HandleFunc("GET /web/admin/people/{id}", s.signedIn(s.handlePerson))
+	mux.HandleFunc("POST /web/admin/people/{id}/{action}", s.signedIn(s.handlePersonAction))
+	mux.HandleFunc("GET /web/admin/projects", s.signedIn(s.handleAdminProjects))
+	mux.HandleFunc("POST /web/admin/projects", s.signedIn(s.handleCreateProject))
+	mux.HandleFunc("POST /web/admin/projects/{project}/delete", s.signedIn(s.handleDeleteProject))
+	mux.HandleFunc("GET /web/admin/audit", s.signedIn(s.handleAudit))
 	mux.HandleFunc("GET /web/tokens", s.signedIn(s.handleTokens))
 	mux.HandleFunc("POST /web/tokens", s.signedIn(s.handleCreateToken))
 	mux.HandleFunc("POST /web/tokens/{id}/revoke", s.signedIn(s.handleRevokeToken))
@@ -221,7 +232,8 @@ type layoutData struct {
 
 // sections says which part of the navigation each page belongs to.
 var sections = map[string]string{
-	"home": "home", "project": "home", "document": "home", "notes": "home", "propose": "home",
+	"home": "home", "project": "home", "document": "home", "notes": "home", "propose": "home", "members": "home",
+	"people": "admin", "person": "admin", "adminprojects": "admin", "audit": "admin",
 	"proposals": "proposals", "proposal": "proposals", "tokens": "tokens",
 }
 
@@ -254,7 +266,7 @@ func parsePages() map[string]*template.Template {
 		"level": func(n int) int { return min(n+1, 4) },
 	}
 	pages := map[string]*template.Template{}
-	for _, name := range []string{"signin", "home", "project", "document", "notes", "propose", "proposals", "proposal", "tokens", "error", "ssocli"} {
+	for _, name := range []string{"signin", "home", "project", "document", "notes", "propose", "members", "people", "person", "adminprojects", "audit", "proposals", "proposal", "tokens", "error", "ssocli"} {
 		pages[name] = template.Must(template.New("layout.html").Funcs(funcs).
 			ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
