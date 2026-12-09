@@ -428,6 +428,23 @@ func RunAccessStore(t *testing.T, newStore func(t *testing.T) AccessStore) {
 		must(t, err)
 		equal(t, "events before the newest", len(rest), 2)
 		equal(t, "next event", rest[0].Action, "second")
+
+		// Retention removes what is older than the cutoff, in every org.
+		old := event(f.org, "old")
+		old.OccurredAt = baseTime.Add(-48 * time.Hour)
+		oldElsewhere := event(other.org, "old elsewhere")
+		oldElsewhere.OccurredAt = old.OccurredAt
+		must(t, s.Record(ctx, old))
+		must(t, s.Record(ctx, oldElsewhere))
+		n, err := s.DeleteBefore(ctx, baseTime.Add(-24*time.Hour))
+		must(t, err)
+		equal(t, "events removed", n, 2)
+		events, err = s.List(ctx, f.org.ID, domain.AuditFilter{Limit: 10})
+		must(t, err)
+		equal(t, "events kept", len(events), 3)
+		n, err = s.DeleteBefore(ctx, baseTime)
+		must(t, err)
+		equal(t, "events removed at the cutoff itself", n, 0)
 	})
 
 	t.Run("transactions", func(t *testing.T) {

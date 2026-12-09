@@ -11,6 +11,8 @@ set -eu
 SQL=${1:?usage: restore.sh <dump.sql.gz> <data.tar.gz>}
 DATA=${2:?usage: restore.sh <dump.sql.gz> <data.tar.gz>}
 COMPOSE=${COMPOSE:-"docker compose"}
+# The image the knowledge volume is handed to, pinned by digest.
+HELPER_IMAGE=${HELPER_IMAGE:-alpine:3@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc}
 [ -f "$SQL" ] && [ -f "$DATA" ] || { echo "backup files not found" >&2; exit 1; }
 DATA_DIR=$(cd "$(dirname "$DATA")" && pwd)
 DATA_FILE=$(basename "$DATA")
@@ -31,7 +33,7 @@ gunzip -c "$SQL" | $COMPOSE exec -T postgres psql -U dolphin -d dolphin --quiet 
 
 echo "Restoring the knowledge repositories..."
 # The stopped hub container still names its data volume.
-docker run --rm --volumes-from "$HUB" -v "$DATA_DIR:/in:ro" alpine:3 sh -euc '
+docker run --rm --volumes-from "$HUB" -v "$DATA_DIR:/in:ro" "$HELPER_IMAGE" sh -euc '
   rm -rf /data/knowledge
   tar -xzf "/in/'"$DATA_FILE"'" -C /data
   mkdir -p /data/knowledge

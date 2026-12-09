@@ -212,6 +212,7 @@ func (a *app) projectCmd() *cobra.Command {
 
 func (a *app) projectDeleteCmd() *cobra.Command {
 	var confirm string
+	var purge bool
 	cmd := &cobra.Command{
 		Use:   "delete <slug>",
 		Short: "Delete a project and everything in it (org admins)",
@@ -219,9 +220,19 @@ func (a *app) projectDeleteCmd() *cobra.Command {
 notes and members, and the tokens and invites limited to it. Agents
 using those tokens lose access. The knowledge history keeps the
 documents' earlier versions, and the audit log keeps the project's
-events. It asks you to type the slug to confirm, or takes --confirm.`,
+events. It asks you to type the slug to confirm, or takes --confirm.
+
+With --purge, the knowledge history is written again without the
+project's documents, for content that must not be kept, such as a secret
+or something a person asked to have erased. It also removes what an
+earlier, deleted project with the same slug left in the history: create
+a project with that slug again, then delete it with --purge. Every
+revision from the first that held such a document gets a new name, so
+citations of those revisions, in every project, stop resolving. Backups
+made before still hold the documents.`,
 		Example: `  dolphin project delete old-docs
-  dolphin project delete old-docs --confirm old-docs     # in a script`,
+  dolphin project delete old-docs --confirm old-docs     # in a script
+  dolphin project delete leaked --purge                  # from the history too`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if a.local != nil {
@@ -239,13 +250,25 @@ events. It asks you to type the slug to confirm, or takes --confirm.`,
 				return fmt.Errorf(errmsg.ProjectDeleteMismatch, slug)
 			}
 			var res dto.DeletedProject
-			if err := a.client.do(cmd.Context(), "DELETE", "/v1/projects/"+url.PathEscape(slug), nil, nil, &res); err != nil {
+			var query url.Values
+			if purge {
+				query = url.Values{"purge": {"true"}}
+			}
+			if err := a.client.do(cmd.Context(), "DELETE", "/v1/projects/"+url.PathEscape(slug), query, nil, &res); err != nil {
 				return err
+			}
+			if res.Purged {
+				return a.printf("Deleted project %s (%s) and purged its documents from the knowledge history.\nBackups made before this still hold them.\n", res.Project.Slug, res.Project.Name)
+			}
+			if purge {
+				// An older hub ignores what it does not know.
+				a.warnf(cmd, "the hub deleted the project but did not purge the history; upgrade the hub, create the project again and delete it with --purge")
 			}
 			return a.printf("Deleted project %s (%s) and its %d documents.\n", res.Project.Slug, res.Project.Name, res.Documents)
 		},
 	}
 	cmd.Flags().StringVar(&confirm, "confirm", "", "the project's slug again, to delete without being asked")
+	cmd.Flags().BoolVar(&purge, "purge", false, "also remove the project's documents from the knowledge history")
 	return cmd
 }
 

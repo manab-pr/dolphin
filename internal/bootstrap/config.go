@@ -55,6 +55,9 @@ type Config struct {
 	// MaxTokenDays, when set, is the longest any new token lives, in days.
 	// A token asked to live longer, or forever, gets this lifetime.
 	MaxTokenDays int
+	// AuditRetentionDays, when set, is how long audit events are kept.
+	// Zero keeps them for good.
+	AuditRetentionDays int
 	// FirstAdmin, when set, is the org and admin the hub makes sure exist
 	// when it starts, for hosts where nobody can run `hub bootstrap`.
 	FirstAdmin *access.BootstrapInput
@@ -298,6 +301,10 @@ func (e EmbeddingsConfig) Check() (EmbeddingsConfig, error) {
 // maxTokenDays keeps DOLPHIN_MAX_TOKEN_DAYS inside what the API accepts.
 const maxTokenDays = 3650
 
+// minAuditRetentionDays keeps a mistyped setting from erasing the trail
+// of something that has only just happened.
+const minAuditRetentionDays = 30
+
 // KnowledgeDir is where the org knowledge repositories live.
 func (c Config) KnowledgeDir() string { return filepath.Join(c.DataDir, "knowledge") }
 
@@ -365,6 +372,13 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf(errmsg.MaxTokenDaysInvalid, maxTokenDays, raw)
 		}
 		cfg.MaxTokenDays = v
+	}
+	if raw := strings.TrimSpace(getenv("DOLPHIN_AUDIT_RETENTION_DAYS")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v != 0 && (v < minAuditRetentionDays || v > maxTokenDays) {
+			return Config{}, fmt.Errorf(errmsg.AuditRetentionInvalid, minAuditRetentionDays, maxTokenDays, raw)
+		}
+		cfg.AuditRetentionDays = v
 	}
 	if cfg.FirstAdmin, err = loadFirstAdmin(getenv); err != nil {
 		return Config{}, err

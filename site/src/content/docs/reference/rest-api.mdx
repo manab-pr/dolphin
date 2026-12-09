@@ -94,7 +94,7 @@ A **User** is `{"id", "email", "name", "org_admin", "created_at", "disabled_at"}
 |---|---|---|
 | `GET /v1/projects` | anyone | Projects you can use |
 | `POST /v1/projects` | org admin | Create one: `{"slug", "name", "allow_self_approval"}`; `201` |
-| `DELETE /v1/projects/{project}` | org admin | Delete it and everything in it: `{"project", "documents"}`, how many approved documents it had |
+| `DELETE /v1/projects/{project}` | org admin | Delete it and everything in it: `{"project", "documents"}`, how many approved documents it had. With `?purge=true`, also [remove its documents from the knowledge history](../../guides/admin/#remove-it-from-the-history-too); the answer then has `"purged": true`. |
 | `GET /v1/projects/{project}/members` | reader | `[{"user_id", "role", "created_at"}]` |
 | `PUT /v1/projects/{project}/members/{user}` | project admin | Set a role: `{"role": "approver"}` |
 | `DELETE /v1/projects/{project}/members/{user}` | project admin | Remove from the project; `204` |
@@ -117,7 +117,7 @@ A **Project** is `{"id", "slug", "name", "allow_self_approval", "created_at"}`. 
 | `label` | What it is for, such as `alice-mbp codex`, required |
 | `user_id` | Issue for someone else (org admins only) |
 | `project` | Limit it to one project slug |
-| `expires_in_days` | Lifetime; omit or `0` for no expiry |
+| `expires_in_days` | Lifetime; omit or `0` for no expiry. A `human` token expires no later than the token that issues it, and any token no later than `DOLPHIN_MAX_TOKEN_DAYS` allows. |
 
 A **Token** is `{"id", "user_id", "kind", "label", "project_id", "created_at", "expires_at", "revoked_at", "last_used_at"}`, plus `secret` when created.
 

@@ -7,7 +7,9 @@ const (
 	// BodyNotJSON: the decoder's error.
 	BodyNotJSON = "request body is not valid JSON for this endpoint: %v"
 	// NotANumber: the parameter name.
-	NotANumber  = "%s must be a number"
+	NotANumber = "%s must be a number"
+	// NotABool: the parameter name.
+	NotABool    = "%s must be true or false"
 	RateLimited = "too many requests; slow down and retry"
 )
 

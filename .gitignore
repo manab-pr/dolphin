@@ -16,3 +16,6 @@
 /data/
 /backups/
 .task/
+
+#testing and findings
+tests.md

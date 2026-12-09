@@ -2,13 +2,15 @@ package postgres
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/manab-pr/dolphin/internal/domain"
 )
 
-// AuditLog implements port.AuditLog. It only inserts and reads.
+// AuditLog implements port.AuditLog. It only inserts and reads, and
+// deletes only what the retention setting says is too old.
 type AuditLog struct {
 	db *DB
 }
@@ -29,6 +31,14 @@ func (a *AuditLog) Record(ctx context.Context, e domain.AuditEvent) error {
 		e.ID, e.OccurredAt, e.OrgID, e.ActorUserID, e.TokenID, string(e.TokenKind), e.Action, string(e.Outcome),
 		e.ProjectID, e.TargetType, e.TargetID, detail, e.RequestID)
 	return translate(err)
+}
+
+func (a *AuditLog) DeleteBefore(ctx context.Context, cutoff time.Time) (int, error) {
+	tag, err := a.db.q(ctx).Exec(ctx, `delete from audit_log where occurred_at < $1`, cutoff)
+	if err != nil {
+		return 0, translate(err)
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 func (a *AuditLog) List(ctx context.Context, orgID domain.ID, filter domain.AuditFilter) ([]domain.AuditEvent, error) {

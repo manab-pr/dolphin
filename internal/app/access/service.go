@@ -483,6 +483,13 @@ func (s *Service) IssueToken(ctx context.Context, p domain.Principal, in IssueTo
 	if ttl > 0 {
 		token.ExpiresAt = new(now.Add(ttl))
 	}
+	// A human token can issue tokens, so one that outlived its issuer
+	// would let whoever holds a token for a day keep access for good.
+	// Agent tokens cannot issue anything, and are meant to outlive the
+	// login that connected them.
+	if end := p.TokenExpiresAt; end != nil && in.Kind == domain.TokenHuman && (token.ExpiresAt == nil || token.ExpiresAt.After(*end)) {
+		token.ExpiresAt = new(*end)
+	}
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Tokens.CreateToken(ctx, token); err != nil {
 			return fmt.Errorf("create token: %w", err)

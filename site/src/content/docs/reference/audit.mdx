@@ -3,7 +3,7 @@ title: Audit events
 description: What the audit log records, and the actions it names.
 ---
 
-The audit log is append-only: the hub never updates or deletes an event. Each event records:
+The audit log is append-only: the hub never updates an event, and deletes one only when the operator set [`DOLPHIN_AUDIT_RETENTION_DAYS`](../configuration/) and the event is older than that. Without that setting, events are kept for good; every read by an agent is an event, so on a busy hub the table grows steadily. Each event records:
 
 | Field | Meaning |
 |---|---|
@@ -25,6 +25,7 @@ Org admins read it with [`GET /v1/audit`](../rest-api/#audit-log).
 | `user.create` | A user was added, by an admin or by single sign-on (`via: sso`) |
 | `user.disable`, `user.enable` | A user was disabled (with `tokens_revoked`) or enabled again |
 | `project.create` | A project was created |
+| `project.delete` | A project was deleted; the detail says how many documents it had and whether they were purged from the history |
 | `project.access` | Someone was refused for lacking a role in a project |
 | `member.set`, `member.remove` | A role was given, changed or removed |
 | `token.issue`, `token.revoke` | A token was issued or revoked |

@@ -111,3 +111,21 @@ func TestMaxTokenDays(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditRetentionDays(t *testing.T) {
+	cfg, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_AUDIT_RETENTION_DAYS": "365"}))
+	if err != nil || cfg.AuditRetentionDays != 365 {
+		t.Fatalf("AuditRetentionDays = %d, %v", cfg.AuditRetentionDays, err)
+	}
+	for _, keep := range []string{"", "0"} {
+		if cfg, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_AUDIT_RETENTION_DAYS": keep})); err != nil || cfg.AuditRetentionDays != 0 {
+			t.Errorf("%q: AuditRetentionDays = %d, %v", keep, cfg.AuditRetentionDays, err)
+		}
+	}
+	// Too short would erase the trail of what has only just happened.
+	for _, bad := range []string{"-1", "1", "29", "a year", "3651"} {
+		if _, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_AUDIT_RETENTION_DAYS": bad})); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+}

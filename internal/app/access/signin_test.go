@@ -142,3 +142,49 @@ func TestMaxTokenLifetime(t *testing.T) {
 		t.Errorf("login token expires %v, %v; want in %v", login.Token.ExpiresAt, err, limit)
 	}
 }
+
+// A human token can issue tokens, so one it issues does not outlive it.
+func TestHumanTokensDoNotOutliveTheirIssuer(t *testing.T) {
+	store := memory.NewStore()
+	clock := &fakeClock{now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
+	svc := access.NewService(access.Deps{
+		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store, Invites: store,
+		SignInCodes: codes, Audit: store, Clock: clock,
+	})
+	ctx := t.Context()
+	res, err := svc.Bootstrap(ctx, access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "root@acme.test", Name: "Root"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := svc.Authenticate(ctx, res.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A token that expires issues the others.
+	parent, secret, err := svc.IssueToken(ctx, root, access.IssueTokenInput{Kind: domain.TokenHuman, Label: "laptop", TTL: 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := svc.Authenticate(ctx, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, ttl := range map[string]time.Duration{"no expiry": 0, "longer": 365 * 24 * time.Hour} {
+		tok, _, err := svc.IssueToken(ctx, p, access.IssueTokenInput{Kind: domain.TokenHuman, Label: name, TTL: ttl})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tok.ExpiresAt == nil || !tok.ExpiresAt.Equal(*parent.ExpiresAt) {
+			t.Errorf("%s: a human token expires %v, want with its issuer at %v", name, tok.ExpiresAt, parent.ExpiresAt)
+		}
+	}
+	short, _, err := svc.IssueToken(ctx, p, access.IssueTokenInput{Kind: domain.TokenHuman, Label: "short", TTL: time.Hour})
+	if err != nil || short.ExpiresAt.Sub(clock.now) != time.Hour {
+		t.Errorf("a shorter lifetime was changed: %v, %v", short.ExpiresAt, err)
+	}
+	// An agent token cannot issue anything, and keeps what was asked for.
+	agent, _, err := svc.IssueToken(ctx, p, access.IssueTokenInput{Kind: domain.TokenAgent, Label: "agent"})
+	if err != nil || agent.ExpiresAt != nil {
+		t.Errorf("an agent token expires %v, %v; want never", agent.ExpiresAt, err)
+	}
+}

@@ -105,7 +105,7 @@ func (s *server) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 	}
 	p.attempt = attempt
 	s.sso.put(p, time.Now())
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure is set whenever the request came over HTTPS
 		Name: ssoCookie, Value: attempt.State, Path: "/web/sso", MaxAge: int(access.SSOAttemptTTL.Seconds()),
 		HttpOnly: true, Secure: s.secureRequest(r), SameSite: http.SameSiteLaxMode,
 	})
@@ -116,7 +116,7 @@ func (s *server) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	state := q.Get("state")
 	c, err := r.Cookie(ssoCookie)
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure is set whenever the request came over HTTPS
 		Name: ssoCookie, Value: "", Path: "/web/sso", MaxAge: -1,
 		HttpOnly: true, Secure: s.secureRequest(r), SameSite: http.SameSiteLaxMode,
 	})

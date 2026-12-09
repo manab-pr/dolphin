@@ -17,7 +17,7 @@ services:
     # PostgreSQL 17 with pgvector, for finding knowledge by meaning. It is
     # built on the same Debian release as postgres:17 (trixie), so a data
     # directory made by either opens in the other with the same collation.
-    image: pgvector/pgvector:pg17-trixie
+    image: pgvector/pgvector:pg17-trixie@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
     restart: unless-stopped
     environment:
       POSTGRES_USER: dolphin
@@ -50,6 +50,8 @@ services:
       DOLPHIN_TRUSTED_PROXIES: ${DOLPHIN_TRUSTED_PROXIES:-}
       # The longest a new token may live, in days; empty or 0 means no limit.
       DOLPHIN_MAX_TOKEN_DAYS: ${DOLPHIN_MAX_TOKEN_DAYS:-}
+      # How long audit events are kept, in days; empty or 0 keeps them for good.
+      DOLPHIN_AUDIT_RETENTION_DAYS: ${DOLPHIN_AUDIT_RETENTION_DAYS:-}
       # The address people reach the hub at; notices link to its web page.
       DOLPHIN_PUBLIC_URL: ${DOLPHIN_PUBLIC_URL:-}
       # Find knowledge and notes by meaning with an OpenAI-compatible
@@ -87,7 +89,7 @@ services:
       start_period: 10s
 
   proxy:
-    image: caddy:2
+    image: caddy:2@sha256:05d7be1eb161002c57802c6e55758fb833decec4de0ad085a91306d42c7dba41
     profiles: [tls]
     restart: unless-stopped
     depends_on:

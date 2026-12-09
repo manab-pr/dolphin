@@ -108,4 +108,7 @@ type AuditLog interface {
 	Record(ctx context.Context, event domain.AuditEvent) error
 	// List returns an org's events, newest first.
 	List(ctx context.Context, orgID domain.ID, filter domain.AuditFilter) ([]domain.AuditEvent, error)
+	// DeleteBefore removes the events of every org that occurred before
+	// cutoff, and returns how many. Only the retention setting uses it.
+	DeleteBefore(ctx context.Context, cutoff time.Time) (int, error)
 }

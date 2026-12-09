@@ -23,6 +23,13 @@ type KnowledgeStore interface {
 	// oldest first. If since is empty or not in the history, it returns
 	// the whole history.
 	Log(ctx context.Context, orgID domain.ID, since string) ([]domain.KnowledgeCommit, error)
+	// Purge rewrites the org's history so that no revision holds a
+	// document of the project, removes what the old history kept, and
+	// returns the new head ("" if nothing is left). Changes that were
+	// about the project alone disappear from the history; every revision
+	// from the first that held one of its documents gets a new name.
+	// Purging again does nothing, and finishes a purge that was cut short.
+	Purge(ctx context.Context, orgID domain.ID, project string) (string, error)
 }
 
 // DocumentPath locates a document in the knowledge store.
@@ -95,6 +102,9 @@ type ProposalRepo interface {
 	// DecideProposal closes a pending proposal. It returns
 	// domain.ErrConflict if the proposal is no longer pending.
 	DecideProposal(ctx context.Context, id domain.ID, d domain.ProposalDecision) error
+	// SetProposalRevision records that an approved proposal's commit has
+	// a new name, after the history was rewritten.
+	SetProposalRevision(ctx context.Context, id domain.ID, revision string) error
 	// ApprovedProposalsForDocument returns a document's approved changes,
 	// oldest first.
 	ApprovedProposalsForDocument(ctx context.Context, docID domain.ID) ([]domain.Proposal, error)

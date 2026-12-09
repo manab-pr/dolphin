@@ -172,6 +172,8 @@ type LoginOptions struct {
 type DeletedProject struct {
 	Project   Project `json:"project"`
 	Documents int     `json:"documents"`
+	// Purged reports that the knowledge history no longer holds them.
+	Purged bool `json:"purged,omitzero"`
 }
 
 // DisabledUser is a user who was just disabled, and how many of their

@@ -35,6 +35,8 @@ const (
 	OIDCTrustEmailInvalid = "DOLPHIN_OIDC_TRUST_EMAIL must be true or false, got %q"
 	// MaxTokenDaysInvalid: the maximum, the raw value.
 	MaxTokenDaysInvalid = "DOLPHIN_MAX_TOKEN_DAYS must be a number of days from 0 to %d, got %q"
+	// AuditRetentionInvalid: the minimum, the maximum, the raw value.
+	AuditRetentionInvalid = "DOLPHIN_AUDIT_RETENTION_DAYS must be 0 (keep for good) or a number of days from %d to %d, got %q"
 	// TrustedProxyInvalid: the value.
 	TrustedProxyInvalid  = "DOLPHIN_TRUSTED_PROXIES must be addresses or CIDR ranges, such as 10.0.0.0/8; %q is neither"
 	FirstAdminIncomplete = "set all of DOLPHIN_BOOTSTRAP_ORG_SLUG, _ORG_NAME, _ADMIN_EMAIL and _ADMIN_NAME, or none"

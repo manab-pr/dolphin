@@ -217,6 +217,17 @@ func (s *KnowledgeStore) DecideProposal(ctx context.Context, id domain.ID, d dom
 	return domain.Conflictf(errmsg.ProposalClosed, id)
 }
 
+func (s *KnowledgeStore) SetProposalRevision(ctx context.Context, id domain.ID, revision string) error {
+	n, err := s.db.exec(ctx, `update proposals set commit_revision = ? where id = ?`, revision, idArg(id))
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
 func (s *KnowledgeStore) ApprovedProposalsForDocument(ctx context.Context, docID domain.ID) ([]domain.Proposal, error) {
 	return queryAll(ctx, s.db, scanProposal,
 		proposalSelect+` where pr.document_id = ? and pr.status = 'approved' order by pr.decided_at, pr.id`, idArg(docID))

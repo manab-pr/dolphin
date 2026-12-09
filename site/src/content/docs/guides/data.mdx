@@ -23,3 +23,11 @@ The hub runs on your infrastructure, and so does local mode. But:
 <Aside type="tip">
 Keep each project's members to the people who need it. A token can be limited to one project, and `dolphin connect -p <project>` does that for your agents.
 </Aside>
+
+## If something got in anyway
+
+- **A note:** dismiss it (`dolphin dismiss <note-id>`); agents stop seeing it. It stays in the database.
+- **A pending proposal:** reject or withdraw it.
+- **An approved document:** a later change does not help, because the knowledge history keeps every earlier version. Move what should stay to another project, then [delete the project with `--purge`](../admin/#remove-it-from-the-history-too), which writes the history again without it.
+
+Then treat a secret as leaked and replace it: agents may already have read it.

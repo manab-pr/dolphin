@@ -6,11 +6,27 @@ linters:
     - bodyclose
     - errorlint
     - gocritic
+    - gosec
     - misspell
     - nilerr
     - rowserrcheck
     - sqlclosecheck
     - unconvert
+  settings:
+    gosec:
+      excludes:
+        # Message texts and column lists that hold words such as "token";
+        # GitHub's secret scanning looks for real secrets.
+        - G101
+        # The CLI starts the agents' own commands, and reads and writes
+        # the files its user names: that is what it is for.
+        - G204
+        - G304
+  exclusions:
+    rules:
+      # Tests write fixtures and run git on purpose.
+      - path: _test\.go
+        linters: [gosec]
 
 formatters:
   enable:

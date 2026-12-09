@@ -207,6 +207,18 @@ func (s *Store) DecideProposal(_ context.Context, id domain.ID, d domain.Proposa
 	return nil
 }
 
+func (s *Store) SetProposalRevision(_ context.Context, id domain.ID, revision string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.st.proposals[id]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	p.CommitRevision = revision
+	s.st.proposals[id] = p
+	return nil
+}
+
 func (s *Store) ApprovedProposalsForDocument(_ context.Context, docID domain.ID) ([]domain.Proposal, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
