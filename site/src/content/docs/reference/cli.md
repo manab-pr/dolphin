@@ -503,6 +503,16 @@ dolphin disconnect [agent...] [flags]
 |---|---|---|---|
 | `--name` | string | `dolphin` | the server's name in the agents' configuration |
 
+### dolphin doctor
+
+Check, in order: which hub dolphin uses and why, that the hub answers, that your token is accepted and when it expires, the projects you can reach, and for each AI agent on this machine whether it has a token that works. Under each problem it prints what to run to fix it.
+
+doctor changes nothing. It exits with an error when a check failed.
+
+```sh
+dolphin doctor
+```
+
 ### dolphin embeddings
 
 With an embedding model, search and get_context find documents and notes by meaning as well as by words, so "how do we ship?" finds the deploy runbook. Any OpenAI-compatible embeddings API works: a local one such as Ollama keeps every text on this machine; a hosted one such as OpenAI receives the text of your documents and notes.

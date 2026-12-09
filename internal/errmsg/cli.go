@@ -73,3 +73,9 @@ const (
 	// EmbeddingsCheckFailed: the URL, the error.
 	EmbeddingsCheckFailed = "the embeddings API at %s did not work, so nothing was saved: %v"
 )
+
+// dolphin doctor.
+const (
+	// DoctorFailed: how many checks.
+	DoctorFailed = "%d checks failed; see the fixes above"
+)

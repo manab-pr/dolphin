@@ -25,12 +25,24 @@ type fakeHub struct {
 	// meKind is the kind of the caller's token; empty means human.
 	meKind string
 	tokens []dto.Token
+	// projects are the caller's; notReady makes /readyz fail.
+	projects []dto.Project
+	notReady bool
 }
 
 func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	h.requests = append(h.requests, r.Method+" "+r.URL.RequestURI())
 	h.bodies = append(h.bodies, string(raw))
+	switch r.URL.Path {
+	case "/healthz", "/readyz":
+		if r.URL.Path == "/readyz" && h.notReady {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.MarshalWrite(w, dto.Status{Status: "ok"})
+		return
+	}
 	if r.Header.Get("Authorization") != "Bearer tok" {
 		w.WriteHeader(http.StatusUnauthorized)
 		_ = json.MarshalWrite(w, dto.Error{Error: dto.ErrorDetail{Code: dto.CodeUnauthenticated, Message: "unauthenticated"}})
@@ -70,7 +82,10 @@ func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /v1/projects/core/documents/evil.md":
 		out = dto.DocumentView{Document: dto.Document{ID: "d2", Path: "evil.md", Body: "shown\x1b[1A\x1b[2Khidden\r\n"}}
 	case "GET /v1/me":
-		out = dto.Me{User: dto.User{ID: "u0"}, Token: dto.MeToken{Kind: cmp.Or(h.meKind, "human")}}
+		out = dto.Me{User: dto.User{ID: "u0", Name: "Ada", Email: "ada@acme.test"},
+			Token: dto.MeToken{ID: "login", Kind: cmp.Or(h.meKind, "human"), Label: "laptop"}}
+	case "GET /v1/projects":
+		out = dto.List[dto.Project]{Items: h.projects}
 	case "GET /v1/tokens":
 		out = dto.List[dto.Token]{Items: h.tokens}
 	case "POST /v1/tokens":
