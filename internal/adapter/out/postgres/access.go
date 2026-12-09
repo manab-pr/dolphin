@@ -189,7 +189,7 @@ func (s *AccessStore) MembershipsByProject(ctx context.Context, projectID domain
 
 // --- tokens ---
 
-const tokenColumns = `id, user_id, kind, label, hash, project_id, created_at, expires_at, revoked_at, last_used_at, idle_seconds`
+const tokenColumns = `id, user_id, kind, label, hash, project_id, created_at, expires_at, revoked_at, last_used_at, idle_seconds, session, user_agent, created_from, last_used_from`
 
 func scanToken(row pgx.CollectableRow) (domain.Token, error) {
 	var (
@@ -198,7 +198,8 @@ func scanToken(row pgx.CollectableRow) (domain.Token, error) {
 		idle int64
 	)
 	err := row.Scan(&t.ID, &t.UserID, &t.Kind, &t.Label, &hash, &t.ProjectID,
-		&t.CreatedAt, &t.ExpiresAt, &t.RevokedAt, &t.LastUsedAt, &idle)
+		&t.CreatedAt, &t.ExpiresAt, &t.RevokedAt, &t.LastUsedAt, &idle,
+		&t.Session, &t.UserAgent, &t.CreatedFrom, &t.LastUsedFrom)
 	t.IdleTimeout = time.Duration(idle) * time.Second
 	copy(t.Hash[:], hash)
 	return t, err
@@ -206,9 +207,10 @@ func scanToken(row pgx.CollectableRow) (domain.Token, error) {
 
 func (s *AccessStore) CreateToken(ctx context.Context, token domain.Token) error {
 	_, err := s.db.q(ctx).Exec(ctx,
-		`insert into tokens (`+tokenColumns+`) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		`insert into tokens (`+tokenColumns+`) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
 		token.ID, token.UserID, string(token.Kind), token.Label, token.Hash[:], token.ProjectID,
-		token.CreatedAt, token.ExpiresAt, token.RevokedAt, token.LastUsedAt, int64(token.IdleTimeout/time.Second))
+		token.CreatedAt, token.ExpiresAt, token.RevokedAt, token.LastUsedAt, int64(token.IdleTimeout/time.Second),
+		token.Session, token.UserAgent, token.CreatedFrom, token.LastUsedFrom)
 	return translate(err)
 }
 
@@ -237,8 +239,8 @@ func (s *AccessStore) RevokeToken(ctx context.Context, id domain.ID, at time.Tim
 	return nil
 }
 
-func (s *AccessStore) TouchToken(ctx context.Context, id domain.ID, at time.Time) error {
-	tag, err := s.db.q(ctx).Exec(ctx, `update tokens set last_used_at = $2 where id = $1`, id, at)
+func (s *AccessStore) TouchToken(ctx context.Context, id domain.ID, at time.Time, from string) error {
+	tag, err := s.db.q(ctx).Exec(ctx, `update tokens set last_used_at = $2, last_used_from = $3 where id = $1`, id, at, from)
 	if err != nil {
 		return translate(err)
 	}

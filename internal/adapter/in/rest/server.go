@@ -18,6 +18,7 @@ import (
 	"github.com/manab-pr/dolphin/internal/app/assembly"
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/app/note"
+	"github.com/manab-pr/dolphin/internal/app/reqctx"
 	"github.com/manab-pr/dolphin/internal/domain"
 	"github.com/manab-pr/dolphin/internal/errmsg"
 )
@@ -112,7 +113,7 @@ func NewHandler(d Deps) http.Handler {
 	if d.RateLimit > 0 {
 		lim = newLimiter(d.RateLimit)
 	}
-	return s.withRequestID(s.withRecovery(s.withAccessLog(s.withRateLimit(lim, mux))))
+	return s.withRequestID(s.withRecovery(s.withAccessLog(s.withClient(s.withRateLimit(lim, mux)))))
 }
 
 // authedHandler is a handler that runs only for an authenticated caller.
@@ -202,4 +203,13 @@ func (s *server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		message = errmsg.Internal
 	}
 	s.writeJSON(w, status, dto.Error{Error: dto.ErrorDetail{Code: code, Message: message}})
+}
+
+// withClient tells the use cases where the request came from, so that a
+// token can show where it is used from.
+func (s *server) withClient(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := reqctx.WithClient(r.Context(), reqctx.Client{Address: clientAddr(r, s.trustedProxies), Agent: r.UserAgent()})
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }

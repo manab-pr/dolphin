@@ -33,7 +33,7 @@
   <tr>
     <td>{{.Token.Label}}<div class="muted">since {{dayt .Token.CreatedAt}}</div></td>
     <td>{{if .Project}}{{.Project}}{{else}}<span class="muted">all yours</span>{{end}}</td>
-    <td>{{if .Token.LastUsedAt}}{{whenp .Token.LastUsedAt}}{{else}}<span class="muted">never</span>{{end}}</td>
+    <td>{{if .Token.LastUsedAt}}{{whenp .Token.LastUsedAt}}{{with .Token.LastUsedFrom}}<div class="muted">from {{.}}</div>{{end}}{{else}}<span class="muted">never</span>{{end}}</td>
     <td>{{if .Token.ExpiresAt}}{{day .Token.ExpiresAt}}{{else}}<span class="muted">never</span>{{end}}</td>
     <td class="side"><form method="post" action="/web/tokens/{{.Token.ID}}/revoke"><button class="link danger" type="submit">Revoke</button></form></td>
   </tr>
@@ -71,21 +71,28 @@
 
 {{if .Sessions}}
 <h2>Your sign-ins</h2>
-<p class="muted">The CLI on each machine and each browser session. These can approve and administer as you.</p>
+<p class="muted">The CLI on each machine and each browser session. These can approve and administer as you. One you do not recognise, or used from somewhere you were not: revoke it, and tell an admin.</p>
 <table>
   <thead><tr><th>Where</th><th>Project</th><th>Last used</th><th>Expires</th><th></th></tr></thead>
   <tbody>
   {{range .Sessions}}
   <tr>
-    <td>{{.Token.Label}}{{if .Current}} <span class="tag">this session</span>{{end}}</td>
+    <td>{{with client .Token.UserAgent}}{{.}}{{else}}{{.Token.Label}}{{end}}{{if .Current}} <span class="tag">this session</span>{{end}}
+      <div class="muted">{{if .Token.Session}}browser{{else}}{{.Token.Label}}{{end}}, signed in {{dayt .Token.CreatedAt}}{{with .Token.CreatedFrom}} from {{.}}{{end}}</div></td>
     <td>{{if .Project}}{{.Project}}{{else}}<span class="muted">all yours</span>{{end}}</td>
-    <td>{{if .Token.LastUsedAt}}{{whenp .Token.LastUsedAt}}{{else}}<span class="muted">never</span>{{end}}</td>
+    <td>{{if .Token.LastUsedAt}}{{whenp .Token.LastUsedAt}}{{with .Token.LastUsedFrom}}<div class="muted">from {{.}}</div>{{end}}{{else}}<span class="muted">never</span>{{end}}</td>
     <td>{{if .Token.ExpiresAt}}{{day .Token.ExpiresAt}}{{else}}<span class="muted">never</span>{{end}}</td>
     <td class="side">{{if not .Current}}<form method="post" action="/web/tokens/{{.Token.ID}}/revoke"><button class="link danger" type="submit">Revoke</button></form>{{end}}</td>
   </tr>
   {{end}}
   </tbody>
 </table>
+
+
+<form method="post" action="/web/signout-everywhere">
+  <button class="quiet" type="submit">Sign out of every browser</button>
+  <span class="hint">Ends all your browser sessions, this one too. The CLI and your agents go on working.</span>
+</form>
 {{end}}
 
 {{if .Past}}

@@ -48,6 +48,27 @@ A session lasts up to 30 days, and ends earlier once it has not been used for 7 
 
 A longer session is more convenient and is worth more to whoever steals the cookie or sits down at an unlocked computer. For the 12 hours sessions had before, set `DOLPHIN_WEB_SESSION_HOURS=12`. The hub notes a token's use at most once a minute, so the idle limit is exact to the minute. Changing the settings affects new sessions only.
 
+### Signing in again for dangerous actions
+
+A session older than an hour cannot do what would take a hub over or destroy what it holds:
+
+- disable a person
+- delete a project
+- make someone a project admin or an org admin, directly or with an invite
+- invite someone who is an org admin already, since the invite's code signs in as them
+
+The page says that nothing was changed and offers to sign in again; then repeat the action. With single sign-on that is one click. Without it, run `dolphin web`, which opens a new session. Everything else, such as reading, proposing, approving, adding members with lesser roles and ordinary invites, works for the whole session. So a browser left signed in, or a cookie someone copied yesterday, cannot remove people or delete projects.
+
+The rule is for web page sessions only. A CLI login is not asked to sign in again.
+
+### Seeing where you are signed in
+
+**My agents** lists each of your sign-ins with the browser and system it came from, when and from which address it signed in, and when and from which address it was last used. Agent tokens show where they were last used from too. The home page says when another browser is signed in as you. One you do not recognise: revoke it and tell an admin. **Sign out of every browser** ends all your browser sessions at once and leaves the CLI and your agents working. Signing in again in the same browser replaces its session.
+
+Admins see the same details for each person under **Admin → People**.
+
+The address is the one the hub sees, so behind a proxy it is right only with [`DOLPHIN_TRUSTED_PROXIES`](../../reference/configuration/) set. The browser's name is what the browser said, and someone who copies a cookie can copy that too: an unknown address is the better sign. The hub keeps these with the token, which means it stores people's network addresses.
+
 ## Why it is safe
 
 - Opening a sign-in link only shows a **Continue** button, so link previews and mail scanners cannot use the code up.

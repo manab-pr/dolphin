@@ -31,3 +31,27 @@ func Authenticated(ctx context.Context) {
 		fn()
 	}
 }
+
+type clientKey struct{}
+
+// Client says where a request came from.
+type Client struct {
+	// Address is the client's network address, as the hub works it out
+	// behind its proxies.
+	Address string
+	// Agent is the program's own description of itself, such as a
+	// browser's User-Agent header.
+	Agent string
+}
+
+// WithClient returns a context carrying where the request came from.
+func WithClient(ctx context.Context, c Client) context.Context {
+	return context.WithValue(ctx, clientKey{}, c)
+}
+
+// ClientOf returns where the request came from, or the zero Client when
+// there is no request, as in local mode.
+func ClientOf(ctx context.Context) Client {
+	c, _ := ctx.Value(clientKey{}).(Client)
+	return c
+}

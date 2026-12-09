@@ -18,10 +18,11 @@
   <tbody>
   {{range .Tokens}}
   <tr>
-    <td>{{.Token.Label}}{{if .Current}} <span class="tag">this session</span>{{end}}</td>
+    <td>{{with client .Token.UserAgent}}{{.}}{{else}}{{.Token.Label}}{{end}}{{if .Current}} <span class="tag">this session</span>{{end}}
+      <div class="muted">{{.Token.Label}}, since {{dayt .Token.CreatedAt}}{{with .Token.CreatedFrom}} from {{.}}{{end}}</div></td>
     <td>{{if eq (print .Token.Kind) "agent"}}agent{{else}}sign-in{{end}}</td>
     <td>{{if .Project}}{{.Project}}{{else}}<span class="muted">all theirs</span>{{end}}</td>
-    <td>{{if .Token.LastUsedAt}}{{whenp .Token.LastUsedAt}}{{else}}<span class="muted">never</span>{{end}}</td>
+    <td>{{if .Token.LastUsedAt}}{{whenp .Token.LastUsedAt}}{{with .Token.LastUsedFrom}}<div class="muted">from {{.}}</div>{{end}}{{else}}<span class="muted">never</span>{{end}}</td>
     <td>{{if .Token.ExpiresAt}}{{day .Token.ExpiresAt}}{{else}}<span class="muted">never</span>{{end}}</td>
     <td class="side">{{if not .Current}}<form method="post" action="/web/admin/people/{{$.Page.User.ID}}/revoke"><input type="hidden" name="token" value="{{.Token.ID}}"><button class="link danger" type="submit">Revoke</button></form>{{end}}</td>
   </tr>

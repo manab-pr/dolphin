@@ -32,6 +32,9 @@ type homeData struct {
 	NoProject int
 	// Agents is how many agent tokens of the person's are in use.
 	Agents int
+	// OtherSessions is how many other browsers the person is signed in
+	// with.
+	OtherSessions int
 }
 
 func (s *server) handleHome(w http.ResponseWriter, r *http.Request, p domain.Principal) {
@@ -88,8 +91,12 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request, p domain.Pri
 	}
 	now := time.Now()
 	for _, t := range tokens {
-		if t.Kind == domain.TokenAgent && t.Usable(now) {
+		switch {
+		case !t.Usable(now):
+		case t.Kind == domain.TokenAgent:
 			data.Agents++
+		case t.Session && t.ID != p.TokenID:
+			data.OtherSessions++
 		}
 	}
 	s.render(w, r, http.StatusOK, "home", &me, data)

@@ -1,0 +1,11 @@
+{{define "title"}}dolphin: sign in again{{end}}
+{{define "content"}}
+{{with .Page}}
+<section class="narrow">
+<h1>Sign in again first</h1>
+<p>Nothing was changed. Making someone an admin, inviting one, disabling a person and deleting a project need a sign-in from the last hour, so that a browser left signed in cannot do them.</p>
+<p><a class="button" href="/web/signin?next={{.Next}}">Sign in again</a></p>
+<p class="muted">Then do it once more: what you entered was not kept.</p>
+</section>
+{{end}}
+{{end}}

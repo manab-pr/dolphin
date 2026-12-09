@@ -761,6 +761,9 @@ func (s *Service) DeleteProject(ctx context.Context, p domain.Principal, project
 	if err := s.reconcileLocked(ctx, p.OrgID); err != nil {
 		return DeletedProject{}, err
 	}
+	if err := s.d.Access.RequireRecentSignIn(ctx, p, action, nil, "project", projectSlug); err != nil {
+		return DeletedProject{}, err
+	}
 	// Look again under the lock, in case it was deleted meanwhile.
 	project, err := s.d.Access.AuthorizeOrgWide(ctx, p, action, projectSlug)
 	if err != nil {

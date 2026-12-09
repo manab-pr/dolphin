@@ -69,6 +69,8 @@ type LoginInput struct {
 	// IdleTimeout, when set, also ends the token once it has not been
 	// used for that long. For browser sessions.
 	IdleTimeout time.Duration
+	// Session marks the token as a web page session.
+	Session bool
 }
 
 // Login trades an invite code or a sign-in code for a human token. It takes
@@ -118,18 +120,19 @@ func (s *Service) redeemSignInCode(ctx context.Context, in LoginInput) (RedeemRe
 	if in.IdleTimeout < 0 {
 		return RedeemResult{}, domain.Invalidf(errmsg.TokenLifetimeNegative)
 	}
-	return s.issueLoginToken(ctx, user, in.Label, expires, in.IdleTimeout, "signin.redeem", nil, "user", user.ID.String(), nil)
+	return s.issueLoginToken(ctx, user, in.Label, expires, in.IdleTimeout, in.Session, "signin.redeem", nil, "user", user.ID.String(), nil)
 }
 
 // issueLoginToken creates a human token for a person who just proved who
 // they are, and audits it as them.
-func (s *Service) issueLoginToken(ctx context.Context, user domain.User, label string, expires time.Time, idle time.Duration, action string, projectID *domain.ID, targetType, targetID string, detail map[string]string) (RedeemResult, error) {
+func (s *Service) issueLoginToken(ctx context.Context, user domain.User, label string, expires time.Time, idle time.Duration, session bool, action string, projectID *domain.ID, targetType, targetID string, detail map[string]string) (RedeemResult, error) {
 	now := s.d.Clock.Now()
 	secret := domain.NewTokenSecret()
 	res := RedeemResult{User: user, Secret: secret, Token: domain.Token{
 		ID: domain.NewID(), UserID: user.ID, Kind: domain.TokenHuman, Label: label,
 		Hash: domain.HashTokenSecret(secret), CreatedAt: now, ExpiresAt: new(expires),
-		IdleTimeout: idle.Truncate(time.Second),
+		IdleTimeout: idle.Truncate(time.Second), Session: session,
+		UserAgent: clientAgent(ctx), CreatedFrom: clientAddress(ctx),
 	}}
 	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Tokens.CreateToken(ctx, res.Token); err != nil {

@@ -140,6 +140,9 @@ func (s *server) handleInvite(w http.ResponseWriter, r *http.Request, p domain.P
 		in.ProjectSlug, in.Role = data.Project, domain.Role(data.Role)
 	}
 	inv, code, err := s.access.CreateInvite(r.Context(), p, in)
+	if s.signInAgain(w, r, p, err, "/web/admin/people") {
+		return
+	}
 	if err != nil {
 		data.Error = s.message(r, err)
 		s.showPeople(w, r, p, httpStatus(err), data)
@@ -266,14 +269,22 @@ func (s *server) handlePersonAction(w http.ResponseWriter, r *http.Request, p do
 			s.showPerson(w, r, p, http.StatusBadRequest, personData{Error: errmsg.WebConfirmEmail})
 			return
 		}
-		if _, _, err := s.access.DisableUser(ctx, p, id); err != nil {
+		_, _, err = s.access.DisableUser(ctx, p, id)
+		if s.signInAgain(w, r, p, err, "/web/admin/people/"+id.String()) {
+			return
+		}
+		if err != nil {
 			s.showPerson(w, r, p, httpStatus(err), personData{Error: s.message(r, err)})
 			return
 		}
 		http.Redirect(w, r, "/web/admin/people?done=disable", http.StatusSeeOther)
 	case "member":
 		// From the list of people waiting for a project.
-		if _, err := s.access.SetMember(ctx, p, r.PostFormValue("project"), id, domain.Role(r.PostFormValue("role"))); err != nil {
+		_, err := s.access.SetMember(ctx, p, r.PostFormValue("project"), id, domain.Role(r.PostFormValue("role")))
+		if s.signInAgain(w, r, p, err, "/web/admin/people") {
+			return
+		}
+		if err != nil {
 			s.showPeople(w, r, p, httpStatus(err), peopleData{Error: s.message(r, err)})
 			return
 		}
@@ -393,6 +404,9 @@ func (s *server) handleSetMember(w http.ResponseWriter, r *http.Request, p domai
 	} else {
 		_, err = s.access.SetMember(r.Context(), p, project, id, domain.Role(r.PostFormValue("role")))
 	}
+	if s.signInAgain(w, r, p, err, "/web/projects/"+project+"/members") {
+		return
+	}
 	if err != nil {
 		s.showMembers(w, r, p, httpStatus(err), membersData{Error: s.message(r, err)})
 		return
@@ -475,7 +489,11 @@ func (s *server) handleDeleteProject(w http.ResponseWriter, r *http.Request, p d
 		return
 	}
 	purge := r.PostFormValue("purge") != ""
-	if _, err := s.knowledge.DeleteProject(r.Context(), p, slug, purge); err != nil {
+	_, err := s.knowledge.DeleteProject(r.Context(), p, slug, purge)
+	if s.signInAgain(w, r, p, err, "/web/admin/projects") {
+		return
+	}
+	if err != nil {
 		s.showAdminProjects(w, r, p, httpStatus(err), adminProjectsData{Error: s.message(r, err)})
 		return
 	}

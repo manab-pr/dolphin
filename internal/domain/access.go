@@ -131,6 +131,13 @@ type Token struct {
 	// for that long, whatever its expiry. Browser sessions have one. It
 	// is kept in whole seconds.
 	IdleTimeout time.Duration
+	// Session marks a web page session.
+	Session bool
+	// UserAgent is how the program that signed in described itself.
+	// CreatedFrom and LastUsedFrom are the addresses the token was made
+	// and last used from. All three are what the client or the network
+	// said, kept for people to recognise their own tokens by.
+	UserAgent, CreatedFrom, LastUsedFrom string
 }
 
 // Usable reports whether the token may authenticate at the given time.
@@ -163,6 +170,11 @@ type Principal struct {
 	// TokenExpiresAt is when the caller's token stops working, if ever.
 	TokenExpiresAt *time.Time
 	Label          string
+	// Session reports that the caller's token is a web page session, and
+	// TokenCreatedAt when the token was made: a session must be recent
+	// for dangerous actions.
+	Session        bool
+	TokenCreatedAt time.Time
 }
 
 // Human reports whether the caller holds a human token.

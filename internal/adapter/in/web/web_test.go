@@ -3,10 +3,12 @@ package web_test
 import (
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,15 +22,20 @@ import (
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/app/note"
 	"github.com/manab-pr/dolphin/internal/app/port"
+	"github.com/manab-pr/dolphin/internal/app/reqctx"
 	"github.com/manab-pr/dolphin/internal/domain"
 )
 
-type clock struct{}
+// clock is the real time, plus what a test moved it ahead by.
+type clock struct{ ahead *atomic.Int64 }
 
-func (clock) Now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
+func (c clock) Now() time.Time {
+	return time.Now().UTC().Add(time.Duration(c.ahead.Load())).Truncate(time.Microsecond)
+}
 
 type env struct {
 	t         *testing.T
+	clock     clock
 	sso       port.IdentityProvider
 	server    *httptest.Server
 	access    *access.Service
@@ -53,17 +60,18 @@ func newEnvWith(t *testing.T, secure bool, idp port.IdentityProvider, policy acc
 	if err != nil {
 		t.Fatal(err)
 	}
+	clk := clock{ahead: new(atomic.Int64)}
 	acc := access.NewService(access.Deps{
 		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store, Invites: store,
-		SignInCodes: ephemeral.NewSignInCodes(), Audit: store, Clock: clock{}, SSO: idp, SSOPolicy: policy,
+		SignInCodes: ephemeral.NewSignInCodes(), Audit: store, Clock: clk, SSO: idp, SSOPolicy: policy,
 	})
 	kn := knowledge.NewService(knowledge.Deps{
 		Tx: store, Access: acc, Orgs: store, Users: store, Projects: store, Store: git, Index: store,
-		Proposals: store, Notes: store, Locker: locallock.New(), Clock: clock{}, Logger: slog.New(slog.DiscardHandler),
+		Proposals: store, Notes: store, Locker: locallock.New(), Clock: clk, Logger: slog.New(slog.DiscardHandler),
 	})
 	search := assembly.NewService(assembly.Deps{Access: acc, Index: store, Notes: store, Users: store})
-	notes := note.NewService(note.Deps{Tx: store, Access: acc, Notes: store, Clock: clock{}})
-	e := &env{t: t, access: acc, knowledge: kn, notes: notes, sso: idp}
+	notes := note.NewService(note.Deps{Tx: store, Access: acc, Notes: store, Clock: clk})
+	e := &env{t: t, clock: clk, access: acc, knowledge: kn, notes: notes, sso: idp}
 	res, err := acc.Bootstrap(ctx, access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "root@acme.test", Name: "Root"})
 	if err != nil {
 		t.Fatal(err)
@@ -91,9 +99,14 @@ func newEnvWith(t *testing.T, secure bool, idp port.IdentityProvider, policy acc
 	e.approver = member("ada@acme.test", "Ada", domain.TokenHuman, domain.RoleApprover)
 	e.dev = member("dev@acme.test", `Dev "Quotes" & Co`, domain.TokenAgent, domain.RoleContributor)
 	e.reader = member("rita@acme.test", "Rita", domain.TokenHuman, domain.RoleReader)
-	e.server = httptest.NewServer(web.NewHandler(web.Deps{
+	page := web.NewHandler(web.Deps{
 		Access: acc, Knowledge: kn, Assembly: search, Notes: notes, Logger: slog.New(slog.DiscardHandler), SecureCookies: secure,
 		PublicURL: "https://hub.acme.test/",
+	})
+	// As the hub's server does for every request.
+	e.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, _ := net.SplitHostPort(r.RemoteAddr)
+		page.ServeHTTP(w, r.WithContext(reqctx.WithClient(r.Context(), reqctx.Client{Address: host, Agent: r.UserAgent()})))
 	}))
 	t.Cleanup(e.server.Close)
 	return e

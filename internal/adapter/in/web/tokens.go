@@ -126,6 +126,31 @@ func (s *server) handleCreateToken(w http.ResponseWriter, r *http.Request, p dom
 	s.showTokens(w, r, p, http.StatusOK, tokensData{Secret: secret, Created: &token, Days: 90})
 }
 
+// handleSignOutEverywhere ends every web page session of the person, this
+// one included. CLI logins and agents go on working.
+func (s *server) handleSignOutEverywhere(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	ctx := r.Context()
+	tokens, err := s.access.ListUserTokens(ctx, p, p.UserID)
+	if err != nil {
+		s.renderError(w, r, nil, err)
+		return
+	}
+	now := time.Now()
+	// This session last: it is what allows revoking the others.
+	slices.SortStableFunc(tokens, func(a, b domain.Token) int { return btoi(a.ID == p.TokenID) - btoi(b.ID == p.TokenID) })
+	for _, t := range tokens {
+		if !t.Session || !t.Usable(now) {
+			continue
+		}
+		if err := s.access.RevokeToken(ctx, p, t.ID); err != nil {
+			s.renderError(w, r, nil, err)
+			return
+		}
+	}
+	s.clearCookie(w, r)
+	http.Redirect(w, r, "/web/signin", http.StatusSeeOther)
+}
+
 func (s *server) handleRevokeToken(w http.ResponseWriter, r *http.Request, p domain.Principal) {
 	id, err := domain.ParseID(r.PathValue("id"))
 	if err != nil {

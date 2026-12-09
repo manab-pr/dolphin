@@ -222,11 +222,16 @@ func RunAccessStore(t *testing.T, newStore func(t *testing.T) AccessStore) {
 		plain := domain.Token{
 			ID: domain.NewID(), UserID: f.user.ID, Kind: domain.TokenHuman, Label: "laptop",
 			Hash: domain.HashTokenSecret("two"), CreatedAt: baseTime, IdleTimeout: 36 * time.Hour,
+			Session: true, UserAgent: "Mozilla/5.0 (X11; Linux)", CreatedFrom: "2001:db8::1",
 		}
 		must(t, s.CreateToken(ctx, plain))
 		session, err := s.TokenByHash(ctx, plain.Hash)
 		must(t, err)
 		equal(t, "idle timeout", session.IdleTimeout, 36*time.Hour)
+		equal(t, "session", session.Session, true)
+		equal(t, "user agent", session.UserAgent, "Mozilla/5.0 (X11; Linux)")
+		equal(t, "created from", session.CreatedFrom, "2001:db8::1")
+		equal(t, "last used from, before any use", session.LastUsedFrom, "")
 
 		got, err := s.TokenByHash(ctx, scoped.Hash)
 		must(t, err)
@@ -235,6 +240,7 @@ func RunAccessStore(t *testing.T, newStore func(t *testing.T) AccessStore) {
 		equal(t, "token label", got.Label, "claude-code")
 		equal(t, "token hash", got.Hash, scoped.Hash)
 		equal(t, "idle timeout of a token without one", got.IdleTimeout, time.Duration(0))
+		equal(t, "session, of a token that is none", got.Session, false)
 		if got.ProjectID == nil || *got.ProjectID != f.project.ID {
 			t.Errorf("project_id = %v, want %v", got.ProjectID, f.project.ID)
 		}
@@ -270,8 +276,8 @@ func RunAccessStore(t *testing.T, newStore func(t *testing.T) AccessStore) {
 		equal(t, "newest token first", tokens[0].ID, plain.ID)
 
 		used := baseTime.Add(time.Minute)
-		must(t, s.TouchToken(ctx, plain.ID, used))
-		wantErr(t, s.TouchToken(ctx, domain.NewID(), used), domain.ErrNotFound)
+		must(t, s.TouchToken(ctx, plain.ID, used, "203.0.113.7"))
+		wantErr(t, s.TouchToken(ctx, domain.NewID(), used, ""), domain.ErrNotFound)
 
 		revoked := baseTime.Add(2 * time.Minute)
 		must(t, s.RevokeToken(ctx, plain.ID, revoked))
@@ -284,6 +290,7 @@ func RunAccessStore(t *testing.T, newStore func(t *testing.T) AccessStore) {
 			t.Fatalf("last_used_at = %v, revoked_at = %v, want both set", got.LastUsedAt, got.RevokedAt)
 		}
 		sameTime(t, "last_used_at", *got.LastUsedAt, used)
+		equal(t, "last used from", got.LastUsedFrom, "203.0.113.7")
 		sameTime(t, "revoked_at", *got.RevokedAt, revoked)
 	})
 
