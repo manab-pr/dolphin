@@ -34,6 +34,7 @@
     {{if eq (print .Note.Status) "active"}}
     <div class="actions">
       <a href="/web/projects/{{$.Page.Project.Slug}}/propose?note={{.Note.ID}}">Make it a document</a>
+      {{if $.Page.CanPlace}}<a href="/web/projects/{{$.Page.Project.Slug}}/notes/{{.Note.ID}}/place">Find where it belongs</a>{{end}}
       <form method="post" action="/web/projects/{{$.Page.Project.Slug}}/notes/{{.Note.ID}}/dismiss">
         <label class="hidden" for="reason-{{.Note.ID}}">Why dismiss it</label>
         <input id="reason-{{.Note.ID}}" name="reason" placeholder="Why it is wrong or stale (optional)" maxlength="500">
