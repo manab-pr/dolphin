@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -47,7 +48,11 @@ type Document struct {
 	// ReviewBy is the day by which someone should check the document
 	// again, as YYYY-MM-DD, or empty for none.
 	ReviewBy string
-	Body     string
+	// CodePaths are the places in the code the document describes: files,
+	// directories, or patterns such as "internal/api/*.go". When a change
+	// to one is reported, the document is flagged for review.
+	CodePaths []string
+	Body      string
 	// Version identifies the document's content. It changes whenever any
 	// field changes. It is set by storage on read and ignored on write.
 	Version string
@@ -60,6 +65,8 @@ const (
 	MaxDocBodyLen  = 256 << 10
 	MaxTags        = 10
 	MaxOwnerLen    = 200
+	MaxCodePaths   = 20
+	MaxCodePathLen = 200
 )
 
 var docSegment = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
@@ -150,6 +157,9 @@ func ValidateDocument(d *Document) error {
 		return err
 	}
 	d.Tags = tags
+	if d.CodePaths, err = NormalizeCodePaths(d.CodePaths); err != nil {
+		return err
+	}
 	return ValidateBody("body", d.Body, MaxDocBodyLen)
 }
 
@@ -437,3 +447,70 @@ func NoteKey(text string) string {
 	key := strings.Join(strings.Fields(strings.ToLower(text)), " ")
 	return strings.TrimFunc(key, func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSpace(r) })
 }
+
+// NormalizeCodePaths checks a document's code paths and puts them in
+// order without repeats. A path is relative to the root of a code
+// repository, with "/" between its parts; a "/" at its end is dropped.
+func NormalizeCodePaths(paths []string) ([]string, error) {
+	var out []string
+	for _, p := range paths {
+		p = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(p), "./"), "/")
+		if p == "" {
+			continue
+		}
+		if len(p) > MaxCodePathLen || strings.HasPrefix(p, "/") || strings.ContainsAny(p, "\\\r\n\x00") ||
+			slices.Contains(strings.Split(p, "/"), "..") {
+			return nil, Invalidf(errmsg.CodePathInvalid, MaxCodePathLen, p)
+		}
+		if _, err := path.Match(p, ""); err != nil {
+			return nil, Invalidf(errmsg.CodePathInvalid, MaxCodePathLen, p)
+		}
+		out = append(out, p)
+	}
+	slices.Sort(out)
+	out = slices.Compact(out)
+	if len(out) > MaxCodePaths {
+		return nil, Invalidf(errmsg.TooManyCodePaths, MaxCodePaths)
+	}
+	return out, nil
+}
+
+// MatchCodePath reports whether a changed file falls under a document's
+// code path. The path matches the file of that name, every file below the
+// directory of that name, and, as a pattern, what path.Match matches: "*"
+// stands for any run of characters within one part of the path. A pattern
+// that ends in "/**" matches everything below what comes before it.
+func MatchCodePath(pattern, file string) bool {
+	file = strings.TrimPrefix(file, "./")
+	pattern = strings.TrimSuffix(pattern, "/**")
+	if file == pattern || strings.HasPrefix(file, pattern+"/") {
+		return true
+	}
+	if ok, err := path.Match(pattern, file); err == nil && ok {
+		return true
+	}
+	// A pattern for a directory, such as "services/*/api", covers what is below it.
+	parts := strings.Split(file, "/")
+	for i := len(parts) - 1; i > 0; i-- {
+		if ok, err := path.Match(pattern, strings.Join(parts[:i], "/")); err == nil && ok {
+			return true
+		}
+	}
+	return false
+}
+
+// DocumentFlag says that code a document describes was reported as
+// changed, so the document may no longer be right.
+type DocumentFlag struct {
+	DocumentID ID
+	ProjectID  ID
+	FlaggedAt  time.Time
+	// Ref is what the reporter called the change, such as a commit or a
+	// link to it. It may be empty.
+	Ref string
+	// Paths are changed files that matched, a few of them.
+	Paths []string
+}
+
+// MaxFlagPaths is the most changed files a flag keeps.
+const MaxFlagPaths = 5

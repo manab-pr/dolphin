@@ -110,6 +110,17 @@ type ProposalRepo interface {
 	ApprovedProposalsForDocument(ctx context.Context, docID domain.ID) ([]domain.Proposal, error)
 }
 
+// FlagStore stores the flags on documents whose code changed. A document
+// has at most one.
+type FlagStore interface {
+	// SetFlag flags a document, replacing the flag it has.
+	SetFlag(ctx context.Context, f domain.DocumentFlag) error
+	// ClearFlag removes a document's flag. It reports whether there was one.
+	ClearFlag(ctx context.Context, projectID, docID domain.ID) (bool, error)
+	// ListFlags returns a project's flags, the oldest first.
+	ListFlags(ctx context.Context, projectID domain.ID) ([]domain.DocumentFlag, error)
+}
+
 // NoteStore stores notes and finds the ones relevant to a question.
 type NoteStore interface {
 	CreateNote(ctx context.Context, n domain.Note) error

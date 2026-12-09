@@ -125,7 +125,7 @@ hub, every command works on this machine's local store.`,
 	)
 	root.AddCommand(
 		a.docsCmd(), a.docCmd(), a.pushCmd(), a.importCmd(), a.rmCmd(), a.searchCmd(),
-		a.proposalsCmd(), a.reviewCmd(), a.approveCmd(), a.rejectCmd(), a.withdrawCmd(), a.webCmd(), a.reportCmd(),
+		a.proposalsCmd(), a.reviewCmd(), a.approveCmd(), a.rejectCmd(), a.withdrawCmd(), a.webCmd(), a.reportCmd(), a.changedCmd(), a.reviewedCmd(),
 		a.notesCmd(), a.noteCmd(), a.dismissCmd(),
 		a.whoamiCmd(), a.projectsCmd(), a.tokenCmd(),
 		a.usersCmd(), a.invitesCmd(), a.projectCmd(),

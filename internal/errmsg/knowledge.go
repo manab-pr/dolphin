@@ -2,6 +2,15 @@ package errmsg
 
 // Knowledge: documents and proposals.
 const (
+	// ChangeRefTooLong: the limit.
+	ChangeRefTooLong = "ref must be at most %d characters"
+	// ChangedPathTooLong: the limit.
+	ChangedPathTooLong = "a changed path must be at most %d characters"
+	ChangedPathsEmpty  = "name at least one changed file"
+	// ChangedPathsTooMany: the limit.
+	ChangedPathsTooMany = "at most %d changed files in one report; send the rest in another"
+	// DocumentNotFlagged: the document's path.
+	DocumentNotFlagged = "%s is not flagged: nothing reported a change to its code since it was last checked"
 	// ReportDays: the maximum.
 	ReportDays          = "days must be between 1 and %d"
 	DocumentRefRequired = "give either a document id or a path"

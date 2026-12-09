@@ -20,6 +20,9 @@ owner: dev@acme.test
 tags: [errors, go]
 pinned: true
 review_by: "2027-01-31"
+code_paths:
+    - internal/api
+    - migrations/*.sql
 ---
 
 # Error handling
@@ -35,6 +38,7 @@ review_by: "2027-01-31"
 | `tags` | Lower-case tags |
 | `pinned` | Sent to every agent with every `get_context` |
 | `review_by` | The day by which someone should check it again, as `YYYY-MM-DD`; left out when there is none |
+| `code_paths` | The files, directories or patterns in the code that it describes; left out when there are none |
 
 ## Commits
 

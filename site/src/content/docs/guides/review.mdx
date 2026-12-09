@@ -53,6 +53,36 @@ For approvers. It shows:
 
 The report is made from the hub's [audit log](../../reference/audit/). It reaches back only as far as the log is kept (`DOLPHIN_AUDIT_RETENTION_DAYS`), reads the 50,000 most recent events, and counts documents given in context bundles and searches only from the version that added this report on. Search texts are in the audit log as before; the report shows them to a project's approvers, where the log itself is for org admins.
 
+## When the code changes
+
+A document can name the code it describes. When that code changes, the hub flags the document, so that someone checks it before it misleads an agent.
+
+Give the document its code paths when you propose or change it:
+
+```sh
+dolphin push docs/api.md --id architecture/api.md --code-paths "internal/api,migrations/*.sql"
+```
+
+A path is a file, a directory (everything below it counts), or a pattern where `*` stands for any run of characters within one name. Paths are relative to the root of the code repository. The web page's propose form has the same field, and agents pass `code_paths`.
+
+Then tell the hub what changed, usually from the build that runs after a merge:
+
+```sh
+git diff --name-only "$BEFORE" "$AFTER" | dolphin changed - --ref "$AFTER" -p backend
+```
+
+The build needs the hub's address and a token in `DOLPHIN_URL` and `DOLPHIN_TOKEN`. A token of a contributor of the project is enough, for example an agent token made for the build with `dolphin token issue --kind agent --label build --project backend`, kept as a secret of the build. `dolphin changed` only flags documents; it changes none.
+
+A flagged document:
+
+- shows the change on its web page and in `dolphin doc`;
+- tells an agent that reads it with `get_document` that the code changed since it was checked, and that the code is right where they disagree;
+- is listed in `dolphin report`, on the **Usage** tab, and counted in the [digest](../../hub/notifications/#a-digest-of-what-waits).
+
+The flag goes when a change to the document is approved, or when an approver says it is still right: **It is still right** on the page, or `dolphin reviewed <path>`.
+
+The hub knows only what it is told: a build that does not run `dolphin changed` flags nothing, and the hub does not read your code. Sections given through `get_context` and search do not carry the warning; the full document does.
+
 ## Rules
 
 - **You cannot approve your own proposal** unless the project allows it (for a single maintainer). That includes proposals your own agents made. Another approver must review it.

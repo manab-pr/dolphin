@@ -89,6 +89,8 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/projects/{project}/documents", s.authed(s.handleListDocuments))
 	mux.HandleFunc("GET /v1/projects/{project}/documents/{document}", s.authed(s.handleGetDocument))
 	mux.HandleFunc("GET /v1/projects/{project}/documents/{document}/history", s.authed(s.handleDocumentHistory))
+	mux.HandleFunc("POST /v1/projects/{project}/documents/{document}/reviewed", s.authed(s.handleMarkReviewed))
+	mux.HandleFunc("POST /v1/projects/{project}/code-changes", s.authed(s.handleCodeChange))
 	mux.HandleFunc("GET /v1/projects/{project}/search", s.authed(s.handleSearch))
 	mux.HandleFunc("POST /v1/projects/{project}/context", s.authed(s.handleContext))
 	mux.HandleFunc("GET /v1/projects/{project}/notes", s.authed(s.handleListNotes))

@@ -48,6 +48,10 @@ const (
 	PathBadPart = "path %q is not allowed: each part must be lower-case letters, digits, '.', '_' or '-', and must not start with '.'"
 	// InvalidTag: the tag.
 	InvalidTag = "tag %q must be 1-63 characters of a-z, 0-9 or '-'"
+	// CodePathInvalid: the length limit, the path.
+	CodePathInvalid = "a code path is a file, directory or pattern below the root of a repository, of at most %d characters, got %q"
+	// TooManyCodePaths: the limit.
+	TooManyCodePaths = "at most %d code paths are allowed"
 	// TooManyTags: the limit.
 	TooManyTags    = "at most %d tags are allowed"
 	TitleMultiline = "title must be a single line"

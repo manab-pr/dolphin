@@ -93,7 +93,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e.knowledge = knowledge.NewService(knowledge.Deps{
 		Tx: store, Access: acc, Orgs: store, Users: store, Projects: store, Store: git, Index: store,
-		Proposals: proposals, Notes: store, Locker: locallock.New(), Clock: clk, Logger: slog.New(slog.DiscardHandler),
+		Proposals: proposals, Notes: store, Flags: store, Locker: locallock.New(), Clock: clk, Logger: slog.New(slog.DiscardHandler),
 		Changed: func() { e.changes++ }, Notifier: recorder{e},
 	})
 	e.notes = note.NewService(note.Deps{Tx: store, Access: acc, Notes: store, Clock: clk, Changed: func() { e.changes++ }})

@@ -47,6 +47,11 @@
     </div>
   </div>
   <div>
+    <label for="code_paths">Code it describes (optional)</label>
+    <textarea id="code_paths" name="code_paths" rows="3" class="mono" placeholder="internal/api&#10;migrations/*.sql">{{.CodePaths}}</textarea>
+    <p class="hint">Files, directories or patterns, one on a line, from the root of the repository. When a change to one is reported with <code>dolphin changed</code>, the document is flagged for review.</p>
+  </div>
+  <div>
     <label for="review_by">Review by (optional)</label>
     <input id="review_by" name="review_by" type="date" value="{{.ReviewBy}}">
     <p class="hint">The day by which someone should check that it is still right. After it, the document shows as due for review.</p>

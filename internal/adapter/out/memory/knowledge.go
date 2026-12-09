@@ -48,7 +48,7 @@ func (s *Store) ReplaceDocuments(_ context.Context, orgID domain.ID, revision st
 		}
 		paths[key] = true
 		doc := d.Document
-		doc.Tags = slices.Clone(doc.Tags)
+		doc.Tags, doc.CodePaths = slices.Clone(doc.Tags), slices.Clone(doc.CodePaths)
 		next[doc.ID] = indexedDoc{orgID: orgID, projectID: d.ProjectID, doc: doc, chunks: slices.Clone(d.Chunks)}
 	}
 	s.st.documents = next
@@ -164,7 +164,7 @@ func (s *Store) CreateProposal(_ context.Context, p domain.Proposal) error {
 			return domain.ErrNotFound
 		}
 	}
-	p.Document.Tags = slices.Clone(p.Document.Tags)
+	p.Document.Tags, p.Document.CodePaths = slices.Clone(p.Document.Tags), slices.Clone(p.Document.CodePaths)
 	p.MoreNoteIDs = slices.Clone(p.MoreNoteIDs)
 	p.Document.Version = ""
 	s.st.proposals[p.ID] = p
@@ -317,4 +317,44 @@ func (s *Store) SetNoteStatus(_ context.Context, id domain.ID, status domain.Not
 	n.Status, n.StatusChangedBy, n.StatusChangedAt = status, new(by), new(at)
 	s.st.notes[id] = n
 	return nil
+}
+
+// --- flags ---
+
+func (s *Store) SetFlag(_ context.Context, f domain.DocumentFlag) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.st.projects[f.ProjectID]; !ok {
+		return domain.ErrNotFound
+	}
+	f.Paths = slices.Clone(f.Paths)
+	s.st.flags[f.DocumentID] = f
+	return nil
+}
+
+func (s *Store) ClearFlag(_ context.Context, projectID, docID domain.ID) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, ok := s.st.flags[docID]
+	if !ok || f.ProjectID != projectID {
+		return false, nil
+	}
+	delete(s.st.flags, docID)
+	return true, nil
+}
+
+func (s *Store) ListFlags(_ context.Context, projectID domain.ID) ([]domain.DocumentFlag, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []domain.DocumentFlag
+	for _, f := range s.st.flags {
+		if f.ProjectID == projectID {
+			f.Paths = slices.Clone(f.Paths)
+			out = append(out, f)
+		}
+	}
+	slices.SortFunc(out, func(a, b domain.DocumentFlag) int {
+		return cmp.Or(a.FlaggedAt.Compare(b.FlaggedAt), cmp.Compare(a.DocumentID.String(), b.DocumentID.String()))
+	})
+	return out, nil
 }

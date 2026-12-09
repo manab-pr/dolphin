@@ -30,6 +30,7 @@ type Deps struct {
 	Index     port.SearchIndex
 	Proposals port.ProposalRepo
 	Notes     port.NoteStore
+	Flags     port.FlagStore
 	Locker    port.Locker
 	Clock     port.Clock
 	Logger    *slog.Logger
@@ -70,6 +71,9 @@ type DocumentRef struct {
 type DocumentView struct {
 	Document domain.Document
 	Revision string
+	// Flag is set when code the document describes was reported as
+	// changed since it was last checked. Only for the current version.
+	Flag *domain.DocumentFlag
 }
 
 // GetDocument returns an approved document. With an empty revision it
@@ -105,7 +109,11 @@ func (s *Service) GetDocument(ctx context.Context, p domain.Principal, projectSl
 		if err != nil {
 			return DocumentView{}, fmt.Errorf("read index revision: %w", err)
 		}
-		view = DocumentView{Document: doc, Revision: rev}
+		flag, err := s.flagOf(ctx, project.ID, doc.ID)
+		if err != nil {
+			return DocumentView{}, err
+		}
+		view = DocumentView{Document: doc, Revision: rev, Flag: flag}
 	} else {
 		if err := s.revisionOfProject(ctx, project, revision); err != nil {
 			return DocumentView{}, domain.NotFoundf(errmsg.DocumentNotFoundAt, describe, project.Slug, revision)
@@ -203,7 +211,10 @@ type ProposeInput struct {
 	Pinned      *bool
 	// ReviewBy is the day to check the document again by, as YYYY-MM-DD.
 	// Empty keeps what an updated document has; NoReviewBy removes it.
-	ReviewBy  string
+	ReviewBy string
+	// CodePaths are the places in the code the document describes. Nil
+	// keeps what an updated document has; an empty list removes them.
+	CodePaths []string
 	Body      string
 	Rationale string
 	// FromNote, when set, marks the proposal as promoting that note. The
@@ -284,6 +295,7 @@ func (s *Service) Propose(ctx context.Context, p domain.Principal, in ProposeInp
 		if in.ReviewBy != NoReviewBy {
 			doc.ReviewBy = in.ReviewBy
 		}
+		doc.CodePaths = in.CodePaths
 		if err := domain.ValidateDocument(&doc); err != nil {
 			return domain.Proposal{}, err
 		}
@@ -374,7 +386,7 @@ func cmpOr(a, b string) string {
 // applyUpdate overlays the given fields on the current document.
 func applyUpdate(current domain.Document, in ProposeInput) (domain.Document, error) {
 	doc := current
-	doc.Tags = slices.Clone(current.Tags)
+	doc.Tags, doc.CodePaths = slices.Clone(current.Tags), slices.Clone(current.CodePaths)
 	if in.Path != "" {
 		doc.Path = in.Path
 	}
@@ -392,6 +404,9 @@ func applyUpdate(current domain.Document, in ProposeInput) (domain.Document, err
 	}
 	if in.Pinned != nil {
 		doc.Pinned = *in.Pinned
+	}
+	if in.CodePaths != nil {
+		doc.CodePaths = in.CodePaths
 	}
 	switch in.ReviewBy {
 	case "":
@@ -414,7 +429,7 @@ func applyUpdate(current domain.Document, in ProposeInput) (domain.Document, err
 
 func sameContent(a, b domain.Document) bool {
 	return a.Path == b.Path && a.Title == b.Title && a.Type == b.Type && a.Owner == b.Owner &&
-		slices.Equal(a.Tags, b.Tags) && a.Pinned == b.Pinned && a.ReviewBy == b.ReviewBy &&
+		slices.Equal(a.Tags, b.Tags) && a.Pinned == b.Pinned && a.ReviewBy == b.ReviewBy && slices.Equal(a.CodePaths, b.CodePaths) &&
 		strings.TrimRight(a.Body, "\n") == strings.TrimRight(b.Body, "\n")
 }
 
@@ -679,6 +694,9 @@ func (s *Service) buildChange(ctx context.Context, p domain.Principal, prop doma
 func (s *Service) recordApproval(ctx context.Context, p domain.Principal, prop domain.Proposal, d domain.ProposalDecision, extra map[string]string) error {
 	if err := s.d.Proposals.DecideProposal(ctx, prop.ID, d); err != nil {
 		return fmt.Errorf("record approval: %w", err)
+	}
+	if err := s.clearFlag(ctx, prop); err != nil {
+		return err
 	}
 	promoted := slices.Clone(prop.MoreNoteIDs)
 	if prop.SourceNoteID != nil {

@@ -53,11 +53,15 @@ func (s *KnowledgeStore) ReplaceDocuments(ctx context.Context, orgID domain.ID, 
 			if err != nil {
 				return err
 			}
+			codePaths, err := listArg(doc.CodePaths)
+			if err != nil {
+				return err
+			}
 			if _, err := s.db.exec(ctx,
-				`insert into documents (id, org_id, project_id, path, title, type, owner, tags, pinned, body, version, review_by)
-				 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				`insert into documents (id, org_id, project_id, path, title, type, owner, tags, pinned, body, version, review_by, code_paths)
+				 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				idArg(doc.ID), org, idArg(d.ProjectID), doc.Path, doc.Title, string(doc.Type), doc.Owner, tags,
-				doc.Pinned, doc.Body, doc.Version, doc.ReviewBy); err != nil {
+				doc.Pinned, doc.Body, doc.Version, doc.ReviewBy, codePaths); err != nil {
 				return err
 			}
 			for _, c := range d.Chunks {
@@ -85,12 +89,15 @@ func (s *KnowledgeStore) ReplaceDocuments(ctx context.Context, orgID domain.ID, 
 	})
 }
 
-const documentColumns = `d.id, p.slug, d.path, d.title, d.type, d.owner, d.tags, d.pinned, d.body, d.version, d.review_by`
+const documentColumns = `d.id, p.slug, d.path, d.title, d.type, d.owner, d.tags, d.pinned, d.body, d.version, d.review_by, d.code_paths`
 
 func scanDocument(row scanner) (domain.Document, error) {
 	var d domain.Document
 	err := row.Scan(idDest{&d.ID}, &d.Project, &d.Path, &d.Title, &d.Type, &d.Owner, jsonDest{&d.Tags}, &d.Pinned,
-		&d.Body, &d.Version, &d.ReviewBy)
+		&d.Body, &d.Version, &d.ReviewBy, jsonDest{&d.CodePaths})
+	if len(d.CodePaths) == 0 {
+		d.CodePaths = nil
+	}
 	return d, err
 }
 
@@ -108,7 +115,7 @@ func (s *KnowledgeStore) DocumentByPath(ctx context.Context, projectID domain.ID
 
 func (s *KnowledgeStore) ListDocuments(ctx context.Context, projectID domain.ID, f domain.DocumentFilter) ([]domain.Document, error) {
 	return queryAll(ctx, s.db, scanDocument,
-		`select d.id, p.slug, d.path, d.title, d.type, d.owner, d.tags, d.pinned, '', d.version, d.review_by
+		`select d.id, p.slug, d.path, d.title, d.type, d.owner, d.tags, d.pinned, '', d.version, d.review_by, d.code_paths
 		   from documents d join projects p on p.id = d.project_id
 		  where d.project_id = ?1
 		    and (?2 = '' or d.type = ?2)
@@ -148,13 +155,13 @@ func (s *KnowledgeStore) SearchChunks(ctx context.Context, projectID domain.ID, 
 
 const proposalColumns = `id, org_id, project_id, kind, document_id, path, title, type, owner, tags, pinned, body,
 	base_version, base_path, rationale, source_note_id, proposed_by, proposed_token_id, proposed_token_kind,
-	created_at, status, reviewed_by, review_note, commit_revision, decided_at, more_note_ids, review_by`
+	created_at, status, reviewed_by, review_note, commit_revision, decided_at, more_note_ids, review_by, code_paths`
 
 // The project's slug is not stored on the proposal; it is joined in.
 const proposalSelect = `select pr.id, pr.org_id, pr.project_id, pr.kind, pr.document_id, pr.path, pr.title, pr.type,
 	pr.owner, pr.tags, pr.pinned, pr.body, pr.base_version, pr.base_path, pr.rationale, pr.source_note_id,
 	pr.proposed_by, pr.proposed_token_id, pr.proposed_token_kind, pr.created_at, pr.status, pr.reviewed_by,
-	pr.review_note, pr.commit_revision, pr.decided_at, pr.more_note_ids, pr.review_by, p.slug
+	pr.review_note, pr.commit_revision, pr.decided_at, pr.more_note_ids, pr.review_by, pr.code_paths, p.slug
 	from proposals pr join projects p on p.id = pr.project_id`
 
 func scanProposal(row scanner) (domain.Proposal, error) {
@@ -164,7 +171,10 @@ func scanProposal(row scanner) (domain.Proposal, error) {
 		&d.Type, &d.Owner, jsonDest{&d.Tags}, &d.Pinned, &d.Body, &p.BaseVersion, &p.BasePath, &p.Rationale,
 		nullIDDest{&p.SourceNoteID}, idDest{&p.ProposedBy}, idDest{&p.ProposedTokenID}, &p.ProposedTokenKind,
 		timeDest{&p.CreatedAt}, &p.Status, nullIDDest{&p.ReviewedBy}, &p.ReviewNote, &p.CommitRevision,
-		nullTimeDest{&p.DecidedAt}, jsonDest{&p.MoreNoteIDs}, &d.ReviewBy, &d.Project)
+		nullTimeDest{&p.DecidedAt}, jsonDest{&p.MoreNoteIDs}, &d.ReviewBy, jsonDest{&d.CodePaths}, &d.Project)
+	if len(d.CodePaths) == 0 {
+		d.CodePaths = nil
+	}
 	if len(p.MoreNoteIDs) == 0 {
 		p.MoreNoteIDs = nil
 	}
@@ -181,13 +191,17 @@ func (s *KnowledgeStore) CreateProposal(ctx context.Context, p domain.Proposal) 
 	if err != nil {
 		return err
 	}
+	codePaths, err := listArg(d.CodePaths)
+	if err != nil {
+		return err
+	}
 	_, err = s.db.exec(ctx,
 		`insert into proposals (`+proposalColumns+`)
-		 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		idArg(p.ID), idArg(p.OrgID), idArg(p.ProjectID), string(p.Kind), idArg(d.ID), d.Path, d.Title, string(d.Type),
 		d.Owner, tags, d.Pinned, d.Body, p.BaseVersion, p.BasePath, p.Rationale, nullIDArg(p.SourceNoteID),
 		idArg(p.ProposedBy), idArg(p.ProposedTokenID), string(p.ProposedTokenKind), timeArg(p.CreatedAt),
-		string(p.Status), nullIDArg(p.ReviewedBy), p.ReviewNote, p.CommitRevision, nullTimeArg(p.DecidedAt), more, d.ReviewBy)
+		string(p.Status), nullIDArg(p.ReviewedBy), p.ReviewNote, p.CommitRevision, nullTimeArg(p.DecidedAt), more, d.ReviewBy, codePaths)
 	return err
 }
 
@@ -332,4 +346,33 @@ func (s *KnowledgeStore) SetNoteStatus(ctx context.Context, id domain.ID, status
 		return domain.ErrNotFound
 	}
 	return domain.Conflictf(errmsg.NoteClosed, id)
+}
+
+// --- flags ---
+
+func (s *KnowledgeStore) SetFlag(ctx context.Context, f domain.DocumentFlag) error {
+	paths, err := listArg(f.Paths)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.exec(ctx,
+		`insert into document_flags (document_id, project_id, flagged_at, ref, paths) values (?, ?, ?, ?, ?)
+		 on conflict (document_id) do update set project_id = excluded.project_id, flagged_at = excluded.flagged_at,
+		   ref = excluded.ref, paths = excluded.paths`,
+		idArg(f.DocumentID), idArg(f.ProjectID), timeArg(f.FlaggedAt), f.Ref, paths)
+	return err
+}
+
+func (s *KnowledgeStore) ClearFlag(ctx context.Context, projectID, docID domain.ID) (bool, error) {
+	n, err := s.db.exec(ctx, `delete from document_flags where project_id = ? and document_id = ?`, idArg(projectID), idArg(docID))
+	return n > 0, err
+}
+
+func (s *KnowledgeStore) ListFlags(ctx context.Context, projectID domain.ID) ([]domain.DocumentFlag, error) {
+	return queryAll(ctx, s.db, func(row scanner) (domain.DocumentFlag, error) {
+		var f domain.DocumentFlag
+		err := row.Scan(idDest{&f.DocumentID}, idDest{&f.ProjectID}, timeDest{&f.FlaggedAt}, &f.Ref, jsonDest{&f.Paths})
+		return f, err
+	}, `select document_id, project_id, flagged_at, ref, paths from document_flags
+	     where project_id = ? order by flagged_at, document_id`, idArg(projectID))
 }

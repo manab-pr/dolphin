@@ -16,6 +16,7 @@ type RecordStore interface {
 	AccessStore
 	port.SearchIndex
 	port.ProposalRepo
+	port.FlagStore
 	port.NoteStore
 	port.VectorIndex
 }
@@ -141,7 +142,7 @@ func RunRecordStore(t *testing.T, newStore func(t *testing.T) RecordStore) {
 			return domain.Proposal{
 				ID: domain.NewID(), OrgID: f.org.ID, ProjectID: f.project.ID, Kind: kind,
 				Document: domain.Document{
-					ID: docID, Path: "a.md", Title: "A", Type: domain.DocReference, Owner: "ann", Tags: []string{"x"}, ReviewBy: "2027-01-31", Body: "body",
+					ID: docID, Path: "a.md", Title: "A", Type: domain.DocReference, Owner: "ann", Tags: []string{"x"}, ReviewBy: "2027-01-31", CodePaths: []string{"internal/api"}, Body: "body",
 				},
 				Rationale: "because", ProposedBy: f.user.ID, ProposedTokenID: domain.NewID(),
 				ProposedTokenKind: domain.TokenAgent, CreatedAt: baseTime, Status: domain.ProposalPending,
@@ -218,6 +219,42 @@ func RunRecordStore(t *testing.T, newStore func(t *testing.T) RecordStore) {
 		if len(history) != 2 || history[0].ID != create.ID || history[1].ID != update.ID {
 			t.Errorf("history = %v, want create then update", history)
 		}
+	})
+
+	t.Run("flags", func(t *testing.T) {
+		s, ctx := newStore(t), t.Context()
+		f := seed(t, s, "acme")
+		a, b := domain.NewID(), domain.NewID()
+		must(t, s.SetFlag(ctx, domain.DocumentFlag{DocumentID: a, ProjectID: f.project.ID, FlaggedAt: baseTime.Add(time.Hour), Ref: "abc", Paths: []string{"x/y.go"}}))
+		must(t, s.SetFlag(ctx, domain.DocumentFlag{DocumentID: b, ProjectID: f.project.ID, FlaggedAt: baseTime}))
+		// A document has one flag: a second replaces it.
+		must(t, s.SetFlag(ctx, domain.DocumentFlag{DocumentID: a, ProjectID: f.project.ID, FlaggedAt: baseTime.Add(2 * time.Hour), Ref: "def", Paths: []string{"x/z.go", "x/y.go"}}))
+		flags, err := s.ListFlags(ctx, f.project.ID)
+		must(t, err)
+		if len(flags) != 2 || flags[0].DocumentID != b || flags[1].DocumentID != a {
+			t.Fatalf("flags = %+v, want the older first", flags)
+		}
+		equal(t, "ref", flags[1].Ref, "def")
+		equal(t, "paths", len(flags[1].Paths), 2)
+		equal(t, "paths of a flag without any", len(flags[0].Paths), 0)
+		if !flags[1].FlaggedAt.Equal(baseTime.Add(2 * time.Hour)) {
+			t.Errorf("flagged at %v", flags[1].FlaggedAt)
+		}
+		// Clearing is by project, and says whether there was a flag.
+		gone, err := s.ClearFlag(ctx, domain.NewID(), a)
+		must(t, err)
+		equal(t, "cleared in another project", gone, false)
+		gone, err = s.ClearFlag(ctx, f.project.ID, a)
+		must(t, err)
+		equal(t, "cleared", gone, true)
+		gone, err = s.ClearFlag(ctx, f.project.ID, a)
+		must(t, err)
+		equal(t, "cleared twice", gone, false)
+		// A project's flags go with it.
+		must(t, s.DeleteProject(ctx, f.project.ID))
+		flags, err = s.ListFlags(ctx, f.project.ID)
+		must(t, err)
+		equal(t, "flags of a deleted project", len(flags), 0)
 	})
 
 	t.Run("notes", func(t *testing.T) {

@@ -59,6 +59,9 @@ func renderForDiff(d domain.Document) string {
 	if d.ReviewBy != "" {
 		fmt.Fprintf(&b, "review by: %s\n", d.ReviewBy)
 	}
+	if len(d.CodePaths) > 0 {
+		fmt.Fprintf(&b, "code paths: %s\n", strings.Join(d.CodePaths, ", "))
+	}
 	b.WriteString("\n")
 	b.WriteString(strings.TrimRight(d.Body, "\n"))
 	b.WriteString("\n")

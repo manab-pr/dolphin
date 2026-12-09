@@ -46,10 +46,10 @@ func (s *KnowledgeStore) ReplaceDocuments(ctx context.Context, orgID domain.ID, 
 		for _, d := range docs {
 			doc := d.Document
 			_, err := q.Exec(ctx,
-				`insert into documents (id, org_id, project_id, path, title, type, owner, tags, pinned, body, version, review_by)
-				 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+				`insert into documents (id, org_id, project_id, path, title, type, owner, tags, pinned, body, version, review_by, code_paths)
+				 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 				doc.ID, orgID, d.ProjectID, doc.Path, doc.Title, string(doc.Type), doc.Owner, nonNil(doc.Tags),
-				doc.Pinned, doc.Body, doc.Version, doc.ReviewBy)
+				doc.Pinned, doc.Body, doc.Version, doc.ReviewBy, nonNil(doc.CodePaths))
 			if err != nil {
 				return translate(err)
 			}
@@ -71,11 +71,14 @@ func (s *KnowledgeStore) ReplaceDocuments(ctx context.Context, orgID domain.ID, 
 	})
 }
 
-const documentColumns = `d.id, p.slug, d.path, d.title, d.type, d.owner, d.tags, d.pinned, d.body, d.version, d.review_by`
+const documentColumns = `d.id, p.slug, d.path, d.title, d.type, d.owner, d.tags, d.pinned, d.body, d.version, d.review_by, d.code_paths`
 
 func scanDocument(row pgx.CollectableRow) (domain.Document, error) {
 	var d domain.Document
-	err := row.Scan(&d.ID, &d.Project, &d.Path, &d.Title, &d.Type, &d.Owner, &d.Tags, &d.Pinned, &d.Body, &d.Version, &d.ReviewBy)
+	err := row.Scan(&d.ID, &d.Project, &d.Path, &d.Title, &d.Type, &d.Owner, &d.Tags, &d.Pinned, &d.Body, &d.Version, &d.ReviewBy, &d.CodePaths)
+	if len(d.CodePaths) == 0 {
+		d.CodePaths = nil
+	}
 	return d, err
 }
 
@@ -93,7 +96,7 @@ func (s *KnowledgeStore) DocumentByPath(ctx context.Context, projectID domain.ID
 
 func (s *KnowledgeStore) ListDocuments(ctx context.Context, projectID domain.ID, f domain.DocumentFilter) ([]domain.Document, error) {
 	return queryAll(ctx, s.db, scanDocument,
-		`select d.id, p.slug, d.path, d.title, d.type, d.owner, d.tags, d.pinned, '', d.version, d.review_by
+		`select d.id, p.slug, d.path, d.title, d.type, d.owner, d.tags, d.pinned, '', d.version, d.review_by, d.code_paths
 		   from documents d join projects p on p.id = d.project_id
 		  where d.project_id = $1
 		    and ($2 = '' or d.type = $2)
@@ -151,7 +154,7 @@ func nonNil(tags []string) []string {
 
 const proposalColumns = `id, org_id, project_id, kind, document_id, path, title, type, owner, tags, pinned, body,
 	base_version, base_path, rationale, source_note_id, proposed_by, proposed_token_id, proposed_token_kind,
-	created_at, status, reviewed_by, review_note, commit_revision, decided_at, more_note_ids, review_by`
+	created_at, status, reviewed_by, review_note, commit_revision, decided_at, more_note_ids, review_by, code_paths`
 
 func scanProposal(row pgx.CollectableRow) (domain.Proposal, error) {
 	var p domain.Proposal
@@ -159,7 +162,10 @@ func scanProposal(row pgx.CollectableRow) (domain.Proposal, error) {
 	err := row.Scan(&p.ID, &p.OrgID, &p.ProjectID, &p.Kind, &d.ID, &d.Path, &d.Title, &d.Type, &d.Owner, &d.Tags,
 		&d.Pinned, &d.Body, &p.BaseVersion, &p.BasePath, &p.Rationale, &p.SourceNoteID, &p.ProposedBy,
 		&p.ProposedTokenID, &p.ProposedTokenKind, &p.CreatedAt, &p.Status, &p.ReviewedBy, &p.ReviewNote,
-		&p.CommitRevision, &p.DecidedAt, &p.MoreNoteIDs, &d.ReviewBy)
+		&p.CommitRevision, &p.DecidedAt, &p.MoreNoteIDs, &d.ReviewBy, &d.CodePaths)
+	if len(d.CodePaths) == 0 {
+		d.CodePaths = nil
+	}
 	if len(p.MoreNoteIDs) == 0 {
 		p.MoreNoteIDs = nil
 	}
@@ -187,11 +193,11 @@ func (s *KnowledgeStore) CreateProposal(ctx context.Context, p domain.Proposal) 
 	d := p.Document
 	_, err := s.db.q(ctx).Exec(ctx,
 		`insert into proposals (`+proposalColumns+`)
-		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`,
+		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)`,
 		p.ID, p.OrgID, p.ProjectID, string(p.Kind), d.ID, d.Path, d.Title, string(d.Type), d.Owner, nonNil(d.Tags),
 		d.Pinned, d.Body, p.BaseVersion, p.BasePath, p.Rationale, p.SourceNoteID, p.ProposedBy, p.ProposedTokenID,
 		string(p.ProposedTokenKind), p.CreatedAt, string(p.Status), p.ReviewedBy, p.ReviewNote, p.CommitRevision, p.DecidedAt,
-		append([]domain.ID{}, p.MoreNoteIDs...), d.ReviewBy)
+		append([]domain.ID{}, p.MoreNoteIDs...), d.ReviewBy, nonNil(d.CodePaths))
 	return translate(err)
 }
 
@@ -337,4 +343,32 @@ func (s *KnowledgeStore) SetNoteStatus(ctx context.Context, id domain.ID, status
 		return domain.ErrNotFound
 	}
 	return domain.Conflictf(errmsg.NoteClosed, id)
+}
+
+// --- flags ---
+
+func (s *KnowledgeStore) SetFlag(ctx context.Context, f domain.DocumentFlag) error {
+	_, err := s.db.q(ctx).Exec(ctx,
+		`insert into document_flags (document_id, project_id, flagged_at, ref, paths) values ($1, $2, $3, $4, $5)
+		 on conflict (document_id) do update set project_id = excluded.project_id, flagged_at = excluded.flagged_at,
+		   ref = excluded.ref, paths = excluded.paths`,
+		f.DocumentID, f.ProjectID, f.FlaggedAt, f.Ref, nonNil(f.Paths))
+	return translate(err)
+}
+
+func (s *KnowledgeStore) ClearFlag(ctx context.Context, projectID, docID domain.ID) (bool, error) {
+	tag, err := s.db.q(ctx).Exec(ctx, `delete from document_flags where project_id = $1 and document_id = $2`, projectID, docID)
+	if err != nil {
+		return false, translate(err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func (s *KnowledgeStore) ListFlags(ctx context.Context, projectID domain.ID) ([]domain.DocumentFlag, error) {
+	return queryAll(ctx, s.db, func(row pgx.CollectableRow) (domain.DocumentFlag, error) {
+		var f domain.DocumentFlag
+		err := row.Scan(&f.DocumentID, &f.ProjectID, &f.FlaggedAt, &f.Ref, &f.Paths)
+		return f, err
+	}, `select document_id, project_id, flagged_at, ref, paths from document_flags
+	     where project_id = $1 order by flagged_at, document_id`, projectID)
 }

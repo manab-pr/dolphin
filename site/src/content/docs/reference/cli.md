@@ -94,6 +94,7 @@ dolphin push errors.md --id 01a23776-4914-741d-8659-0d1ee06f66d9 --rationale "ad
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--code-paths` | stringSlice |  | comma-separated files, directories or patterns in the code that the document describes; "" removes them |
 | `--id` | string |  | update this document instead of creating one |
 | `--owner` | string |  | who is accountable for the document; defaults to you |
 | `--path` | string |  | document path in the project; defaults to the file name |
@@ -144,6 +145,26 @@ dolphin approve <proposal-id> [flags]
 |---|---|---|---|
 | `--note` | string |  | a note for the record |
 
+### dolphin changed
+
+Report that files of the code changed. Every document whose code paths cover one of them is flagged for review: its page, the report and the digest show it, and agents that read it are told it may be out of date.
+
+Name the files, relative to the root of their repository, or pass - to read them from standard input, one on a line. In a build, after a merge:
+
+git diff --name-only "$BEFORE" "$AFTER" | dolphin changed - --ref "$AFTER" -p backend
+
+A document gets code paths when it is proposed or changed: dolphin push --code-paths internal/api,migrations/*.sql
+
+A flag stays until a change to the document is approved, or an approver runs dolphin reviewed. For contributors, so a build can run it with a token of its own.
+
+```sh
+dolphin changed [file]... [flags]
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ref` | string |  | what the change was, such as a commit or a link to it |
+
 ### dolphin proposals
 
 List proposals.
@@ -170,7 +191,7 @@ dolphin reject <proposal-id> [flags]
 
 ### dolphin report
 
-Show how a project's knowledge was used: the documents nobody and no agent read in the last --days, the documents not changed for --unchanged days, the documents past their review date, and the searches that found nothing, which is what agents look for and the project does not have.
+Show how a project's knowledge was used: the documents nobody and no agent read in the last --days, the documents not changed for --unchanged days, the documents whose code changed, the documents past their review date, and the searches that found nothing, which is what agents look for and the project does not have.
 
 A document counts as read when it was opened, came in a context bundle, or was a search result. The report is made from the hub's audit log, so it reaches back only as far as that is kept. For approvers: it shows what people and their agents searched for.
 
@@ -189,6 +210,14 @@ Show a proposal and its diff.
 
 ```sh
 dolphin review <proposal-id>
+```
+
+### dolphin reviewed
+
+Say that a document is still right after the code it describes changed, and remove its flag. For approvers. When the document is no longer right, propose a change instead: approving it removes the flag too.
+
+```sh
+dolphin reviewed <id|path>
 ```
 
 ### dolphin web

@@ -28,6 +28,8 @@ type usageData struct {
 	UnchangedDays int
 	// Due are the documents past their review-by day, the longest first.
 	Due []knowledge.DocumentUsage
+	// Changed are the documents whose code was reported as changed.
+	Changed []knowledge.DocumentUsage
 }
 
 // handleUsage shows how a project's knowledge was used. The use case
@@ -57,6 +59,9 @@ func (s *server) handleUsage(w http.ResponseWriter, r *http.Request, p domain.Pr
 	for _, d := range rep.Documents {
 		if d.Document.ReviewBy != "" && d.Document.ReviewBy < today {
 			data.Due = append(data.Due, d)
+		}
+		if d.Flag != nil {
+			data.Changed = append(data.Changed, d)
 		}
 		if d.Reads == 0 {
 			data.Unread = append(data.Unread, d)

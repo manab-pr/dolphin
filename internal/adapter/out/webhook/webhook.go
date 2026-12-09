@@ -266,7 +266,7 @@ func renderDigest(f Format, d port.Digest, publicURL string) ([]byte, error) {
 			body.URL = publicURL + "/web/"
 		}
 		for _, p := range d.Projects {
-			item := digestProject{Project: p.Project, Proposals: p.Proposals, Notes: p.Notes, Overdue: p.Overdue, More: p.More}
+			item := digestProject{Project: p.Project, Proposals: p.Proposals, Notes: p.Notes, Overdue: p.Overdue, Flagged: p.Flagged, More: p.More}
 			if p.Proposals > 0 {
 				item.OldestProposalAt = &p.OldestProposal
 			}
@@ -312,11 +312,12 @@ const maxDigestProjects = 20
 // digestMessage is the digest as lines of plain text: a summary, then a
 // line for each project.
 func digestMessage(d port.Digest, publicURL string) []string {
-	proposals, notes, overdue := 0, 0, 0
+	proposals, notes, overdue, flagged := 0, 0, 0, 0
 	for _, p := range d.Projects {
 		proposals += p.Proposals
 		notes += p.Notes
 		overdue += p.Overdue
+		flagged += p.Flagged
 	}
 	days := int(d.NoteAge / (24 * time.Hour))
 	var parts []string
@@ -329,6 +330,9 @@ func digestMessage(d port.Digest, publicURL string) []string {
 	}
 	if overdue > 0 {
 		parts = append(parts, count(overdue, "document is", "documents are")+" past the review date")
+	}
+	if flagged > 0 {
+		parts = append(parts, count(flagged, "document describes", "documents describe")+" code that changed")
 	}
 	lines := []string{"Waiting in dolphin: " + strings.Join(parts, ", and ") + "."}
 	for i, p := range d.Projects {
@@ -345,6 +349,9 @@ func digestMessage(d port.Digest, publicURL string) []string {
 		}
 		if p.Overdue > 0 {
 			what = append(what, count(p.Overdue, "document to review", "documents to review"))
+		}
+		if p.Flagged > 0 {
+			what = append(what, count(p.Flagged, "document whose code changed", "documents whose code changed"))
 		}
 		more := ""
 		if p.More {
@@ -382,6 +389,7 @@ type digestProject struct {
 	OldestProposalAt *time.Time `json:"oldest_proposal_at,omitzero"`
 	Notes            int        `json:"notes"`
 	Overdue          int        `json:"overdue_documents"`
+	Flagged          int        `json:"flagged_documents"`
 	More             bool       `json:"more,omitempty"`
 }
 

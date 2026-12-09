@@ -90,6 +90,7 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("POST /web/projects/{project}/notes/dismiss", s.signedIn(s.handleDismissNotes))
 	mux.HandleFunc("GET /web/projects/{project}/propose", s.signedIn(s.handleProposePage))
 	mux.HandleFunc("POST /web/projects/{project}/propose", s.signedIn(s.handlePropose))
+	mux.HandleFunc("POST /web/projects/{project}/reviewed", s.signedIn(s.handleReviewed))
 	mux.HandleFunc("GET /web/projects/{project}/usage", s.signedIn(s.handleUsage))
 	mux.HandleFunc("GET /web/projects/{project}/members", s.signedIn(s.handleMembers))
 	mux.HandleFunc("POST /web/projects/{project}/members", s.signedIn(s.handleSetMember))

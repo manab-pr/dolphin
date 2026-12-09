@@ -2,6 +2,7 @@ package porttest
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +22,7 @@ func RunKnowledgeStore(t *testing.T, newStore func(t *testing.T) port.KnowledgeS
 	}
 	overview := domain.Document{
 		ID: domain.NewID(), Project: "core", Path: "architecture/overview.md", Title: "Overview: the hub",
-		Type: domain.DocArchitecture, Owner: "ann@acme.test", Tags: []string{"api", "core"}, Pinned: true, ReviewBy: "2027-01-31",
+		Type: domain.DocArchitecture, Owner: "ann@acme.test", Tags: []string{"api", "core"}, Pinned: true, ReviewBy: "2027-01-31", CodePaths: []string{"internal/api", "web/*.ts"},
 		Body: "# Overview\n\nText with a --- line\n---\nand ünïcode.\n\n```go\nfunc main() {}\n```",
 	}
 	auth := domain.Document{
@@ -65,6 +66,7 @@ func RunKnowledgeStore(t *testing.T, newStore func(t *testing.T) port.KnowledgeS
 		equal(t, "type", got.Type, overview.Type)
 		equal(t, "owner", got.Owner, overview.Owner)
 		equal(t, "review by", got.ReviewBy, "2027-01-31")
+		equal(t, "code paths", strings.Join(got.CodePaths, " "), "internal/api web/*.ts")
 		equal(t, "pinned", got.Pinned, true)
 		equal(t, "body", got.Body, overview.Body)
 		if !slices.Equal(got.Tags, overview.Tags) {

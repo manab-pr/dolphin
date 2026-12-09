@@ -35,6 +35,7 @@ type state struct {
 	documents   map[domain.ID]indexedDoc
 	proposals   map[domain.ID]domain.Proposal
 	notes       map[domain.ID]domain.Note
+	flags       map[domain.ID]domain.DocumentFlag
 	vectors     map[vectorKey][]float32
 }
 
@@ -51,6 +52,7 @@ func (s state) clone() state {
 		documents:   maps.Clone(s.documents),
 		proposals:   maps.Clone(s.proposals),
 		notes:       maps.Clone(s.notes),
+		flags:       maps.Clone(s.flags),
 		vectors:     maps.Clone(s.vectors),
 	}
 }
@@ -76,6 +78,7 @@ func NewStore() *Store {
 		documents:   map[domain.ID]indexedDoc{},
 		proposals:   map[domain.ID]domain.Proposal{},
 		notes:       map[domain.ID]domain.Note{},
+		flags:       map[domain.ID]domain.DocumentFlag{},
 		vectors:     map[vectorKey][]float32{},
 	}}
 }
@@ -252,6 +255,7 @@ func (s *Store) DeleteProject(_ context.Context, id domain.ID) error {
 	maps.DeleteFunc(s.st.invites, func(_ domain.ID, i domain.Invite) bool { return i.ProjectID != nil && *i.ProjectID == id })
 	maps.DeleteFunc(s.st.proposals, func(_ domain.ID, p domain.Proposal) bool { return p.ProjectID == id })
 	maps.DeleteFunc(s.st.notes, func(_ domain.ID, n domain.Note) bool { return n.ProjectID == id })
+	maps.DeleteFunc(s.st.flags, func(_ domain.ID, f domain.DocumentFlag) bool { return f.ProjectID == id })
 	maps.DeleteFunc(s.st.documents, func(_ domain.ID, d indexedDoc) bool { return d.projectID == id })
 	delete(s.st.projects, id)
 	return nil

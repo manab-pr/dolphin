@@ -44,6 +44,9 @@ type DocumentUsage struct {
 	// LastChangedAt is when a change to it was last approved, if the hub
 	// still knows.
 	LastChangedAt *time.Time
+	// Flag is set when code the document describes was reported as
+	// changed since it was last checked.
+	Flag *domain.DocumentFlag
 }
 
 // SearchMiss is a search that found nothing. Query is in lower case with
@@ -81,11 +84,16 @@ func (s *Service) Usage(ctx context.Context, p domain.Principal, projectSlug str
 	if err != nil {
 		return Report{}, fmt.Errorf("list documents: %w", err)
 	}
+	flags, err := s.projectFlags(ctx, project.ID)
+	if err != nil {
+		return Report{}, err
+	}
 	usage := make(map[string]*DocumentUsage, len(docs))
 	rep.Documents = make([]DocumentUsage, len(docs))
 	for i, d := range docs {
 		d.Body = ""
 		rep.Documents[i].Document = d
+		rep.Documents[i].Flag = flags[d.ID]
 		usage[d.ID.String()] = &rep.Documents[i]
 	}
 
