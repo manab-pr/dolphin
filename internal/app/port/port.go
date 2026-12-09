@@ -58,6 +58,10 @@ type ProjectRepo interface {
 	ProjectsByOrg(ctx context.Context, orgID domain.ID) ([]domain.Project, error)
 	// ProjectsByMember lists the projects a user is a member of, by slug.
 	ProjectsByMember(ctx context.Context, userID domain.ID) ([]domain.Project, error)
+	// DeleteProject removes the project and every record that belongs to
+	// it: memberships, the tokens and invites limited to it, its notes and
+	// proposals, and its documents in the search index. Audit events stay.
+	DeleteProject(ctx context.Context, id domain.ID) error
 }
 
 // MembershipRepo stores project memberships.

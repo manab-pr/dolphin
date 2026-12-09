@@ -124,6 +124,27 @@ func (s *AccessStore) ProjectsByMember(ctx context.Context, userID domain.ID) ([
 		  order by p.slug`, userID)
 }
 
+// DeleteProject removes the project and the records that belong to it, in
+// one transaction. Proposals go before notes, which they may point to.
+func (s *AccessStore) DeleteProject(ctx context.Context, id domain.ID) error {
+	return s.db.WithinTx(ctx, func(ctx context.Context) error {
+		q := s.db.q(ctx)
+		for _, table := range []string{"memberships", "tokens", "invites", "proposals", "notes", "documents"} {
+			if _, err := q.Exec(ctx, `delete from `+table+` where project_id = $1`, id); err != nil {
+				return translate(err)
+			}
+		}
+		tag, err := q.Exec(ctx, `delete from projects where id = $1`, id)
+		if err != nil {
+			return translate(err)
+		}
+		if tag.RowsAffected() == 0 {
+			return domain.ErrNotFound
+		}
+		return nil
+	})
+}
+
 // --- memberships ---
 
 const membershipColumns = `project_id, user_id, role, created_at`

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/manab-pr/dolphin/internal/app/access"
@@ -685,6 +686,91 @@ func (s *Service) close(ctx context.Context, p domain.Principal, prop domain.Pro
 	}
 	s.notifyDecision(ctx, kind, p, project, prop)
 	return prop, nil
+}
+
+// --- deleting a project ---
+
+// DeletedProject is what DeleteProject removed.
+type DeletedProject struct {
+	Project domain.Project
+	// Documents is how many approved documents the project had.
+	Documents int
+}
+
+// DeleteProject deletes a project and everything in it: a commit removes
+// its documents from the knowledge (earlier revisions in the history keep
+// them), and its proposals, notes, members, and the tokens and invites
+// limited to it are deleted. The audit log keeps the project's events.
+// It needs an org admin with a human token not limited to one project.
+func (s *Service) DeleteProject(ctx context.Context, p domain.Principal, projectSlug string) (DeletedProject, error) {
+	const action = "project.delete"
+	if _, err := s.d.Access.AuthorizeOrgWide(ctx, p, action, projectSlug); err != nil {
+		return DeletedProject{}, err
+	}
+
+	unlock, err := s.d.Locker.Lock(ctx, lockKey(p.OrgID))
+	if err != nil {
+		return DeletedProject{}, fmt.Errorf("wait for knowledge lock: %w", err)
+	}
+	defer unlock()
+	if err := s.reconcileLocked(ctx, p.OrgID); err != nil {
+		return DeletedProject{}, err
+	}
+	// Look again under the lock, in case it was deleted meanwhile.
+	project, err := s.d.Access.AuthorizeOrgWide(ctx, p, action, projectSlug)
+	if err != nil {
+		return DeletedProject{}, err
+	}
+
+	head, err := s.d.Store.Head(ctx, p.OrgID)
+	if err != nil {
+		return DeletedProject{}, fmt.Errorf("read knowledge head: %w", err)
+	}
+	docs, err := s.d.Store.Documents(ctx, p.OrgID, head)
+	if err != nil {
+		return DeletedProject{}, fmt.Errorf("read knowledge: %w", err)
+	}
+	var remove []port.DocumentPath
+	for _, d := range docs {
+		if d.Project == project.Slug {
+			remove = append(remove, port.DocumentPath{Project: project.Slug, Path: d.Path})
+		}
+	}
+	// Remove the documents from the knowledge first: if the hub stops
+	// before the records are deleted, deleting the project again finishes
+	// the job, and a new project with the same slug never sees them.
+	rev := head
+	if len(remove) > 0 {
+		me, err := s.person(ctx, p.UserID)
+		if err != nil {
+			return DeletedProject{}, err
+		}
+		rev, err = s.d.Store.Commit(ctx, p.OrgID, port.KnowledgeChange{
+			Parent: head, Remove: remove, Author: me, Committer: me, At: s.d.Clock.Now(),
+			Subject: fmt.Sprintf("Delete project %s", project.Slug),
+		})
+		if err != nil {
+			return DeletedProject{}, fmt.Errorf("remove the project's documents: %w", err)
+		}
+	}
+
+	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		if rev != head {
+			if err := s.reindex(ctx, p.OrgID, rev); err != nil {
+				return err
+			}
+		}
+		if err := s.d.Projects.DeleteProject(ctx, project.ID); err != nil {
+			return fmt.Errorf("delete project: %w", err)
+		}
+		return s.d.Access.Record(ctx, p, action, &project.ID, "project", project.Slug,
+			map[string]string{"documents": strconv.Itoa(len(remove)), "commit": rev})
+	})
+	if err != nil {
+		return DeletedProject{}, err
+	}
+	s.d.Changed()
+	return DeletedProject{Project: project, Documents: len(remove)}, nil
 }
 
 // --- reconciliation ---

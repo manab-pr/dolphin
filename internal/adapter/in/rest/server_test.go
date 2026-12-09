@@ -15,8 +15,11 @@ import (
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest"
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
 	"github.com/manab-pr/dolphin/internal/adapter/out/ephemeral"
+	"github.com/manab-pr/dolphin/internal/adapter/out/gitstore"
+	"github.com/manab-pr/dolphin/internal/adapter/out/locallock"
 	"github.com/manab-pr/dolphin/internal/adapter/out/memory"
 	"github.com/manab-pr/dolphin/internal/app/access"
+	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/domain"
 )
 
@@ -44,8 +47,16 @@ func newAPI(t *testing.T, ready func(context.Context) error) *api {
 	if ready == nil {
 		ready = func(context.Context) error { return nil }
 	}
+	git, err := gitstore.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	know := knowledge.NewService(knowledge.Deps{
+		Tx: store, Access: svc, Orgs: store, Users: store, Projects: store, Store: git, Index: store,
+		Proposals: store, Notes: store, Locker: locallock.New(), Clock: clock{}, Logger: slog.New(slog.DiscardHandler),
+	})
 	server := httptest.NewServer(rest.NewHandler(rest.Deps{
-		Access: svc, Ready: ready, Logger: slog.New(slog.DiscardHandler),
+		Access: svc, Knowledge: know, Ready: ready, Logger: slog.New(slog.DiscardHandler),
 		Web: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Web-Page", r.URL.Path)
 		}),
@@ -125,6 +136,7 @@ func TestEveryAPIRouteNeedsAValidToken(t *testing.T) {
 		{"POST", "/v1/users"},
 		{"GET", "/v1/projects"},
 		{"POST", "/v1/projects"},
+		{"DELETE", "/v1/projects/core"},
 		{"GET", "/v1/projects/core/members"},
 		{"PUT", "/v1/projects/core/members/0190a6a0-0000-7000-8000-000000000000"},
 		{"DELETE", "/v1/projects/core/members/0190a6a0-0000-7000-8000-000000000000"},
@@ -495,4 +507,29 @@ func TestDisableUser(t *testing.T) {
 	// The old token stays revoked.
 	a.wantStatus(a.call("GET", "/v1/me", issued.Secret, "", nil), http.StatusUnauthorized)
 	a.wantStatus(a.call("POST", "/v1/users/"+domain.NewID().String()+"/disable", a.admin, "", nil), http.StatusNotFound)
+}
+
+func TestDeleteProject(t *testing.T) {
+	a := newAPI(t, nil)
+	a.wantStatus(a.call("POST", "/v1/projects", a.admin, `{"slug":"old","name":"Old docs"}`, nil), http.StatusCreated)
+	var bob dto.User
+	a.wantStatus(a.call("POST", "/v1/users", a.admin, `{"email":"bob@acme.test","name":"Bob"}`, &bob), http.StatusCreated)
+	a.wantStatus(a.call("PUT", "/v1/projects/old/members/"+bob.ID, a.admin, `{"role":"admin"}`, nil), http.StatusOK)
+	var bobs dto.Token
+	a.wantStatus(a.call("POST", "/v1/tokens", a.admin, `{"user_id":"`+bob.ID+`","kind":"human","label":"laptop"}`, &bobs), http.StatusCreated)
+
+	// A project admin is not enough.
+	a.wantStatus(a.call("DELETE", "/v1/projects/old", bobs.Secret, "", nil), http.StatusForbidden)
+
+	var res dto.DeletedProject
+	a.wantStatus(a.call("DELETE", "/v1/projects/old", a.admin, "", &res), http.StatusOK)
+	if res.Project.Slug != "old" || res.Project.Name != "Old docs" || res.Documents != 0 {
+		t.Errorf("delete = %+v", res)
+	}
+	var projects dto.List[dto.Project]
+	a.wantStatus(a.call("GET", "/v1/projects", a.admin, "", &projects), http.StatusOK)
+	if len(projects.Items) != 0 {
+		t.Errorf("projects after delete = %+v", projects.Items)
+	}
+	a.wantStatus(a.call("DELETE", "/v1/projects/old", a.admin, "", nil), http.StatusNotFound)
 }

@@ -111,7 +111,9 @@ func toKnowledgeCommit(c *object.Commit) domain.KnowledgeCommit {
 			continue
 		}
 		id, err := domain.ParseID(strings.TrimSpace(value))
-		if err != nil {
+		// A change made without a proposal, such as deleting a project,
+		// has zero IDs here.
+		if err != nil || id == (domain.ID{}) {
 			continue
 		}
 		switch key {

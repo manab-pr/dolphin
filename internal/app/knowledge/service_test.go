@@ -580,3 +580,130 @@ func TestNotes(t *testing.T) {
 		t.Errorf("active notes = %v, %v", notes, err)
 	}
 }
+
+func TestDeleteProject(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+
+	// core has an approved document, a pending proposal and a note; web
+	// has an approved document of its own.
+	doc := e.approve(e.propose(e.dev, createInput("decisions/auth.md", "Auth", "Bearer tokens.")))
+	pending := e.propose(e.dev, createInput("decisions/db.md", "DB", "PostgreSQL."))
+	n, err := e.notes.Add(ctx, e.dev, "core", "The billing test is flaky.", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.access.CreateProject(ctx, e.admin, access.CreateProjectInput{Slug: "web", Name: "Web", AllowSelfApproval: true}); err != nil {
+		t.Fatal(err)
+	}
+	in := createInput("guides/style.md", "Style", "Tabs.")
+	in.Project = "web"
+	webProp, err := e.knowledge.Propose(ctx, e.admin, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.knowledge.Approve(ctx, e.admin, webProp.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, scopedSecret, err := e.access.IssueToken(ctx, e.admin, access.IssueTokenInput{Kind: domain.TokenHuman, Label: "core only", ProjectSlug: "core"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, agentSecret, err := e.access.IssueToken(ctx, e.admin, access.IssueTokenInput{Kind: domain.TokenAgent, Label: "admin's agent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Only an org admin with an org-wide human token may delete.
+	for name, p := range map[string]domain.Principal{
+		"a project approver":             e.approver,
+		"an agent":                       e.dev,
+		"an org admin's agent":           e.auth(agentSecret),
+		"a token limited to the project": e.auth(scopedSecret),
+	} {
+		_, err := e.knowledge.DeleteProject(ctx, p, "core")
+		if !errors.Is(err, domain.ErrForbidden) {
+			t.Errorf("%s: error = %v, want forbidden", name, err)
+		}
+	}
+	_, err = e.knowledge.DeleteProject(ctx, e.admin, "nope")
+	wantErr(t, err, domain.ErrNotFound)
+
+	changes := e.changes
+	res, err := e.knowledge.DeleteProject(ctx, e.admin, "core")
+	if err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if res.Project.Slug != "core" || res.Documents != 1 {
+		t.Errorf("result = %+v, want core with 1 document", res)
+	}
+	if e.changes == changes {
+		t.Error("the search index change was not announced")
+	}
+
+	// The project and what was in it are gone.
+	_, _, err = e.knowledge.ListDocuments(ctx, e.admin, "core", domain.DocumentFilter{})
+	wantErr(t, err, domain.ErrNotFound)
+	_, err = e.knowledge.GetProposal(ctx, e.admin, pending.ID)
+	wantErr(t, err, domain.ErrNotFound)
+	if _, err := e.store.NoteByID(ctx, n.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("note: error = %v, want not found", err)
+	}
+	if _, err := e.access.Authenticate(ctx, scopedSecret); !errors.Is(err, domain.ErrUnauthenticated) {
+		t.Errorf("token limited to the project: error = %v, want unauthenticated", err)
+	}
+	head, err := e.git.Head(ctx, e.admin.OrgID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, err := e.git.Documents(ctx, e.admin.OrgID, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(docs) != 1 || docs[0].Project != "web" {
+		t.Errorf("knowledge = %+v, want web's document only", docs)
+	}
+	log, err := e.git.Log(ctx, e.admin.OrgID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := log[len(log)-1]; last.Revision != head || last.ProposalID != nil || last.Committer.Email != "root@acme.test" {
+		t.Errorf("last commit = %+v, want the admin's commit that deleted core", last)
+	}
+	// The history keeps the document's earlier version.
+	if _, err := e.git.Documents(ctx, e.admin.OrgID, doc.CommitRevision); err != nil {
+		t.Errorf("earlier revision: %v", err)
+	}
+
+	// web is untouched.
+	webDocs, _, err := e.knowledge.ListDocuments(ctx, e.admin, "web", domain.DocumentFilter{})
+	if err != nil || len(webDocs) != 1 {
+		t.Errorf("web documents = %v, %v", webDocs, err)
+	}
+
+	// The deletion is audited.
+	events, err := e.access.ListAudit(ctx, e.admin, domain.AuditFilter{Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if events[0].Action != "project.delete" || events[0].TargetID != "core" || events[0].Detail["documents"] != "1" {
+		t.Errorf("last audit event = %+v", events[0])
+	}
+
+	// A new project with the same slug starts empty.
+	if _, err := e.access.CreateProject(ctx, e.admin, access.CreateProjectInput{Slug: "core", Name: "Core again"}); err != nil {
+		t.Fatal(err)
+	}
+	again, _, err := e.knowledge.ListDocuments(ctx, e.admin, "core", domain.DocumentFilter{})
+	if err != nil || len(again) != 0 {
+		t.Errorf("new core documents = %v, %v; want none", again, err)
+	}
+	if err := e.knowledge.Reconcile(ctx, e.admin.OrgID); err != nil {
+		t.Errorf("reconcile after delete: %v", err)
+	}
+
+	_, err = e.knowledge.DeleteProject(ctx, e.admin, "web")
+	if err != nil {
+		t.Errorf("delete web: %v", err)
+	}
+}

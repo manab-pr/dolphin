@@ -167,6 +167,13 @@ type LoginOptions struct {
 	SSO bool `json:"sso"`
 }
 
+// DeletedProject is a project that was just deleted, and how many approved
+// documents it had.
+type DeletedProject struct {
+	Project   Project `json:"project"`
+	Documents int     `json:"documents"`
+}
+
 // DisabledUser is a user who was just disabled, and how many of their
 // tokens that revoked.
 type DisabledUser struct {

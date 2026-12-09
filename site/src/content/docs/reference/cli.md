@@ -371,6 +371,25 @@ dolphin project create core --name "Core platform"
 | `--allow-self-approval` | bool |  | let an approver approve their own proposals (for a single maintainer) |
 | `--name` | string |  | display name |
 
+#### dolphin project delete
+
+delete removes a project for good: its approved documents, proposals, notes and members, and the tokens and invites limited to it. Agents using those tokens lose access. The knowledge history keeps the documents' earlier versions, and the audit log keeps the project's events. It asks you to type the slug to confirm, or takes --confirm.
+
+```sh
+dolphin project delete <slug> [flags]
+```
+
+Examples:
+
+```sh
+dolphin project delete old-docs
+dolphin project delete old-docs --confirm old-docs     # in a script
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--confirm` | string |  | the project's slug again, to delete without being asked |
+
 #### dolphin project members
 
 List a project's members.
