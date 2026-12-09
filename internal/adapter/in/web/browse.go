@@ -20,7 +20,15 @@ type projectCard struct {
 	Documents int
 	// Pending is how many proposals wait for a decision.
 	Pending int
+	// OldNotes, Overdue and Flagged are what else waits: active notes
+	// older than oldNoteAge, documents past their review date, and
+	// documents whose code changed.
+	OldNotes, Overdue, Flagged int
 }
+
+// oldNoteAge is how old a note is before the home page counts it as
+// waiting. It is the digest's default.
+const oldNoteAge = 14 * 24 * time.Hour
 
 type homeData struct {
 	Projects []projectCard
@@ -51,6 +59,11 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request, p domain.Pri
 		s.renderError(w, r, &me, err)
 		return
 	}
+	waits, err := s.knowledge.Pending(ctx, p, oldNoteAge)
+	if err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
 	for _, project := range projects {
 		docs, _, err := s.knowledge.ListDocuments(ctx, p, project.Slug, domain.DocumentFilter{})
 		if err != nil {
@@ -70,7 +83,11 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request, p domain.Pri
 				data.Waiting++
 			}
 		}
-		data.Projects = append(data.Projects, projectCard{Project: project, Documents: len(docs), Pending: len(pending)})
+		wait := waits[project.Slug]
+		data.Projects = append(data.Projects, projectCard{
+			Project: project, Documents: len(docs), Pending: len(pending),
+			OldNotes: wait.Notes, Overdue: wait.Overdue, Flagged: wait.Flagged,
+		})
 	}
 	if p.OrgWide() {
 		users, err := s.access.ListUsers(ctx, p)
