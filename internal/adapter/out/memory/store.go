@@ -152,6 +152,9 @@ func (s *Store) CreateUser(_ context.Context, user domain.User) error {
 		if u.ID == user.ID || (u.OrgID == user.OrgID && u.Email == user.Email) {
 			return domain.ErrConflict
 		}
+		if user.SSOSubject != "" && u.OrgID == user.OrgID && u.SSOIssuer == user.SSOIssuer && u.SSOSubject == user.SSOSubject {
+			return domain.ErrConflict
+		}
 	}
 	s.st.users[user.ID] = user
 	return nil
@@ -176,6 +179,39 @@ func (s *Store) UserByEmail(_ context.Context, orgID domain.ID, email string) (d
 		}
 	}
 	return domain.User{}, domain.ErrNotFound
+}
+
+func (s *Store) UserBySSO(_ context.Context, orgID domain.ID, issuer, subject string) (domain.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if subject == "" {
+		return domain.User{}, domain.ErrNotFound
+	}
+	for _, u := range s.st.users {
+		if u.OrgID == orgID && u.SSOIssuer == issuer && u.SSOSubject == subject {
+			return u, nil
+		}
+	}
+	return domain.User{}, domain.ErrNotFound
+}
+
+func (s *Store) SetUserSSO(_ context.Context, id domain.ID, issuer, subject string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	user, ok := s.st.users[id]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	if subject != "" {
+		for _, u := range s.st.users {
+			if u.ID != id && u.OrgID == user.OrgID && u.SSOIssuer == issuer && u.SSOSubject == subject {
+				return domain.ErrConflict
+			}
+		}
+	}
+	user.SSOIssuer, user.SSOSubject = issuer, subject
+	s.st.users[id] = user
+	return nil
 }
 
 func (s *Store) SetUserDisabled(_ context.Context, id domain.ID, at *time.Time) error {

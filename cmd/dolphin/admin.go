@@ -21,7 +21,7 @@ import (
 func (a *app) usersCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "users",
-		Short:   "List the org's users; add, disable or enable one (org admins)",
+		Short:   "List the org's users; add, disable, enable or unlink one (org admins)",
 		GroupID: groupAdmin,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -103,7 +103,33 @@ they log in afresh with an invite or single sign-on, and run
 			return a.printf("Enabled %s <%s>. They can log in again, with an invite or single sign-on.\n", res.Name, res.Email)
 		},
 	}
-	cmd.AddCommand(add, disable, enable)
+	unlink := &cobra.Command{
+		Use:   "unlink <user-id|email>",
+		Short: "Forget who single sign-on said a user is",
+		Long: `unlink forgets who the single sign-on provider said a user is.
+
+The hub keeps that from a user's first sign-in, and refuses a sign-in with
+the same email address by anyone else at the provider. Run unlink when
+that is intended: the address was given to another person who should have
+the account, or the hub moved to another provider. The next sign-in with
+the address is then taken as the user's.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			u, err := a.findUser(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			if !u.SSOLinked {
+				return a.printf("%s <%s> is not linked to a single sign-on identity.\n", u.Name, u.Email)
+			}
+			var res dto.User
+			if err := a.client.do(cmd.Context(), "POST", "/v1/users/"+url.PathEscape(u.ID)+"/sso-unlink", nil, nil, &res); err != nil {
+				return err
+			}
+			return a.printf("Unlinked %s <%s>. Whoever signs in next with that address at the provider gets the account.\n", res.Name, res.Email)
+		},
+	}
+	cmd.AddCommand(add, disable, enable, unlink)
 	return cmd
 }
 

@@ -31,7 +31,8 @@ Org admins read it with [`GET /v1/audit`](../rest-api/#audit-log).
 | `token.issue`, `token.revoke` | A token was issued or revoked |
 | `invite.create`, `invite.revoke`, `invite.redeem` | An invite was created, revoked or used to log in |
 | `signin.code`, `signin.redeem` | A one-time sign-in code was made, or used (for the web page or `login --sso`) |
-| `sso.login` | Someone signed in with single sign-on (with the issuer and subject) |
+| `sso.login` | Someone signed in with single sign-on (with the issuer and subject; `linked` at their first sign-in). Refused when the address belongs to an account linked to someone else at the provider |
+| `user.sso_unlink` | An org admin made the hub forget who single sign-on said a user is |
 | `context.get` | An agent or person asked for context for a task. `docs` lists the documents it was given |
 | `knowledge.search` | A search. `query` is its text, `results` how many sections it found, `docs` their documents |
 | `document.read` | A document was read |

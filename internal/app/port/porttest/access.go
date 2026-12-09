@@ -75,6 +75,38 @@ func RunAccessStore(t *testing.T, newStore func(t *testing.T) AccessStore) {
 		wantErr(t, s.CreateOrg(ctx, dup), domain.ErrConflict)
 	})
 
+	t.Run("users by single sign-on", func(t *testing.T) {
+		s, ctx := newStore(t), t.Context()
+		f := seed(t, s, "acme")
+		other := seed(t, s, "other")
+
+		// Who a sign-on provider says the user is: unique within an org.
+		_, err := s.UserBySSO(ctx, f.org.ID, "https://idp.test", "sub-1")
+		wantErr(t, err, domain.ErrNotFound)
+		_, err = s.UserBySSO(ctx, f.org.ID, "", "")
+		wantErr(t, err, domain.ErrNotFound)
+		must(t, s.SetUserSSO(ctx, f.user.ID, "https://idp.test", "sub-1"))
+		got, err := s.UserBySSO(ctx, f.org.ID, "https://idp.test", "sub-1")
+		must(t, err)
+		equal(t, "user by sso", got.ID, f.user.ID)
+		equal(t, "sso subject", got.SSOSubject, "sub-1")
+		_, err = s.UserBySSO(ctx, f.org.ID, "https://other.test", "sub-1")
+		wantErr(t, err, domain.ErrNotFound)
+		_, err = s.UserBySSO(ctx, other.org.ID, "https://idp.test", "sub-1")
+		wantErr(t, err, domain.ErrNotFound)
+		taken := domain.User{ID: domain.NewID(), OrgID: f.org.ID, Email: "sso@acme.test", Name: "S", CreatedAt: baseTime, SSOIssuer: "https://idp.test", SSOSubject: "sub-1"}
+		wantErr(t, s.CreateUser(ctx, taken), domain.ErrConflict)
+		taken.SSOSubject = "sub-2"
+		must(t, s.CreateUser(ctx, taken))
+		wantErr(t, s.SetUserSSO(ctx, taken.ID, "https://idp.test", "sub-1"), domain.ErrConflict)
+		must(t, s.SetUserSSO(ctx, other.user.ID, "https://idp.test", "sub-1")) // another org
+		must(t, s.SetUserSSO(ctx, f.user.ID, "", ""))
+		must(t, s.SetUserSSO(ctx, taken.ID, "", "")) // several users without one
+		_, err = s.UserBySSO(ctx, f.org.ID, "https://idp.test", "sub-1")
+		wantErr(t, err, domain.ErrNotFound)
+		wantErr(t, s.SetUserSSO(ctx, domain.NewID(), "a", "b"), domain.ErrNotFound)
+	})
+
 	t.Run("users", func(t *testing.T) {
 		s, ctx := newStore(t), t.Context()
 		f := seed(t, s, "acme")

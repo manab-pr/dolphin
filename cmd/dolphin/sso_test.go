@@ -84,7 +84,7 @@ func fakeBrowser(t *testing.T, code string) func(context.Context, string, ...str
 }
 
 func TestLoginWithSSO(t *testing.T) {
-	h := newRealHubWith(t, &fakeIdP{id: domain.Identity{Email: "ada@acme.test", EmailVerified: true, Name: "Ada"}})
+	h := newRealHubWith(t, &fakeIdP{id: domain.Identity{Issuer: "https://idp.test", Subject: "u1", Email: "ada@acme.test", EmailVerified: true, Name: "Ada"}})
 	m := newFakeMachine(t, browser())
 	m.sys.run = fakeBrowser(t, "good")
 	s := newSession(t)
@@ -105,7 +105,7 @@ func TestLoginWithSSO(t *testing.T) {
 }
 
 func TestLoginWithSSOFails(t *testing.T) {
-	h := newRealHubWith(t, &fakeIdP{id: domain.Identity{Email: "ada@acme.test", EmailVerified: true}})
+	h := newRealHubWith(t, &fakeIdP{id: domain.Identity{Issuer: "https://idp.test", Subject: "u1", Email: "ada@acme.test", EmailVerified: true}})
 	m := newFakeMachine(t, browser())
 	m.sys.run = fakeBrowser(t, "bad")
 	s := newSession(t)
