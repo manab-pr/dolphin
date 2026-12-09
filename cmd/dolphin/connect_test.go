@@ -18,6 +18,10 @@ import (
 type fakeMachine struct {
 	sys      *system
 	commands []string
+	// inputs is what the commands run with input were given to read.
+	inputs []string
+	// agyFile makes "agy mcp add" write Antigravity's file, as agy does.
+	agyFile bool
 	// fail makes a command, matched by its first three words, fail.
 	fail map[string]string
 	// reply gives the output of a command that contains the key.
@@ -39,6 +43,11 @@ func newFakeMachine(t *testing.T, programs ...string) *fakeMachine {
 		run: func(_ context.Context, name string, args ...string) (string, error) {
 			line := strings.Join(append([]string{name}, args...), " ")
 			m.commands = append(m.commands, line)
+			if m.agyFile && strings.HasPrefix(line, "agy mcp add --header") {
+				header := strings.TrimPrefix(args[3], "Authorization: ")
+				m.write(t, ".gemini/config/mcp_config.json", `{"mcpServers": {"other": {"serverUrl": "https://o.test"}, "`+args[4]+
+					`": {"disabled": false, "headers": {"Authorization": "`+header+`"}, "serverUrl": "`+args[5]+`"}}}`)
+			}
 			key := strings.Join(append([]string{name}, args[:min(2, len(args))]...), " ")
 			if out, ok := m.fail[key]; ok {
 				return out, errors.New("exit status 1")
@@ -51,6 +60,10 @@ func newFakeMachine(t *testing.T, programs ...string) *fakeMachine {
 			return "", nil
 		},
 		hostname: func() (string, error) { return "mbp.local", nil },
+	}
+	m.sys.runInput = func(ctx context.Context, input, name string, args ...string) (string, error) {
+		m.inputs = append(m.inputs, input)
+		return m.sys.run(ctx, name, args...)
 	}
 	return m
 }
@@ -77,6 +90,7 @@ func (m *fakeMachine) write(t *testing.T, rel, content string) {
 
 func TestConnectConfiguresEveryAgentFound(t *testing.T) {
 	m := newFakeMachine(t, "claude", "codex", "agy")
+	m.agyFile = true
 	m.write(t, ".cursor/mcp.json", `{"mcpServers": {"other": {"url": "https://x/mcp"}}, "theme": "dark"}`)
 	m.write(t, ".codex/config.toml", `model = "gpt"`)
 	hub := &fakeHub{t: t, tokens: []dto.Token{
@@ -132,16 +146,31 @@ func TestConnectConfiguresEveryAgentFound(t *testing.T) {
 		t.Errorf("revoked = %v", revoked)
 	}
 
-	// Agent CLIs: claude's --header comes last, agy's flags first.
+	// Agent CLIs: no token is an argument, which other people on the
+	// machine could see. claude reads its entry; agy gets a placeholder.
 	wantCommands := []string{
 		"claude mcp remove --scope user dolphin",
-		"claude mcp add --scope user --transport http dolphin " + hubURL(t, out) + " --header Authorization: Bearer dph_secret4",
+		"claude mcp add-json --scope user dolphin -",
 		"codex mcp remove dolphin",
 		"codex mcp get dolphin",
-		"agy mcp add --header Authorization: Bearer dph_secret7 dolphin " + hubURL(t, out),
+		"agy mcp add --header Authorization: Bearer set-by-dolphin-connect dolphin " + hubURL(t, out),
 	}
 	if strings.Join(m.commands, "\n") != strings.Join(wantCommands, "\n") {
 		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(m.commands, "\n"), strings.Join(wantCommands, "\n"))
+	}
+	if strings.Contains(strings.Join(m.commands, "\n"), "dph_") {
+		t.Errorf("a token on a command line:\n%s", strings.Join(m.commands, "\n"))
+	}
+	if len(m.inputs) != 1 || !strings.Contains(m.inputs[0], `"Authorization":"Bearer dph_secret4"`) || !strings.Contains(m.inputs[0], `"type":"http"`) {
+		t.Errorf("claude was given %q", m.inputs)
+	}
+	// Antigravity: the token is in its file, which is closed to others, and its other servers stay.
+	agy := m.file(t, ".gemini/config/mcp_config.json")
+	if !strings.Contains(agy, `"Authorization": "Bearer dph_secret7"`) || strings.Contains(agy, "set-by-dolphin-connect") || !strings.Contains(agy, "https://o.test") {
+		t.Errorf("antigravity's file:\n%s", agy)
+	}
+	if info, err := os.Stat(filepath.Join(m.sys.home, ".gemini/config/mcp_config.json")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("antigravity's file mode: %v, %v", info.Mode().Perm(), err)
 	}
 
 	// Codex: the old settings stay, the server is appended.
@@ -317,5 +346,29 @@ func TestInstructionsMatchTheDocs(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), agentInstructions) {
 		t.Errorf("%s and agentInstructions in connect.go differ; keep them the same", page)
+	}
+}
+
+// An agent that cannot take the token off the command line still gets
+// connected, the way it was before.
+func TestConnectFallsBackToArguments(t *testing.T) {
+	m := newFakeMachine(t, "claude", "agy")
+	// This claude does not read an entry from standard input, and this agy keeps no file where expected.
+	m.fail["claude mcp add-json"] = "Reading the JSON from stdin is refused"
+	hub := &fakeHub{t: t}
+	out, err := runWith(t, hub, map[string]string{"DOLPHIN_TOKEN": "tok"}, m.sys, "connect")
+	if err != nil {
+		t.Fatalf("connect: %v\n%s", err, out)
+	}
+	got := strings.Join(m.commands, "\n")
+	for _, want := range []string{
+		"claude mcp add-json --scope user dolphin -",
+		"claude mcp add --scope user --transport http dolphin " + hubURL(t, out) + " --header Authorization: Bearer dph_",
+		"agy mcp add --header Authorization: Bearer set-by-dolphin-connect dolphin ",
+		"agy mcp add --header Authorization: Bearer dph_",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("commands lack %q:\n%s", want, got)
+		}
 	}
 }

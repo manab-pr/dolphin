@@ -41,7 +41,8 @@ In [local mode](../../guides/local-mode/), after `dolphin init` and without a hu
 
 ## Tokens
 
-- The token is written only into settings in your home directory, never into a repository. Files `connect` writes itself are readable only by you (mode 0600). Claude Code and Antigravity receive the token as a command-line argument, as their own `mcp add` commands require; for that moment other accounts on the same computer can see it in the list of running programs, so on a shared machine prefer Codex or Cursor, or [set them up by hand](../manual/).
+- The token is written only into settings in your home directory, never into a repository. Files `connect` writes itself are readable only by you (mode 0600).
+- The token is kept off command lines, which other people on the same machine can see while a command runs. Claude Code reads its entry from standard input. Antigravity's `mcp add` takes a header only as an argument, so `connect` gives it a placeholder and then writes the token into Antigravity's own file (`~/.gemini/config/mcp_config.json`), which it also closes to other users. If either way fails, as with an older Claude Code or when `connect` runs inside a Claude Code session, `connect` falls back to passing the header as an argument.
 - Agent tokens can read, add notes and propose changes, with your role. They can never approve.
 - They last 90 days (`--days`; `0` for no expiry). Run `dolphin connect` again to renew them: each agent gets a new token and the old one is revoked.
 
