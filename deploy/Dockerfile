@@ -9,9 +9,11 @@
 # unprivileged user. Hosts that mount a fresh, root-owned disk at /data,
 # such as Render, need gcr.io/distroless/static-debian12 instead, which
 # runs as root, or the hub cannot write there; render.yaml sets it.
-ARG HUB_RUNTIME_IMAGE=gcr.io/distroless/static-debian12:nonroot
+# Images are pinned by digest, so that a tag someone moves changes nothing
+# here; Dependabot proposes new digests.
+ARG HUB_RUNTIME_IMAGE=gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

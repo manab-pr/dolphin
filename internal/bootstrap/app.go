@@ -58,6 +58,7 @@ type App struct {
 	db  database
 	// home is the directory of a local-mode App, and empty for the hub.
 	home    string
+	audit   port.AuditLog
 	locker  port.Locker
 	closeDB func()
 	// notifier is nil when notices are off.
@@ -219,7 +220,7 @@ func wire(cfg Config, log *slog.Logger, st storage) *App {
 		},
 		MaxTokenTTL: time.Duration(cfg.MaxTokenDays) * 24 * time.Hour,
 	})
-	a := &App{cfg: cfg, log: log, db: st.db, locker: st.locker, closeDB: st.close, notifier: st.notifier, Access: acc}
+	a := &App{cfg: cfg, log: log, db: st.db, audit: st.audit, locker: st.locker, closeDB: st.close, notifier: st.notifier, Access: acc}
 	// The interface must stay nil, not a nil *webhook.Notifier.
 	var notifier port.Notifier
 	if st.notifier != nil {
@@ -358,6 +359,9 @@ func (a *App) Serve(ctx context.Context) error {
 		return fmt.Errorf("listen on %s: %w", a.cfg.HTTPAddr, err)
 	}
 	go a.reconcileLoop(ctx)
+	if a.cfg.AuditRetentionDays > 0 {
+		go a.auditRetentionLoop(ctx)
+	}
 	if a.Embeddings.Enabled() {
 		a.checkEmbedder(ctx)
 		go a.Embeddings.Run(ctx, embeddingSyncInterval)
@@ -414,6 +418,35 @@ func (a *App) reconcileLoop(ctx context.Context) {
 				a.log.ErrorContext(ctx, "knowledge reconciliation failed", "error", err)
 			}
 		}
+	}
+}
+
+// auditRetentionInterval is how often audit events past their retention
+// are removed.
+const auditRetentionInterval = time.Hour
+
+func (a *App) auditRetentionLoop(ctx context.Context) {
+	ticker := time.NewTicker(auditRetentionInterval)
+	defer ticker.Stop()
+	for {
+		a.trimAudit(ctx, time.Now())
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// trimAudit removes the audit events older than the retention setting.
+func (a *App) trimAudit(ctx context.Context, now time.Time) {
+	cutoff := now.Add(-time.Duration(a.cfg.AuditRetentionDays) * 24 * time.Hour)
+	n, err := a.audit.DeleteBefore(ctx, cutoff)
+	switch {
+	case err != nil && ctx.Err() == nil:
+		a.log.ErrorContext(ctx, "removing old audit events failed", "error", err)
+	case n > 0:
+		a.log.InfoContext(ctx, "removed audit events past their retention", "events", n, "older_than", cutoff.UTC().Format(time.RFC3339))
 	}
 }
 

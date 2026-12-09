@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -621,16 +622,16 @@ func TestDeleteProject(t *testing.T) {
 		"an org admin's agent":           e.auth(agentSecret),
 		"a token limited to the project": e.auth(scopedSecret),
 	} {
-		_, err := e.knowledge.DeleteProject(ctx, p, "core")
+		_, err := e.knowledge.DeleteProject(ctx, p, "core", false)
 		if !errors.Is(err, domain.ErrForbidden) {
 			t.Errorf("%s: error = %v, want forbidden", name, err)
 		}
 	}
-	_, err = e.knowledge.DeleteProject(ctx, e.admin, "nope")
+	_, err = e.knowledge.DeleteProject(ctx, e.admin, "nope", false)
 	wantErr(t, err, domain.ErrNotFound)
 
 	changes := e.changes
-	res, err := e.knowledge.DeleteProject(ctx, e.admin, "core")
+	res, err := e.knowledge.DeleteProject(ctx, e.admin, "core", false)
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
@@ -702,7 +703,7 @@ func TestDeleteProject(t *testing.T) {
 		t.Errorf("reconcile after delete: %v", err)
 	}
 
-	_, err = e.knowledge.DeleteProject(ctx, e.admin, "web")
+	_, err = e.knowledge.DeleteProject(ctx, e.admin, "web", false)
 	if err != nil {
 		t.Errorf("delete web: %v", err)
 	}
@@ -752,7 +753,7 @@ func TestOldRevisionsOfADeletedProjectAreNotServed(t *testing.T) {
 		t.Fatalf("a revision of the project itself: %v", err)
 	}
 
-	if _, err := e.knowledge.DeleteProject(ctx, e.admin, "core"); err != nil {
+	if _, err := e.knowledge.DeleteProject(ctx, e.admin, "core", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.access.CreateProject(ctx, e.admin, access.CreateProjectInput{Slug: "core", Name: "Core again", AllowSelfApproval: true}); err != nil {
@@ -778,4 +779,124 @@ func TestOldRevisionsOfADeletedProjectAreNotServed(t *testing.T) {
 	// A hash that is no revision at all.
 	_, err = e.knowledge.GetDocument(ctx, e.admin, "core", ref, strings.Repeat("0", 40))
 	wantErr(t, err, domain.ErrNotFound)
+}
+
+// Deleting with purge takes the project's documents out of the history,
+// and the other projects' approvals follow their commits to new names.
+func TestDeleteProjectWithPurge(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	if _, err := e.access.CreateProject(ctx, e.admin, access.CreateProjectInput{Slug: "web", Name: "Web", AllowSelfApproval: true}); err != nil {
+		t.Fatal(err)
+	}
+	inWeb := func(path, body string) domain.Proposal {
+		t.Helper()
+		in := createInput(path, path, body)
+		in.Project = "web"
+		prop, err := e.knowledge.Propose(ctx, e.admin, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		approved, err := e.knowledge.Approve(ctx, e.admin, prop.ID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return approved
+	}
+	before := inWeb("guides/one.md", "Web one.")
+	secret := e.approve(e.propose(e.dev, createInput("decisions/secret.md", "Secret", "The key is hunter2.")))
+	after := inWeb("guides/two.md", "Web two.")
+
+	deleted, err := e.knowledge.DeleteProject(ctx, e.admin, "core", true)
+	if err != nil || !deleted.Purged || deleted.Documents != 1 {
+		t.Fatalf("delete = %+v, %v", deleted, err)
+	}
+
+	// The history holds web's two commits only, and no revision has the secret.
+	log, err := e.git.Log(ctx, e.admin.OrgID, "")
+	if err != nil || len(log) != 2 {
+		t.Fatalf("log = %d commits, %v; want 2", len(log), err)
+	}
+	for _, c := range log {
+		docs, err := e.git.Documents(ctx, e.admin.OrgID, c.Revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range docs {
+			if d.Project == "core" || strings.Contains(d.Body, "hunter2") {
+				t.Errorf("revision %s still holds %s/%s", c.Revision, d.Project, d.Path)
+			}
+		}
+	}
+	if _, err := e.git.Documents(ctx, e.admin.OrgID, secret.CommitRevision); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("the secret's revision is still in the repository: %v", err)
+	}
+
+	// The commit before the secret keeps its name; the one after has a new
+	// one, which its approval now carries.
+	got, err := e.knowledge.GetProposal(ctx, e.admin, before.ID)
+	if err != nil || got.Proposal.CommitRevision != before.CommitRevision || got.Proposal.CommitRevision != log[0].Revision {
+		t.Errorf("the earlier approval's revision = %q, %v; want unchanged %q", got.Proposal.CommitRevision, err, before.CommitRevision)
+	}
+	got, err = e.knowledge.GetProposal(ctx, e.admin, after.ID)
+	if err != nil || got.Proposal.CommitRevision == after.CommitRevision || got.Proposal.CommitRevision != log[1].Revision {
+		t.Errorf("the later approval's revision = %q, %v; want the new %q", got.Proposal.CommitRevision, err, log[1].Revision)
+	}
+	// Web's documents read as before, at the head and at their new revision.
+	docs, rev, err := e.knowledge.ListDocuments(ctx, e.admin, "web", domain.DocumentFilter{})
+	if err != nil || len(docs) != 2 || rev != log[1].Revision {
+		t.Errorf("web has %d documents at %q, %v", len(docs), rev, err)
+	}
+	if _, err := e.knowledge.GetDocument(ctx, e.admin, "web", knowledge.DocumentRef{Path: "guides/two.md"}, log[1].Revision); err != nil {
+		t.Errorf("web's document at its new revision: %v", err)
+	}
+	events, err := e.access.ListAudit(ctx, e.admin, domain.AuditFilter{Limit: 10})
+	if err != nil || !slices.ContainsFunc(events, func(ev domain.AuditEvent) bool {
+		return ev.Action == "project.delete" && ev.Detail["purged"] == "true"
+	}) {
+		t.Errorf("no audit event for the purge: %v", err)
+	}
+
+	// Nothing is out of step afterwards, and web takes new changes.
+	if err := e.knowledge.ReconcileAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	inWeb("guides/three.md", "Web three.")
+}
+
+// A purge that stopped after the history was written, before the records
+// were updated, is finished by the reconciler.
+func TestReconcileFinishesAPurge(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	e.approve(e.propose(e.dev, createInput("decisions/secret.md", "Secret", "The key is hunter2.")))
+	if _, err := e.access.CreateProject(ctx, e.admin, access.CreateProjectInput{Slug: "web", Name: "Web", AllowSelfApproval: true}); err != nil {
+		t.Fatal(err)
+	}
+	in := createInput("guides/one.md", "One", "Web one.")
+	in.Project = "web"
+	prop, err := e.knowledge.Propose(ctx, e.admin, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved, err := e.knowledge.Approve(ctx, e.admin, prop.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The hub stops right after the store rewrote the history.
+	head, err := e.git.Purge(ctx, e.admin.OrgID, "core")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.knowledge.ReconcileAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.knowledge.GetProposal(ctx, e.admin, approved.ID)
+	if err != nil || got.Proposal.CommitRevision != head || head == approved.CommitRevision {
+		t.Errorf("revision after reconcile = %q, %v; want the new head %q", got.Proposal.CommitRevision, err, head)
+	}
+	if docs, _, err := e.knowledge.ListDocuments(ctx, e.admin, "core", domain.DocumentFilter{}); err != nil || len(docs) != 0 {
+		t.Errorf("core still lists %d documents, %v", len(docs), err)
+	}
 }

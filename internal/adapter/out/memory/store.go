@@ -538,6 +538,14 @@ func (s *Store) Record(_ context.Context, e domain.AuditEvent) error {
 	return nil
 }
 
+func (s *Store) DeleteBefore(_ context.Context, cutoff time.Time) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before := len(s.st.audit)
+	s.st.audit = slices.DeleteFunc(slices.Clone(s.st.audit), func(e domain.AuditEvent) bool { return e.OccurredAt.Before(cutoff) })
+	return before - len(s.st.audit), nil
+}
+
 func (s *Store) List(_ context.Context, orgID domain.ID, filter domain.AuditFilter) ([]domain.AuditEvent, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

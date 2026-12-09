@@ -16,6 +16,8 @@ set -eu
 
 OUT=${1:-backups}
 COMPOSE=${COMPOSE:-"docker compose"}
+# The image the knowledge volume is handed to, pinned by digest.
+HELPER_IMAGE=${HELPER_IMAGE:-alpine:3@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc}
 HUB=$($COMPOSE ps -aq hub)
 [ -n "$HUB" ] || { echo "no hub container; start the stack first" >&2; exit 1; }
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
@@ -31,7 +33,7 @@ $COMPOSE exec -T postgres pg_dump -U dolphin -d dolphin --format=plain --no-owne
 # object a copied reference points to is in the copied objects.
 echo "Copying the knowledge repositories..."
 # The hub's own data volume, mounted read-only where the hub mounts it.
-docker run --rm --volumes-from "$HUB:ro" -v "$OUT:/out" alpine:3 sh -euc '
+docker run --rm --volumes-from "$HUB:ro" -v "$OUT:/out" "$HELPER_IMAGE" sh -euc '
   cd /data
   list=$(mktemp)
   for repo in knowledge/*.git; do

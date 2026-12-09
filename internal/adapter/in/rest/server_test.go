@@ -532,4 +532,13 @@ func TestDeleteProject(t *testing.T) {
 		t.Errorf("projects after delete = %+v", projects.Items)
 	}
 	a.wantStatus(a.call("DELETE", "/v1/projects/old", a.admin, "", nil), http.StatusNotFound)
+
+	// With ?purge=true the answer says the history was purged too.
+	a.wantStatus(a.call("POST", "/v1/projects", a.admin, `{"slug":"old","name":"Old docs"}`, nil), http.StatusCreated)
+	a.wantStatus(a.call("DELETE", "/v1/projects/old?purge=maybe", a.admin, "", nil), http.StatusBadRequest)
+	res = dto.DeletedProject{}
+	a.wantStatus(a.call("DELETE", "/v1/projects/old?purge=true", a.admin, "", &res), http.StatusOK)
+	if !res.Purged {
+		t.Errorf("delete with purge = %+v", res)
+	}
 }

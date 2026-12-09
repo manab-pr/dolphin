@@ -194,7 +194,7 @@ func (s *server) handleDecide(w http.ResponseWriter, r *http.Request, p domain.P
 		s.showProposal(w, r, p, httpStatus(err), proposalData{Error: s.message(r, err), Note: note, Reason: reason})
 		return
 	}
-	http.Redirect(w, r, "/web/proposals/"+id.String()+"?done="+decision, http.StatusSeeOther)
+	http.Redirect(w, r, "/web/proposals/"+id.String()+"?done="+decision, http.StatusSeeOther) //nolint:gosec // a path on this page, built from a parsed id and a fixed word
 }
 
 func doneMessage(decision string) string {

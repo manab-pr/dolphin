@@ -22,7 +22,7 @@ services:
       # Render mounts the disk owned by root, so the hub runs as root in
       # its container to write there. Render passes this to the build.
       - key: HUB_RUNTIME_IMAGE
-        value: gcr.io/distroless/static-debian12
+        value: gcr.io/distroless/static-debian12:latest@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2
       - key: DOLPHIN_DATABASE_URL
         fromDatabase:
           name: dolphin-db

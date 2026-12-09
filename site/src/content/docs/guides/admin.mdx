@@ -83,7 +83,25 @@ It asks you to type the slug again; in a script, pass `--confirm old-docs`. Only
 - its proposals, notes and members;
 - the tokens and invites limited to it, so agents using them lose access.
 
-The knowledge history keeps the documents' earlier versions, and the audit log keeps the project's events. A new project with the same slug starts empty.
+The knowledge history keeps the documents' earlier versions, and the audit log keeps the project's events. A new project with the same slug starts empty, and cannot read what the old one left in the history.
+
+### Remove it from the history too
+
+When the documents themselves must not be kept, such as a secret that was approved by mistake or something a person asked to have erased, delete with `--purge`:
+
+```sh
+dolphin project delete leaked --purge
+```
+
+The hub then writes the knowledge history again without the project's documents and deletes the old one from its disk. Changes that were about that project alone disappear from the history, with their messages. Before you do it, know that:
+
+- **Revisions get new names.** Every revision from the first that held one of the project's documents is renamed, in every project of the org. Citations of those revisions, such as `projects/core/errors.md@6b9345d4`, stop resolving; the documents themselves and their history of approvals are unchanged.
+- **It covers a whole project,** not one document. To erase one document, move what should stay to another project first.
+- **Backups made before still hold the documents,** as do copies of the repository anyone made. Delete or replace those yourself.
+- **The audit log keeps its events,** which name the project and the paths of its documents, never their text.
+- **A secret that was in a document is still a leaked secret.** Agents may have read it, and with embeddings on, its text went to the embeddings API. Revoke it wherever it is used.
+
+A project that was deleted earlier without `--purge` is still in the history. To remove it, create a project with the same slug, then delete it with `--purge`.
 
 ## Audit
 

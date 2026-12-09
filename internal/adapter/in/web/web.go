@@ -135,14 +135,14 @@ func (s *server) signedIn(next signedInHandler) http.HandlerFunc {
 }
 
 func (s *server) setCookie(w http.ResponseWriter, r *http.Request, secret string, expires time.Time) {
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure is set whenever the request came over HTTPS
 		Name: cookieName, Value: secret, Path: "/web/", Expires: expires,
 		HttpOnly: true, Secure: s.secureRequest(r), SameSite: http.SameSiteLaxMode,
 	})
 }
 
 func (s *server) clearCookie(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure is set whenever the request came over HTTPS
 		Name: cookieName, Value: "", Path: "/web/", MaxAge: -1,
 		HttpOnly: true, Secure: s.secureRequest(r), SameSite: http.SameSiteLaxMode,
 	})
@@ -172,7 +172,7 @@ func (s *server) signIn(w http.ResponseWriter, r *http.Request, code, next strin
 		return
 	}
 	s.setCookie(w, r, res.Secret, *res.Token.ExpiresAt)
-	http.Redirect(w, r, localPath(next), http.StatusSeeOther)
+	http.Redirect(w, r, localPath(next), http.StatusSeeOther) //nolint:gosec // localPath keeps it on this page
 }
 
 // --- rendering ---

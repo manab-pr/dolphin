@@ -333,6 +333,11 @@ func NewAuditLog(db *DB) *AuditLog { return &AuditLog{db: db} }
 const auditColumns = `id, occurred_at, org_id, actor_user_id, token_id, token_kind, action, outcome,
 	project_id, target_type, target_id, detail, request_id`
 
+func (a *AuditLog) DeleteBefore(ctx context.Context, cutoff time.Time) (int, error) {
+	n, err := a.db.exec(ctx, `delete from audit_log where occurred_at < ?`, timeArg(cutoff))
+	return int(n), err
+}
+
 func (a *AuditLog) Record(ctx context.Context, e domain.AuditEvent) error {
 	detail := e.Detail
 	if detail == nil {

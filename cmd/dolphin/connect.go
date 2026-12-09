@@ -473,5 +473,5 @@ func upsertInstructions(path string) (bool, error) {
 	if err == nil {
 		mode = info.Mode().Perm()
 	}
-	return true, os.WriteFile(path, []byte(next), mode)
+	return true, os.WriteFile(path, []byte(next), mode) //nolint:gosec // the path is the agent config file this command just read
 }

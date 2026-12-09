@@ -187,6 +187,14 @@ func RunRecordStore(t *testing.T, newStore func(t *testing.T) RecordStore) {
 		wantErr(t, s.DecideProposal(ctx, create.ID, decision), domain.ErrConflict)
 		wantErr(t, s.DecideProposal(ctx, domain.NewID(), decision), domain.ErrNotFound)
 
+		// A rewritten history gives the commit a new name.
+		must(t, s.SetProposalRevision(ctx, create.ID, "renamed"))
+		if got, err := s.ProposalByID(ctx, create.ID); err != nil || got.CommitRevision != "renamed" || got.Status != decision.Status {
+			t.Errorf("after SetProposalRevision: %+v, %v", got, err)
+		}
+		must(t, s.SetProposalRevision(ctx, create.ID, decision.CommitRevision))
+		wantErr(t, s.SetProposalRevision(ctx, domain.NewID(), "x"), domain.ErrNotFound)
+
 		got, err = s.ProposalByID(ctx, create.ID)
 		must(t, err)
 		equal(t, "decided status", got.Status, domain.ProposalApproved)

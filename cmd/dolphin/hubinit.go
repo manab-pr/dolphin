@@ -469,7 +469,7 @@ func writeDeployFiles(dir string) (written, kept []string, err error) {
 		if strings.HasSuffix(path, ".sh") {
 			mode = 0o755
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { //nolint:gosec // deployment files hold no secrets; .env is written 0600
 			return err
 		}
 		if err := os.WriteFile(target, raw, mode); err != nil {

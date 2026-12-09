@@ -2,6 +2,7 @@ package rest
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/manab-pr/dolphin/internal/adapter/in/rest/dto"
@@ -68,13 +69,22 @@ func (s *server) handleCreateProject(w http.ResponseWriter, r *http.Request, p d
 	return nil
 }
 
-// handleDeleteProject deletes a project and everything in it.
+// handleDeleteProject deletes a project and everything in it; with
+// ?purge=true, from the knowledge history too.
 func (s *server) handleDeleteProject(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
-	deleted, err := s.knowledge.DeleteProject(r.Context(), p, r.PathValue("project"))
+	purge := false
+	if raw := r.URL.Query().Get("purge"); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			return domain.Invalidf(errmsg.NotABool, "purge")
+		}
+		purge = v
+	}
+	deleted, err := s.knowledge.DeleteProject(r.Context(), p, r.PathValue("project"), purge)
 	if err != nil {
 		return err
 	}
-	s.writeJSON(w, http.StatusOK, dto.DeletedProject{Project: toProject(deleted.Project), Documents: deleted.Documents})
+	s.writeJSON(w, http.StatusOK, dto.DeletedProject{Project: toProject(deleted.Project), Documents: deleted.Documents, Purged: deleted.Purged})
 	return nil
 }
 

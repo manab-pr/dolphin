@@ -22,8 +22,16 @@ description: How dolphin protects knowledge, tokens and decisions, and what it l
 
 - Orgs, projects and roles limit who sees what. A project someone cannot see is reported as not found, so project names do not leak.
 - An operator can cap how long any new token lives with [`DOLPHIN_MAX_TOKEN_DAYS`](../../reference/configuration/).
-- Every change, decision, refusal and agent read is written to the [audit log](../../reference/audit/), with the token and the request id.
+- A token cannot be traded for a longer-lived one that can do the same: a human token issued by a token that expires, or got with a sign-in code from one, expires no later. Agent tokens, which cannot issue anything, keep the lifetime asked for.
+- Every change, decision, refusal and agent read is written to the [audit log](../../reference/audit/), with the token and the request id. Events are kept for good unless the operator sets a retention.
+- A project deleted with `--purge` is [removed from the knowledge history](../../guides/admin/#remove-it-from-the-history-too) as well.
 - Every client is rate limited (20 requests per second by default, per token). Requests without a token the hub accepts, such as logins and invented tokens, count against their address instead.
+
+## What you run
+
+- Releases and the container image carry a build attestation, which says which workflow built them from which commit. [Check one](../../project/releases/#check-a-download) before you deploy it.
+- The images the hub is built on and deployed with (Go, distroless, PostgreSQL with pgvector, Caddy) are pinned by digest, so a tag someone moves changes nothing until a reviewed update.
+- CI runs `govulncheck` and `gosec` on every change, and `govulncheck` weekly.
 
 ## The web page
 

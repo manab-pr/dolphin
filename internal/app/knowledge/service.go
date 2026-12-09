@@ -731,6 +731,8 @@ type DeletedProject struct {
 	Project domain.Project
 	// Documents is how many approved documents the project had.
 	Documents int
+	// Purged reports that the history no longer holds them either.
+	Purged bool
 }
 
 // DeleteProject deletes a project and everything in it: a commit removes
@@ -738,7 +740,14 @@ type DeletedProject struct {
 // them), and its proposals, notes, members, and the tokens and invites
 // limited to it are deleted. The audit log keeps the project's events.
 // It needs an org admin with a human token not limited to one project.
-func (s *Service) DeleteProject(ctx context.Context, p domain.Principal, projectSlug string) (DeletedProject, error) {
+//
+// With purge, the history is written again without the project's
+// documents, for content that must not be kept, such as a secret or
+// something a person asked to have erased. That also removes what an
+// earlier project with the same slug left in the history. Every revision
+// from the first that held such a document gets a new name, so citations
+// of those revisions, in any project, stop resolving.
+func (s *Service) DeleteProject(ctx context.Context, p domain.Principal, projectSlug string, purge bool) (DeletedProject, error) {
 	const action = "project.delete"
 	if _, err := s.d.Access.AuthorizeOrgWide(ctx, p, action, projectSlug); err != nil {
 		return DeletedProject{}, err
@@ -776,7 +785,13 @@ func (s *Service) DeleteProject(ctx context.Context, p domain.Principal, project
 	// before the records are deleted, deleting the project again finishes
 	// the job, and a new project with the same slug never sees them.
 	rev := head
-	if len(remove) > 0 {
+	switch {
+	case purge:
+		// Purging again after a stop finishes the job too.
+		if rev, err = s.d.Store.Purge(ctx, p.OrgID, project.Slug); err != nil {
+			return DeletedProject{}, fmt.Errorf("purge the project's documents: %w", err)
+		}
+	case len(remove) > 0:
 		me, err := s.person(ctx, p.UserID)
 		if err != nil {
 			return DeletedProject{}, err
@@ -791,22 +806,57 @@ func (s *Service) DeleteProject(ctx context.Context, p domain.Principal, project
 	}
 
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		if err := s.d.Projects.DeleteProject(ctx, project.ID); err != nil {
+			return fmt.Errorf("delete project: %w", err)
+		}
 		if rev != head {
+			if purge {
+				// The other projects' approvals are in commits with new names.
+				commits, err := s.d.Store.Log(ctx, p.OrgID, "")
+				if err != nil {
+					return fmt.Errorf("read knowledge log: %w", err)
+				}
+				if err := s.renameRevisions(ctx, p.OrgID, commits); err != nil {
+					return err
+				}
+			}
 			if err := s.reindex(ctx, p.OrgID, rev); err != nil {
 				return err
 			}
 		}
-		if err := s.d.Projects.DeleteProject(ctx, project.ID); err != nil {
-			return fmt.Errorf("delete project: %w", err)
-		}
 		return s.d.Access.Record(ctx, p, action, &project.ID, "project", project.Slug,
-			map[string]string{"documents": strconv.Itoa(len(remove)), "commit": rev})
+			map[string]string{"documents": strconv.Itoa(len(remove)), "commit": rev, "purged": strconv.FormatBool(purge)})
 	})
 	if err != nil {
 		return DeletedProject{}, err
 	}
 	s.d.Changed()
-	return DeletedProject{Project: project, Documents: len(remove)}, nil
+	return DeletedProject{Project: project, Documents: len(remove), Purged: purge}, nil
+}
+
+// renameRevisions gives each approved proposal the revision its commit has
+// now. A purge writes the history again, which renames commits; the
+// proposal each one names says which is which.
+func (s *Service) renameRevisions(ctx context.Context, orgID domain.ID, commits []domain.KnowledgeCommit) error {
+	for _, c := range commits {
+		if c.ProposalID == nil {
+			continue
+		}
+		prop, err := s.d.Proposals.ProposalByID(ctx, *c.ProposalID)
+		if errors.Is(err, domain.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read proposal: %w", err)
+		}
+		if prop.OrgID != orgID || prop.Status != domain.ProposalApproved || prop.CommitRevision == c.Revision {
+			continue
+		}
+		if err := s.d.Proposals.SetProposalRevision(ctx, prop.ID, c.Revision); err != nil {
+			return fmt.Errorf("rename the revision of proposal %s: %w", prop.ID, err)
+		}
+	}
+	return nil
 }
 
 // --- reconciliation ---
@@ -875,6 +925,13 @@ func (s *Service) reconcileLocked(ctx context.Context, orgID domain.ID) error {
 			}
 			switch prop.Status {
 			case domain.ProposalApproved:
+				// A purge that stopped before its records were updated
+				// left the commit under a new name.
+				if prop.CommitRevision != c.Revision {
+					if err := s.d.Proposals.SetProposalRevision(ctx, prop.ID, c.Revision); err != nil {
+						return fmt.Errorf("rename the revision of proposal %s: %w", prop.ID, err)
+					}
+				}
 				continue
 			case domain.ProposalPending:
 			default:

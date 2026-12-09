@@ -375,6 +375,8 @@ dolphin project create core --name "Core platform"
 
 delete removes a project for good: its approved documents, proposals, notes and members, and the tokens and invites limited to it. Agents using those tokens lose access. The knowledge history keeps the documents' earlier versions, and the audit log keeps the project's events. It asks you to type the slug to confirm, or takes --confirm.
 
+With --purge, the knowledge history is written again without the project's documents, for content that must not be kept, such as a secret or something a person asked to have erased. It also removes what an earlier, deleted project with the same slug left in the history: create a project with that slug again, then delete it with --purge. Every revision from the first that held such a document gets a new name, so citations of those revisions, in every project, stop resolving. Backups made before still hold the documents.
+
 ```sh
 dolphin project delete <slug> [flags]
 ```
@@ -384,11 +386,13 @@ Examples:
 ```sh
 dolphin project delete old-docs
 dolphin project delete old-docs --confirm old-docs     # in a script
+dolphin project delete leaked --purge                  # from the history too
 ```
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--confirm` | string |  | the project's slug again, to delete without being asked |
+| `--purge` | bool |  | also remove the project's documents from the knowledge history |
 
 #### dolphin project members
 

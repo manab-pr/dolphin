@@ -9,6 +9,17 @@ Pushing a tag `v*`, such as `v0.3.0`, makes a release:
 - **The container image** `ghcr.io/manab-pr/dolphin`, tagged `0.3.0`, `0.3` and `latest`, for amd64 and arm64, which `dolphin hub init` deploys.
 - **A Homebrew cask** in `manab-pr/homebrew-tap`, when the `HOMEBREW_TAP_TOKEN` secret is set.
 
+## Check a download
+
+`checksums.txt` comes from the same release as the archives, so it catches a damaged download, not a replaced one. Each archive and the image also carry a build attestation: a statement signed through GitHub that the release workflow of this repository built it, and from which commit. With the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify dolphin_linux_amd64.tar.gz --repo manab-pr/dolphin
+gh attestation verify oci://ghcr.io/manab-pr/dolphin:0.3.0 --repo manab-pr/dolphin
+```
+
+Releases up to v0.2.0 were made before this and have none.
+
 The release workflow runs the tests first. Versions follow [semantic versioning](https://semver.org): before 1.0, a minor version may change things in ways that need care, and the release notes say how.
 
 ## For maintainers

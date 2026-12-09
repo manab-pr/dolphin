@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -394,6 +395,138 @@ func (s *Store) Log(ctx context.Context, orgID domain.ID, since string) ([]domai
 	}
 	slices.Reverse(out)
 	return out, nil
+}
+
+// Purge implements port.KnowledgeStore. The hub writes only loose objects
+// and one branch, so once the branch points at the rewritten history,
+// everything the old one alone held can be found and deleted.
+func (s *Store) Purge(ctx context.Context, orgID domain.ID, project string) (string, error) {
+	if err := domain.ValidateSlug(project); err != nil {
+		return "", err
+	}
+	r, err := s.open(orgID)
+	if err != nil {
+		return "", err
+	}
+	r.commitMu.Lock()
+	defer r.commitMu.Unlock()
+
+	head, err := r.head()
+	if err != nil {
+		return "", err
+	}
+	newHead, err := r.withoutProject(ctx, head, project)
+	if err != nil {
+		return "", err
+	}
+	if newHead != head {
+		old := plumbing.NewHashReference(branch, plumbing.NewHash(head))
+		if newHead == "" {
+			err = r.repo.Storer.RemoveReference(branch)
+		} else {
+			err = r.repo.Storer.CheckAndSetReference(plumbing.NewHashReference(branch, plumbing.NewHash(newHead)), old)
+		}
+		if err != nil {
+			return "", fmt.Errorf("move head: %w", err)
+		}
+	}
+	// Always, so that purging again finishes a purge that stopped here.
+	if err := r.repo.Prune(git.PruneOptions{Handler: r.repo.DeleteObject}); err != nil {
+		return "", fmt.Errorf("remove the old history: %w", err)
+	}
+	// Open the repository afresh next time: this one remembers objects
+	// that are gone.
+	s.mu.Lock()
+	delete(s.repos, orgID)
+	s.mu.Unlock()
+	return newHead, nil
+}
+
+// withoutProject writes the history up to head again without the project's
+// documents and returns its new head: head itself if the history never held
+// one, "" if nothing is left.
+func (r *orgRepo) withoutProject(ctx context.Context, head, project string) (string, error) {
+	if head == "" {
+		return "", nil
+	}
+	// History is linear: collect it, then go through it oldest first.
+	var commits []*object.Commit
+	for hash := plumbing.NewHash(head); ; {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		c, err := object.GetCommit(r.repo.Storer, hash)
+		if err != nil {
+			return "", fmt.Errorf("read commit %s: %w", hash, err)
+		}
+		commits = append(commits, c)
+		if len(c.ParentHashes) == 0 {
+			break
+		}
+		hash = c.ParentHashes[0]
+	}
+	slices.Reverse(commits)
+
+	prefix := repoPath(project, "")
+	var (
+		// before and kept are the files of the previous commit, as they
+		// were and without the project's.
+		before  = map[string]plumbing.Hash{}
+		kept    = map[string]plumbing.Hash{}
+		newHead plumbing.Hash
+		// rewriting is set from the first commit that has to change.
+		rewriting bool
+	)
+	for _, c := range commits {
+		tree, err := c.Tree()
+		if err != nil {
+			return "", fmt.Errorf("read tree of %s: %w", c.Hash, err)
+		}
+		all, files := map[string]plumbing.Hash{}, map[string]plumbing.Hash{}
+		err = tree.Files().ForEach(func(f *object.File) error {
+			all[f.Name] = f.Hash
+			if !strings.HasPrefix(f.Name, prefix) {
+				files[f.Name] = f.Hash
+			}
+			return nil
+		})
+		if err != nil {
+			return "", fmt.Errorf("list files of %s: %w", c.Hash, err)
+		}
+		// A commit that changed only the project's documents is dropped
+		// whole: its message names them and says why.
+		aboutProjectOnly := maps.Equal(files, kept) && !maps.Equal(all, before)
+		before, kept = all, files
+		if !rewriting && len(all) == len(files) {
+			newHead = c.Hash // nothing of the project yet: the commit stays as it is
+			continue
+		}
+		rewriting = true
+		if aboutProjectOnly {
+			continue
+		}
+		treeHash, err := r.writeTree(files)
+		if err != nil {
+			return "", err
+		}
+		commit := &object.Commit{
+			Author: c.Author, Committer: c.Committer, Message: c.Message, Encoding: c.Encoding, TreeHash: treeHash,
+		}
+		if !newHead.IsZero() {
+			commit.ParentHashes = []plumbing.Hash{newHead}
+		}
+		obj := r.repo.Storer.NewEncodedObject()
+		if err := commit.Encode(obj); err != nil {
+			return "", fmt.Errorf("encode commit: %w", err)
+		}
+		if newHead, err = r.repo.Storer.SetEncodedObject(obj); err != nil {
+			return "", fmt.Errorf("write commit: %w", err)
+		}
+	}
+	if newHead.IsZero() {
+		return "", nil
+	}
+	return newHead.String(), nil
 }
 
 // signature is a person as Git records them. Git writes "Name <email>" on
