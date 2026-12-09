@@ -1,0 +1,65 @@
+{{define "title"}}dolphin: usage of {{.Page.Project.Name}}{{end}}
+{{define "content"}}
+{{with .Page}}
+<p class="crumbs"><a href="/web/">Knowledge</a> / <a href="/web/projects/{{.Project.Slug}}">{{.Project.Slug}}</a> / usage</p>
+<h1>{{.Project.Name}}</h1>
+{{template "projectnav" dict "Slug" .Project.Slug "At" "usage"}}
+<p class="lead">Last {{.Report.Days}} days: {{.Report.Contexts}} context bundles and {{.Report.Searches}} searches over {{len .Report.Documents}} documents. A document counts as read when it was opened, came in a context bundle, or was a search result.</p>
+<p class="muted">Period:{{range .Periods}} {{if eq . $.Page.Report.Days}}<strong>{{.}} days</strong>{{else}}<a href="/web/projects/{{$.Page.Project.Slug}}/usage?days={{.}}">{{.}} days</a>{{end}}{{end}}</p>
+{{if .Report.Truncated}}<p class="muted">There was more activity than one report reads; the counts are of the most recent part.</p>{{end}}
+
+<h2>Not read ({{len .Unread}})</h2>
+{{if .Unread}}
+<table>
+  <thead><tr><th>Document</th><th>Title</th><th>Last changed</th></tr></thead>
+  <tbody>
+  {{range .Unread}}
+  <tr>
+    <td><a href="/web/projects/{{$.Page.Project.Slug}}/docs/{{.Document.Path}}">{{.Document.Path}}</a>{{if .Document.Pinned}} <span class="status">pinned</span>{{end}}</td>
+    <td>{{.Document.Title}}</td>
+    <td>{{if .LastChangedAt}}{{day .LastChangedAt}}{{else}}-{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">Every document was read in this period.</p>
+{{end}}
+
+<h2>Not changed for {{.UnchangedDays}} days ({{len .Old}})</h2>
+{{if .Old}}
+<p class="muted">Old and often read is the one to check first.</p>
+<table>
+  <thead><tr><th>Document</th><th>Title</th><th>Last changed</th><th>Reads</th><th>By agents</th></tr></thead>
+  <tbody>
+  {{range .Old}}
+  <tr>
+    <td><a href="/web/projects/{{$.Page.Project.Slug}}/docs/{{.Document.Path}}">{{.Document.Path}}</a></td>
+    <td>{{.Document.Title}}</td>
+    <td>{{if .LastChangedAt}}{{day .LastChangedAt}}{{else}}-{{end}}</td>
+    <td>{{.Reads}}</td>
+    <td>{{.AgentReads}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">None.</p>
+{{end}}
+
+<h2>Searches that found nothing ({{len .Report.Misses}})</h2>
+{{if .Report.Misses}}
+<p class="muted">What people and agents looked for and this project does not have: the documents to write next.</p>
+<table>
+  <thead><tr><th>Times</th><th>Last</th><th>Search</th></tr></thead>
+  <tbody>
+  {{range .Report.Misses}}
+  <tr><td>{{.Count}}</td><td>{{.LastAt.UTC.Format "2006-01-02"}}</td><td>{{.Query}}</td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">None.</p>
+{{end}}
+{{end}}
+{{end}}
