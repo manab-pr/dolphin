@@ -125,6 +125,9 @@ type FlagStore interface {
 type NoteStore interface {
 	CreateNote(ctx context.Context, n domain.Note) error
 	NoteByID(ctx context.Context, id domain.ID) (domain.Note, error)
+	// CountNotesByToken counts the notes a token added at or after since,
+	// whatever became of them.
+	CountNotesByToken(ctx context.Context, tokenID domain.ID, since time.Time) (int, error)
 	ListNotes(ctx context.Context, projectID domain.ID, filter domain.NoteFilter) ([]domain.Note, error)
 	// SearchNotes returns a project's best-matching active notes, with the
 	// same matching rule as SearchIndex.SearchChunks.

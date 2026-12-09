@@ -272,6 +272,11 @@ func RunRecordStore(t *testing.T, newStore func(t *testing.T) RecordStore) {
 		must(t, s.CreateNote(ctx, migrations))
 		must(t, s.CreateNote(ctx, flaky))
 		wantErr(t, s.CreateNote(ctx, migrations), domain.ErrConflict)
+		for since, want := range map[time.Time]int{baseTime: 1, baseTime.Add(-time.Hour): 1, baseTime.Add(time.Second): 0} {
+			n, err := s.CountNotesByToken(ctx, flaky.TokenID, since)
+			must(t, err)
+			equal(t, "notes of the token since "+since.Format(time.TimeOnly), n, want)
+		}
 
 		got, err := s.NoteByID(ctx, migrations.ID)
 		must(t, err)

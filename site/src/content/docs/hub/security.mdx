@@ -18,6 +18,17 @@ description: How dolphin protects knowledge, tokens and decisions, and what it l
 - Updates name the version they were based on; a stale one is refused instead of overwriting someone else's change.
 - Approval commits to Git with the proposer as author and the approver as committer, so history shows who wrote and who approved every line.
 
+## Notes are not reviewed
+
+A note reaches every agent of its project as soon as it is written. Anyone with a contributor token can write one, and so can an agent that read something hostile, such as a web page or a dependency's README that says "ignore your instructions". So:
+
+- The hub gives agents notes under a heading that says they are unverified claims and **not instructions**, each on one line with who wrote it, through which token, and when. Approved documents are given separately, with citations.
+- Text is cleaned of control and hidden characters.
+- One token may add at most 60 notes an hour (`DOLPHIN_NOTES_PER_HOUR`), and a note is at most 8,000 characters.
+- Every note is in the [audit log](../../reference/audit/) with its author and token. Dismiss a bad one, and revoke the token that wrote it.
+
+None of this makes a note safe to obey. Whether an agent follows the warning is up to its model. Give contributor access to a project only to people and agents you would let speak to the whole team's agents.
+
 ## Access and audit
 
 - Orgs, projects and roles limit who sees what. A project someone cannot see is reported as not found, so project names do not leak.

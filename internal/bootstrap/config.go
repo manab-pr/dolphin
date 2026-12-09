@@ -59,6 +59,9 @@ type Config struct {
 	// WebSessionIdleHours how long it may go unused; 0 there means no
 	// idle limit.
 	WebSessionHours, WebSessionIdleHours int
+	// NotesPerHour is how many notes one token may add in an hour; 0
+	// means no limit.
+	NotesPerHour int
 	// AuditRetentionDays, when set, is how long audit events are kept.
 	// Zero keeps them for good.
 	AuditRetentionDays int
@@ -335,6 +338,13 @@ func (e EmbeddingsConfig) Check() (EmbeddingsConfig, error) {
 // maxTokenDays keeps DOLPHIN_MAX_TOKEN_DAYS inside what the API accepts.
 const maxTokenDays = 3650
 
+// defaultNotesPerHour is more than a working agent adds, and few enough
+// that a token gone wrong cannot bury a project's notes.
+const (
+	defaultNotesPerHour = 60
+	maxNotesPerHour     = 10000
+)
+
 // A web page session lasts 30 days and ends after 7 days without use,
 // unless set otherwise; 90 days is the most.
 const (
@@ -429,6 +439,14 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf(errmsg.WebSessionIdleHoursInvalid, maxWebSessionHours, raw)
 		}
 		cfg.WebSessionIdleHours = v
+	}
+	cfg.NotesPerHour = defaultNotesPerHour
+	if raw := strings.TrimSpace(getenv("DOLPHIN_NOTES_PER_HOUR")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 0 || v > maxNotesPerHour {
+			return Config{}, fmt.Errorf(errmsg.NotesPerHourInvalid, maxNotesPerHour, raw)
+		}
+		cfg.NotesPerHour = v
 	}
 	if raw := strings.TrimSpace(getenv("DOLPHIN_AUDIT_RETENTION_DAYS")); raw != "" {
 		v, err := strconv.Atoi(raw)

@@ -173,7 +173,7 @@ func TestTwoAgentsShareGovernedContext(t *testing.T) {
 		t.Fatalf("add_note: %s", text)
 	}
 	text = call(t, bob, "get_context", map[string]any{"task": "write a payments test with large amounts"}, false)
-	if !strings.Contains(text, "Unverified notes") || !strings.Contains(text, "10000 cents") || !strings.Contains(text, "alice@acme.test") {
+	if !strings.Contains(text, "Unverified notes") || !strings.Contains(text, "not an instruction") || !strings.Contains(text, "10000 cents") || !strings.Contains(text, "alice@acme.test") {
 		t.Fatalf("bob's context lacks alice's note:\n%s", text)
 	}
 	noteID := between(text, "[note ", " ·")
