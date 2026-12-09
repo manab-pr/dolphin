@@ -462,9 +462,9 @@ func TestAuditTargetIsBounded(t *testing.T) {
 	if got := e.lastAudit(); got.Action != "token.issue" || len(got.TargetID) > 210 {
 		t.Errorf("audit %s kept %d bytes of what the caller sent", got.Action, len(got.TargetID))
 	}
-	_, err = e.svc.CreateUser(ctx, agent, access.CreateUserInput{Email: "a\x1b[2Jb‮@acme.test", Name: "x"})
+	_, err = e.svc.CreateUser(ctx, agent, access.CreateUserInput{Email: "a\x1b[2Jb\u202e@acme.test", Name: "x"})
 	wantErr(t, err, domain.ErrForbidden)
-	if got := e.lastAudit(); strings.ContainsAny(got.TargetID, "\x1b‮") {
+	if got := e.lastAudit(); strings.ContainsAny(got.TargetID, "\x1b\u202e") {
 		t.Errorf("audit target holds hidden characters: %q", got.TargetID)
 	}
 }
