@@ -16,8 +16,12 @@ const (
 	// SignInCodeTTL is how long a sign-in code works: long enough to open a
 	// browser, short enough that a leaked link is soon useless.
 	SignInCodeTTL = 2 * time.Minute
-	// WebSessionTTL is the lifetime of a web page session.
-	WebSessionTTL = 12 * time.Hour
+	// WebSessionTTL is how long a web page session lasts at most, and
+	// WebSessionIdle how long it may go unused, unless the hub is set up
+	// otherwise. Someone who uses the page every week signs in once a
+	// month; a browser left behind stops working after a week.
+	WebSessionTTL  = 30 * 24 * time.Hour
+	WebSessionIdle = 7 * 24 * time.Hour
 )
 
 // CreateSignInCode returns a one-time code that signs the caller in
@@ -62,6 +66,9 @@ type LoginInput struct {
 	Label string
 	// TTL is the token's lifetime. Zero means DefaultLoginTTL.
 	TTL time.Duration
+	// IdleTimeout, when set, also ends the token once it has not been
+	// used for that long. For browser sessions.
+	IdleTimeout time.Duration
 }
 
 // Login trades an invite code or a sign-in code for a human token. It takes
@@ -108,17 +115,21 @@ func (s *Service) redeemSignInCode(ctx context.Context, in LoginInput) (RedeemRe
 		}
 		expires = *code.TokenNotAfter
 	}
-	return s.issueLoginToken(ctx, user, in.Label, expires, "signin.redeem", nil, "user", user.ID.String(), nil)
+	if in.IdleTimeout < 0 {
+		return RedeemResult{}, domain.Invalidf(errmsg.TokenLifetimeNegative)
+	}
+	return s.issueLoginToken(ctx, user, in.Label, expires, in.IdleTimeout, "signin.redeem", nil, "user", user.ID.String(), nil)
 }
 
 // issueLoginToken creates a human token for a person who just proved who
 // they are, and audits it as them.
-func (s *Service) issueLoginToken(ctx context.Context, user domain.User, label string, expires time.Time, action string, projectID *domain.ID, targetType, targetID string, detail map[string]string) (RedeemResult, error) {
+func (s *Service) issueLoginToken(ctx context.Context, user domain.User, label string, expires time.Time, idle time.Duration, action string, projectID *domain.ID, targetType, targetID string, detail map[string]string) (RedeemResult, error) {
 	now := s.d.Clock.Now()
 	secret := domain.NewTokenSecret()
 	res := RedeemResult{User: user, Secret: secret, Token: domain.Token{
 		ID: domain.NewID(), UserID: user.ID, Kind: domain.TokenHuman, Label: label,
 		Hash: domain.HashTokenSecret(secret), CreatedAt: now, ExpiresAt: new(expires),
+		IdleTimeout: idle.Truncate(time.Second),
 	}}
 	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Tokens.CreateToken(ctx, res.Token); err != nil {

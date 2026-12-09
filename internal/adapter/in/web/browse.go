@@ -27,6 +27,9 @@ type homeData struct {
 	// how many of the person's own do.
 	Waiting, Mine int
 	OrgAdmin      bool
+	// NoProject is how many people wait for an org admin to add them to
+	// a project.
+	NoProject int
 	// Agents is how many agent tokens of the person's are in use.
 	Agents int
 }
@@ -64,6 +67,19 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request, p domain.Pri
 			}
 		}
 		data.Projects = append(data.Projects, projectCard{Project: project, Documents: len(docs), Pending: len(pending)})
+	}
+	if p.OrgWide() {
+		users, err := s.access.ListUsers(ctx, p)
+		if err != nil {
+			s.renderError(w, r, &me, err)
+			return
+		}
+		waiting, err := s.waiting(r, p, users, projects)
+		if err != nil {
+			s.renderError(w, r, &me, err)
+			return
+		}
+		data.NoProject = len(waiting)
 	}
 	tokens, err := s.access.ListUserTokens(ctx, p, p.UserID)
 	if err != nil {

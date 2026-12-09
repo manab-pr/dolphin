@@ -4,8 +4,9 @@
 <h1>Knowledge</h1>
 <p class="lead">What your team has approved for its agents to work from.</p>
 
-{{if or .Waiting .Mine}}
+{{if or .Waiting .Mine .NoProject}}
 <div class="notices">
+  {{if .NoProject}}<a class="notice" href="/web/admin/people"><strong>{{.NoProject}}</strong> {{if eq .NoProject 1}}person waits{{else}}people wait{{end}} to be added to a project</a>{{end}}
   {{if .Waiting}}<a class="notice" href="/web/proposals?status=pending"><strong>{{.Waiting}}</strong> {{if eq .Waiting 1}}proposal waits{{else}}proposals wait{{end}} for a decision</a>{{end}}
   {{if .Mine}}<a class="notice quiet" href="/web/proposals?status=pending&amp;by=me"><strong>{{.Mine}}</strong> of your own {{if eq .Mine 1}}is{{else}}are{{end}} pending</a>{{end}}
 </div>

@@ -295,6 +295,15 @@ func (a *App) Migrate(ctx context.Context) error {
 	return nil
 }
 
+// webSessionIdle is the idle limit the web page is given: negative for
+// none, because zero there means its default.
+func webSessionIdle(hours int) time.Duration {
+	if hours == 0 {
+		return -1
+	}
+	return time.Duration(hours) * time.Hour
+}
+
 // Handler returns the hub's HTTP API.
 func (a *App) Handler() http.Handler {
 	mcp := mcpadapter.NewHandler(mcpadapter.Deps{
@@ -302,6 +311,8 @@ func (a *App) Handler() http.Handler {
 	})
 	page := webadapter.NewHandler(webadapter.Deps{
 		Access: a.Access, Knowledge: a.Knowledge, Assembly: a.Assembly, Notes: a.Notes, Logger: a.log, PublicURL: a.cfg.PublicURL,
+		SessionTTL:    time.Duration(a.cfg.WebSessionHours) * time.Hour,
+		SessionIdle:   webSessionIdle(a.cfg.WebSessionIdleHours),
 		SecureCookies: strings.HasPrefix(a.cfg.PublicURL, "https://"),
 	})
 	return rest.NewHandler(rest.Deps{

@@ -129,3 +129,26 @@ func TestAuditRetentionDays(t *testing.T) {
 		}
 	}
 }
+
+func TestWebSessionHours(t *testing.T) {
+	cfg, err := bootstrap.LoadConfig(env(nil))
+	if err != nil || cfg.WebSessionHours != 720 || cfg.WebSessionIdleHours != 168 {
+		t.Fatalf("defaults = %d, %d, %v; want 30 days and 7 days", cfg.WebSessionHours, cfg.WebSessionIdleHours, err)
+	}
+	cfg, err = bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_WEB_SESSION_HOURS": "12", "DOLPHIN_WEB_SESSION_IDLE_HOURS": "0"}))
+	if err != nil || cfg.WebSessionHours != 12 || cfg.WebSessionIdleHours != 0 {
+		t.Fatalf("set = %d, %d, %v", cfg.WebSessionHours, cfg.WebSessionIdleHours, err)
+	}
+	for name, bad := range map[string]string{
+		"DOLPHIN_WEB_SESSION_HOURS": "0", "DOLPHIN_WEB_SESSION_IDLE_HOURS": "-1",
+	} {
+		if _, err := bootstrap.LoadConfig(env(map[string]string{name: bad})); err == nil {
+			t.Errorf("%s=%s was accepted", name, bad)
+		}
+	}
+	for _, bad := range []string{"2161", "a day", "1.5"} {
+		if _, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_WEB_SESSION_HOURS": bad})); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+}

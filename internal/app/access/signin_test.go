@@ -1,6 +1,7 @@
 package access_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -186,5 +187,53 @@ func TestHumanTokensDoNotOutliveTheirIssuer(t *testing.T) {
 	agent, _, err := svc.IssueToken(ctx, p, access.IssueTokenInput{Kind: domain.TokenAgent, Label: "agent"})
 	if err != nil || agent.ExpiresAt != nil {
 		t.Errorf("an agent token expires %v, %v; want never", agent.ExpiresAt, err)
+	}
+}
+
+// A browser session ends when it has not been used for its idle limit,
+// and otherwise lasts until it expires.
+func TestSessionsEndWhenIdle(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	signIn := func() string {
+		t.Helper()
+		code, _, err := e.svc.CreateSignInCode(ctx, e.admin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := e.svc.Login(ctx, access.LoginInput{Code: code, Label: "web session", TTL: 30 * 24 * time.Hour, IdleTimeout: 7 * 24 * time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Token.IdleTimeout != 7*24*time.Hour {
+			t.Fatalf("idle timeout = %v", res.Token.IdleTimeout)
+		}
+		return res.Secret
+	}
+	// Used every six days, it lasts the whole month and no longer.
+	used := signIn()
+	// Never used after signing in, it ends after a week.
+	left := signIn()
+	for day := 6; day < 30; day += 6 {
+		e.clock.now = e.clock.now.Add(6 * 24 * time.Hour)
+		if _, err := e.svc.Authenticate(ctx, used); err != nil {
+			t.Fatalf("day %d: a session in use ended: %v", day, err)
+		}
+	}
+	if _, err := e.svc.Authenticate(ctx, left); !errors.Is(err, domain.ErrUnauthenticated) {
+		t.Errorf("a session left for weeks still works: %v", err)
+	}
+	e.clock.now = e.clock.now.Add(6*24*time.Hour + time.Minute)
+	if _, err := e.svc.Authenticate(ctx, used); !errors.Is(err, domain.ErrUnauthenticated) {
+		t.Errorf("a session outlived its 30 days: %v", err)
+	}
+	// One day short of the limit is fine; the limit itself is not.
+	third := signIn()
+	e.clock.now = e.clock.now.Add(7*24*time.Hour - time.Second)
+	if _, err := e.svc.Authenticate(ctx, third); err != nil {
+		t.Errorf("a session just inside its idle limit ended: %v", err)
+	}
+	if _, err := e.svc.Login(ctx, access.LoginInput{Code: "dps_x", Label: "x", IdleTimeout: -time.Hour}); err == nil {
+		t.Error("a negative idle limit was accepted")
 	}
 }

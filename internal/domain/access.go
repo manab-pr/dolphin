@@ -127,12 +127,25 @@ type Token struct {
 	ExpiresAt  *time.Time
 	RevokedAt  *time.Time
 	LastUsedAt *time.Time
+	// IdleTimeout, when set, ends the token once it has not been used
+	// for that long, whatever its expiry. Browser sessions have one. It
+	// is kept in whole seconds.
+	IdleTimeout time.Duration
 }
 
 // Usable reports whether the token may authenticate at the given time.
 func (t Token) Usable(now time.Time) bool {
 	if t.RevokedAt != nil {
 		return false
+	}
+	if t.IdleTimeout > 0 {
+		last := t.CreatedAt
+		if t.LastUsedAt != nil {
+			last = *t.LastUsedAt
+		}
+		if now.Sub(last) >= t.IdleTimeout {
+			return false
+		}
 	}
 	return t.ExpiresAt == nil || now.Before(*t.ExpiresAt)
 }

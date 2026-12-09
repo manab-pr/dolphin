@@ -132,3 +132,5 @@ details form { margin-top: .8rem; }
 table.audit { font-size: .9rem; }
 .nowrap { white-space: nowrap; }
 .status.used { color: var(--ok); } .status.revoked, .status.expired { color: var(--muted); }
+.waiting { border: 1px solid var(--accent); border-radius: 8px; padding: .1rem 1.2rem .6rem; margin: 1rem 0 1.5rem; }
+.waiting td { border-bottom: none; }

@@ -212,6 +212,9 @@ func (s *Service) RedeemInvite(ctx context.Context, in LoginInput) (RedeemResult
 	if err != nil {
 		return RedeemResult{}, err
 	}
+	if in.IdleTimeout < 0 {
+		return RedeemResult{}, domain.Invalidf(errmsg.TokenLifetimeNegative)
+	}
 	invite, err := s.d.Invites.InviteByHash(ctx, domain.HashTokenSecret(code))
 	if errors.Is(err, domain.ErrNotFound) {
 		return RedeemResult{}, invalid
@@ -244,6 +247,7 @@ func (s *Service) RedeemInvite(ctx context.Context, in LoginInput) (RedeemResult
 		res.Token = domain.Token{
 			ID: domain.NewID(), UserID: user.ID, Kind: domain.TokenHuman, Label: in.Label,
 			Hash: domain.HashTokenSecret(secret), CreatedAt: now, ExpiresAt: new(now.Add(ttl)),
+			IdleTimeout: in.IdleTimeout.Truncate(time.Second),
 		}
 		if err := s.d.Tokens.CreateToken(ctx, res.Token); err != nil {
 			return fmt.Errorf("create token: %w", err)

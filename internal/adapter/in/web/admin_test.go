@@ -4,8 +4,10 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/domain"
@@ -221,5 +223,78 @@ func TestAuditPage(t *testing.T) {
 	want(t, res, http.StatusOK)
 	if n := strings.Count(res.body, "<code>note.add</code>"); n != 30 {
 		t.Errorf("second page has %d events, want the remaining 30", n)
+	}
+}
+
+// Someone who can sign in but is in no project is shown to org admins,
+// who add them where they see them.
+func TestPeopleWaitingForAProject(t *testing.T) {
+	e := newEnv(t, false)
+	ctx := t.Context()
+	admin := e.signIn(e.admin)
+	res := e.do("GET", "/web/admin/people", admin, nil)
+	if strings.Contains(res.body, "Waiting for a project") {
+		t.Fatal("someone is listed as waiting though everyone has a project")
+	}
+	// As single sign-on does it: an account, and nothing else.
+	waiting, err := e.access.CreateUser(ctx, e.admin, access.CreateUserInput{Email: "sam@acme.test", Name: "Sam"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An org admin sees every project, and a disabled person cannot sign in: neither waits.
+	if _, err := e.access.CreateUser(ctx, e.admin, access.CreateUserInput{Email: "boss@acme.test", Name: "Boss", OrgAdmin: true}); err != nil {
+		t.Fatal(err)
+	}
+	gone, err := e.access.CreateUser(ctx, e.admin, access.CreateUserInput{Email: "gone@acme.test", Name: "Gone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.access.DisableUser(ctx, e.admin, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	want(t, e.do("GET", "/web/", admin, nil), http.StatusOK, "<strong>1</strong> person waits to be added to a project")
+	res = e.do("GET", "/web/admin/people", admin, nil)
+	want(t, res, http.StatusOK, "Waiting for a project", "/web/admin/people/"+waiting.ID.String()+"/member")
+	if strings.Contains(res.body, "/web/admin/people/"+gone.ID.String()+"/member") {
+		t.Error("a disabled person is listed as waiting")
+	}
+	// Others are not told, and cannot add anyone.
+	approver := e.signIn(e.approver)
+	if res := e.do("GET", "/web/", approver, nil); strings.Contains(res.body, "waits to be added") {
+		t.Error("someone who is not an org admin is told who waits")
+	}
+	member := "/web/admin/people/" + waiting.ID.String() + "/member"
+	want(t, e.do("POST", member, approver, url.Values{"project": {"core"}, "role": {"admin"}}), http.StatusForbidden)
+
+	want(t, e.do("POST", member, admin, url.Values{"project": {"core"}, "role": {"owner"}}), http.StatusBadRequest)
+	want(t, e.do("POST", member, admin, url.Values{"project": {"core"}, "role": {"reader"}}), http.StatusSeeOther)
+	res = e.do("GET", "/web/admin/people?done=member", admin, nil)
+	want(t, res, http.StatusOK, "Added to the project.")
+	if strings.Contains(res.body, "Waiting for a project") {
+		t.Error("the person still waits after being added")
+	}
+	members, err := e.access.ListMembers(ctx, e.admin, "core")
+	if err != nil || !slices.ContainsFunc(members, func(m domain.Membership) bool { return m.UserID == waiting.ID && m.Role == domain.RoleReader }) {
+		t.Errorf("members = %+v, %v", members, err)
+	}
+}
+
+// A session lasts as long as the hub is set up for, and carries its idle limit.
+func TestSessionLifetime(t *testing.T) {
+	e := newEnv(t, false)
+	session := e.auth(e.signIn(e.approver))
+	left := time.Until(*session.TokenExpiresAt)
+	if left < access.WebSessionTTL-time.Minute || left > access.WebSessionTTL {
+		t.Errorf("the session expires in %v, want %v", left, access.WebSessionTTL)
+	}
+	tokens, err := e.access.ListUserTokens(t.Context(), session, session.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tok := range tokens {
+		if idle := tok.IdleTimeout; (tok.ID == session.TokenID) != (idle == access.WebSessionIdle) {
+			t.Errorf("token %q has idle limit %v", tok.Label, idle)
+		}
 	}
 }

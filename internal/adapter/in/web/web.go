@@ -9,6 +9,7 @@
 package web
 
 import (
+	"cmp"
 	"embed"
 	"errors"
 	"html/template"
@@ -46,6 +47,10 @@ type Deps struct {
 	// PublicURL is the address people reach the hub at, shown where the
 	// page tells how to connect an agent. Empty means the request's own.
 	PublicURL string
+	// SessionTTL is how long a session lasts at most, and SessionIdle how
+	// long it may go unused. Zero means access.WebSessionTTL and
+	// access.WebSessionIdle; a negative SessionIdle means no idle limit.
+	SessionTTL, SessionIdle time.Duration
 	// SecureCookies marks the session cookie Secure even on a plain HTTP
 	// request, for a hub behind a proxy that ends HTTPS.
 	SecureCookies bool
@@ -58,9 +63,12 @@ type server struct {
 	notes     *note.Service
 	log       *slog.Logger
 	publicURL string
-	secure    bool
-	pages     map[string]*template.Template
-	sso       *ssoAttempts
+	// sessionTTL and sessionIdle bound a session; a zero sessionIdle
+	// means no idle limit.
+	sessionTTL, sessionIdle time.Duration
+	secure                  bool
+	pages                   map[string]*template.Template
+	sso                     *ssoAttempts
 }
 
 // NewHandler returns the web page, to be served at /web/.
@@ -68,6 +76,8 @@ func NewHandler(d Deps) http.Handler {
 	s := &server{access: d.Access, knowledge: d.Knowledge, assembly: d.Assembly, notes: d.Notes, log: d.Logger,
 		publicURL: d.PublicURL, secure: d.SecureCookies, pages: parsePages(),
 		sso: &ssoAttempts{m: map[string]pendingSSO{}}}
+	s.sessionTTL = cmp.Or(d.SessionTTL, access.WebSessionTTL)
+	s.sessionIdle = max(cmp.Or(d.SessionIdle, access.WebSessionIdle), 0)
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(staticFS, "static")
 	mux.Handle("GET /web/static/", http.StripPrefix("/web/static/", http.FileServerFS(static)))
@@ -212,7 +222,7 @@ func localPath(next string) string {
 
 // signIn starts a session for whoever holds a code, and sends them to next.
 func (s *server) signIn(w http.ResponseWriter, r *http.Request, code, next string) {
-	res, err := s.access.Login(r.Context(), access.LoginInput{Code: code, Label: "web session", TTL: access.WebSessionTTL})
+	res, err := s.access.Login(r.Context(), access.LoginInput{Code: code, Label: "web session", TTL: s.sessionTTL, IdleTimeout: s.sessionIdle})
 	if err != nil {
 		s.render(w, r, httpStatus(err), "signin", nil, signInData{Next: next, Error: s.message(r, err), SSO: s.access.SSOEnabled()})
 		return

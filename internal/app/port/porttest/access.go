@@ -221,9 +221,12 @@ func RunAccessStore(t *testing.T, newStore func(t *testing.T) AccessStore) {
 		must(t, s.CreateToken(ctx, scoped))
 		plain := domain.Token{
 			ID: domain.NewID(), UserID: f.user.ID, Kind: domain.TokenHuman, Label: "laptop",
-			Hash: domain.HashTokenSecret("two"), CreatedAt: baseTime,
+			Hash: domain.HashTokenSecret("two"), CreatedAt: baseTime, IdleTimeout: 36 * time.Hour,
 		}
 		must(t, s.CreateToken(ctx, plain))
+		session, err := s.TokenByHash(ctx, plain.Hash)
+		must(t, err)
+		equal(t, "idle timeout", session.IdleTimeout, 36*time.Hour)
 
 		got, err := s.TokenByHash(ctx, scoped.Hash)
 		must(t, err)
@@ -231,6 +234,7 @@ func RunAccessStore(t *testing.T, newStore func(t *testing.T) AccessStore) {
 		equal(t, "token kind", got.Kind, domain.TokenAgent)
 		equal(t, "token label", got.Label, "claude-code")
 		equal(t, "token hash", got.Hash, scoped.Hash)
+		equal(t, "idle timeout of a token without one", got.IdleTimeout, time.Duration(0))
 		if got.ProjectID == nil || *got.ProjectID != f.project.ID {
 			t.Errorf("project_id = %v, want %v", got.ProjectID, f.project.ID)
 		}

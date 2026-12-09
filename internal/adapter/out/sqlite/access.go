@@ -190,23 +190,25 @@ func (s *AccessStore) MembershipsByProject(ctx context.Context, projectID domain
 
 // --- tokens ---
 
-const tokenColumns = `id, user_id, kind, label, hash, project_id, created_at, expires_at, revoked_at, last_used_at`
+const tokenColumns = `id, user_id, kind, label, hash, project_id, created_at, expires_at, revoked_at, last_used_at, idle_seconds`
 
 func scanToken(row scanner) (domain.Token, error) {
 	var (
 		t    domain.Token
 		hash []byte
+		idle int64
 	)
 	err := row.Scan(idDest{&t.ID}, idDest{&t.UserID}, &t.Kind, &t.Label, &hash, nullIDDest{&t.ProjectID},
-		timeDest{&t.CreatedAt}, nullTimeDest{&t.ExpiresAt}, nullTimeDest{&t.RevokedAt}, nullTimeDest{&t.LastUsedAt})
+		timeDest{&t.CreatedAt}, nullTimeDest{&t.ExpiresAt}, nullTimeDest{&t.RevokedAt}, nullTimeDest{&t.LastUsedAt}, &idle)
+	t.IdleTimeout = time.Duration(idle) * time.Second
 	copy(t.Hash[:], hash)
 	return t, err
 }
 
 func (s *AccessStore) CreateToken(ctx context.Context, t domain.Token) error {
-	_, err := s.db.exec(ctx, `insert into tokens (`+tokenColumns+`) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err := s.db.exec(ctx, `insert into tokens (`+tokenColumns+`) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		idArg(t.ID), idArg(t.UserID), string(t.Kind), t.Label, t.Hash[:], nullIDArg(t.ProjectID),
-		timeArg(t.CreatedAt), nullTimeArg(t.ExpiresAt), nullTimeArg(t.RevokedAt), nullTimeArg(t.LastUsedAt))
+		timeArg(t.CreatedAt), nullTimeArg(t.ExpiresAt), nullTimeArg(t.RevokedAt), nullTimeArg(t.LastUsedAt), int64(t.IdleTimeout/time.Second))
 	return err
 }
 
