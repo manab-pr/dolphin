@@ -1,0 +1,61 @@
+{{define "title"}}dolphin: notes of {{.Page.Project.Name}}{{end}}
+{{define "content"}}
+{{with .Page}}
+<p class="crumbs"><a href="/web/">Knowledge</a> / <a href="/web/projects/{{.Project.Slug}}">{{.Project.Slug}}</a> / notes</p>
+<h1>{{.Project.Name}}</h1>
+{{template "projectnav" dict "Slug" .Project.Slug "At" "notes"}}
+<p class="lead">Notes are what people and agents noticed and shared at once. Nobody has checked them: agents see the active ones marked as unverified. One that proves right can become a document.</p>
+{{if .Done}}<p class="done">{{.Done}}</p>{{end}}
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+
+<form class="filters" method="get" action="/web/projects/{{.Project.Slug}}/notes">
+  <label>Show
+    <select name="status">
+      {{range .Statuses}}<option{{if eq . $.Page.Status}} selected{{end}}>{{.}}</option>{{end}}
+    </select>
+  </label>
+  <button type="submit">Show</button>
+</form>
+
+{{if .Rows}}
+<ul class="notes">
+  {{range .Rows}}
+  <li>
+    <p class="text">{{.Note.Text}}</p>
+    <p class="muted">
+      {{.Author}}{{if eq (print .Note.TokenKind) "agent"}} <span class="tag">through an agent</span>{{end}}, {{when .Note.CreatedAt}}
+      {{range .Note.Tags}}<span class="tag">{{.}}</span> {{end}}
+      {{if ne (print .Note.Status) "active"}}<span class="status {{.Note.Status}}">{{.Note.Status}}</span>{{end}}
+    </p>
+    {{if eq (print .Note.Status) "active"}}
+    <div class="actions">
+      <a href="/web/projects/{{$.Page.Project.Slug}}/propose?note={{.Note.ID}}">Make it a document</a>
+      <form method="post" action="/web/projects/{{$.Page.Project.Slug}}/notes/{{.Note.ID}}/dismiss">
+        <label class="hidden" for="reason-{{.Note.ID}}">Why dismiss it</label>
+        <input id="reason-{{.Note.ID}}" name="reason" placeholder="Why it is wrong or stale (optional)" maxlength="500">
+        <button class="link danger" type="submit">Dismiss</button>
+      </form>
+    </div>
+    {{end}}
+  </li>
+  {{end}}
+</ul>
+{{else}}
+<p class="muted">No {{if ne .Status "all"}}{{.Status}} {{end}}notes.</p>
+{{end}}
+
+<h2>Add a note</h2>
+<form class="stack wide" method="post" action="/web/projects/{{.Project.Slug}}/notes">
+  <div>
+    <label for="text">One clear fact that others should know</label>
+    <textarea id="text" name="text" rows="4" required>{{.Text}}</textarea>
+    <p class="hint">Never a password, key or personal data: every agent in the project reads this.</p>
+  </div>
+  <div>
+    <label for="tags">Tags (optional)</label>
+    <input id="tags" name="tags" value="{{.Tags}}" placeholder="deploy, postgres">
+  </div>
+  <button type="submit">Add note</button>
+</form>
+{{end}}
+{{end}}

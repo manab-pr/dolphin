@@ -1,0 +1,56 @@
+{{define "title"}}dolphin: propose{{end}}
+{{define "content"}}
+{{with .Page}}
+<p class="crumbs"><a href="/web/">Knowledge</a> / <a href="/web/projects/{{.Project.Slug}}">{{.Project.Slug}}</a> / {{if .Editing}}<a href="/web/projects/{{.Project.Slug}}/docs/{{.Editing.Path}}">{{.Editing.Path}}</a> / change{{else}}new document{{end}}</p>
+<h1>{{if .Editing}}Propose a change to {{.Editing.Title}}{{else}}Propose a document{{end}}</h1>
+{{if not .Editing}}{{template "projectnav" dict "Slug" .Project.Slug "At" "propose"}}{{end}}
+<p class="lead">Nothing changes until an approver of this project approves it.</p>
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+{{with .FromNote}}<p class="muted">From a note. When the proposal is approved, the note is marked as promoted.</p>{{end}}
+
+<form class="stack wide" method="post" action="/web/projects/{{.Project.Slug}}/propose">
+  {{with .Editing}}<input type="hidden" name="doc" value="{{.Path}}">{{end}}
+  {{with .FromNote}}<input type="hidden" name="note" value="{{.ID}}">{{end}}
+  <input type="hidden" name="version" value="{{.Version}}">
+  <div class="row">
+    <div>
+      <label for="title">Title</label>
+      <input id="title" name="title" value="{{.Title}}" required>
+    </div>
+    <div>
+      <label for="type">Kind of document</label>
+      <select id="type" name="type">
+        {{range .Types}}<option{{if eq (print .) $.Page.Type}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+    </div>
+  </div>
+  {{if not .Editing}}
+  <div>
+    <label for="path">Path</label>
+    <input id="path" name="path" value="{{.Path}}" placeholder="conventions/error-handling.md" required>
+    <p class="hint">Where it lives in the project: lower-case folders and a file name ending in <code>.md</code>.</p>
+  </div>
+  {{end}}
+  <div>
+    <label for="body">Text</label>
+    <textarea id="body" name="body" rows="18" class="mono" required>{{.Body}}</textarea>
+    <p class="hint">Markdown. Start sections with <code>## Heading</code>; agents are given the sections that fit their task.</p>
+  </div>
+  <div class="row">
+    <div>
+      <label for="tags">Tags (optional)</label>
+      <input id="tags" name="tags" value="{{.Tags}}" placeholder="deploy, postgres">
+    </div>
+    <div>
+      <label class="check"><input type="checkbox" name="pinned" value="1"{{if .Pinned}} checked{{end}}> Pinned: give it to every agent at the start of a task</label>
+    </div>
+  </div>
+  <div>
+    <label for="rationale">Why</label>
+    <textarea id="rationale" name="rationale" rows="3" required>{{.Rationale}}</textarea>
+    <p class="hint">The approver reads this first.</p>
+  </div>
+  <button type="submit">Propose</button>
+</form>
+{{end}}
+{{end}}

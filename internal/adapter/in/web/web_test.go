@@ -18,6 +18,7 @@ import (
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/assembly"
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
+	"github.com/manab-pr/dolphin/internal/app/note"
 	"github.com/manab-pr/dolphin/internal/app/port"
 	"github.com/manab-pr/dolphin/internal/domain"
 )
@@ -32,6 +33,7 @@ type env struct {
 	server    *httptest.Server
 	access    *access.Service
 	knowledge *knowledge.Service
+	notes     *note.Service
 	// approver is a human approver in "core"; dev is a contributor using
 	// an agent token; reader only reads "core".
 	approver, dev, reader domain.Principal
@@ -60,7 +62,8 @@ func newEnvWith(t *testing.T, secure bool, idp port.IdentityProvider, policy acc
 		Proposals: store, Notes: store, Locker: locallock.New(), Clock: clock{}, Logger: slog.New(slog.DiscardHandler),
 	})
 	search := assembly.NewService(assembly.Deps{Access: acc, Index: store, Notes: store, Users: store})
-	e := &env{t: t, access: acc, knowledge: kn, sso: idp}
+	notes := note.NewService(note.Deps{Tx: store, Access: acc, Notes: store, Clock: clock{}})
+	e := &env{t: t, access: acc, knowledge: kn, notes: notes, sso: idp}
 	res, err := acc.Bootstrap(ctx, access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "root@acme.test", Name: "Root"})
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +92,7 @@ func newEnvWith(t *testing.T, secure bool, idp port.IdentityProvider, policy acc
 	e.dev = member("dev@acme.test", `Dev "Quotes" & Co`, domain.TokenAgent, domain.RoleContributor)
 	e.reader = member("rita@acme.test", "Rita", domain.TokenHuman, domain.RoleReader)
 	e.server = httptest.NewServer(web.NewHandler(web.Deps{
-		Access: acc, Knowledge: kn, Assembly: search, Logger: slog.New(slog.DiscardHandler), SecureCookies: secure,
+		Access: acc, Knowledge: kn, Assembly: search, Notes: notes, Logger: slog.New(slog.DiscardHandler), SecureCookies: secure,
 		PublicURL: "https://hub.acme.test/",
 	}))
 	t.Cleanup(e.server.Close)

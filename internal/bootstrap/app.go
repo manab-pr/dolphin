@@ -301,7 +301,7 @@ func (a *App) Handler() http.Handler {
 		Access: a.Access, Knowledge: a.Knowledge, Notes: a.Notes, Assembly: a.Assembly, Logger: a.log, Version: Version,
 	})
 	page := webadapter.NewHandler(webadapter.Deps{
-		Access: a.Access, Knowledge: a.Knowledge, Assembly: a.Assembly, Logger: a.log, PublicURL: a.cfg.PublicURL,
+		Access: a.Access, Knowledge: a.Knowledge, Assembly: a.Assembly, Notes: a.Notes, Logger: a.log, PublicURL: a.cfg.PublicURL,
 		SecureCookies: strings.HasPrefix(a.cfg.PublicURL, "https://"),
 	})
 	return rest.NewHandler(rest.Deps{

@@ -23,6 +23,7 @@ import (
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/app/assembly"
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
+	"github.com/manab-pr/dolphin/internal/app/note"
 	"github.com/manab-pr/dolphin/internal/domain"
 	"github.com/manab-pr/dolphin/internal/errmsg"
 )
@@ -39,7 +40,9 @@ type Deps struct {
 	Knowledge *knowledge.Service
 	// Assembly searches the knowledge. Without it the page has no search.
 	Assembly *assembly.Service
-	Logger   *slog.Logger
+	// Notes lists, adds and dismisses notes.
+	Notes  *note.Service
+	Logger *slog.Logger
 	// PublicURL is the address people reach the hub at, shown where the
 	// page tells how to connect an agent. Empty means the request's own.
 	PublicURL string
@@ -52,6 +55,7 @@ type server struct {
 	access    *access.Service
 	knowledge *knowledge.Service
 	assembly  *assembly.Service
+	notes     *note.Service
 	log       *slog.Logger
 	publicURL string
 	secure    bool
@@ -61,7 +65,7 @@ type server struct {
 
 // NewHandler returns the web page, to be served at /web/.
 func NewHandler(d Deps) http.Handler {
-	s := &server{access: d.Access, knowledge: d.Knowledge, assembly: d.Assembly, log: d.Logger,
+	s := &server{access: d.Access, knowledge: d.Knowledge, assembly: d.Assembly, notes: d.Notes, log: d.Logger,
 		publicURL: d.PublicURL, secure: d.SecureCookies, pages: parsePages(),
 		sso: &ssoAttempts{m: map[string]pendingSSO{}}}
 	mux := http.NewServeMux()
@@ -70,6 +74,11 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /web/{$}", s.signedIn(s.handleHome))
 	mux.HandleFunc("GET /web/projects/{project}", s.signedIn(s.handleProject))
 	mux.HandleFunc("GET /web/projects/{project}/docs/{path...}", s.signedIn(s.handleDocument))
+	mux.HandleFunc("GET /web/projects/{project}/notes", s.signedIn(s.handleNotes))
+	mux.HandleFunc("POST /web/projects/{project}/notes", s.signedIn(s.handleAddNote))
+	mux.HandleFunc("POST /web/projects/{project}/notes/{id}/dismiss", s.signedIn(s.handleDismissNote))
+	mux.HandleFunc("GET /web/projects/{project}/propose", s.signedIn(s.handleProposePage))
+	mux.HandleFunc("POST /web/projects/{project}/propose", s.signedIn(s.handlePropose))
 	mux.HandleFunc("GET /web/tokens", s.signedIn(s.handleTokens))
 	mux.HandleFunc("POST /web/tokens", s.signedIn(s.handleCreateToken))
 	mux.HandleFunc("POST /web/tokens/{id}/revoke", s.signedIn(s.handleRevokeToken))
@@ -88,8 +97,12 @@ func NewHandler(d Deps) http.Handler {
 }
 
 // maxFormBytes bounds a form: a code, or a note or reason, whose own limit
-// is far smaller.
-const maxFormBytes = 64 << 10
+// is far smaller. maxDocumentFormBytes bounds the form that holds a whole
+// document, whose text is sent with every byte outside ASCII as three.
+const (
+	maxFormBytes         = 64 << 10
+	maxDocumentFormBytes = 3*domain.MaxDocBodyLen + maxFormBytes
+)
 
 // withHeaders sets the security headers of every response and bounds the
 // request body.
@@ -108,7 +121,11 @@ func (s *server) withHeaders(next http.Handler) http.Handler {
 		if !strings.HasPrefix(r.URL.Path, "/web/static/") {
 			h.Set("Cache-Control", "no-store")
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+		limit := int64(maxFormBytes)
+		if strings.HasSuffix(r.URL.Path, "/propose") {
+			limit = maxDocumentFormBytes
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }
@@ -204,7 +221,7 @@ type layoutData struct {
 
 // sections says which part of the navigation each page belongs to.
 var sections = map[string]string{
-	"home": "home", "project": "home", "document": "home",
+	"home": "home", "project": "home", "document": "home", "notes": "home", "propose": "home",
 	"proposals": "proposals", "proposal": "proposals", "tokens": "tokens",
 }
 
@@ -224,12 +241,20 @@ func parsePages() map[string]*template.Template {
 			}
 			return t.UTC().Format("2006-01-02")
 		},
+		// dict builds the argument of a shared template.
+		"dict": func(pairs ...string) map[string]string {
+			m := map[string]string{}
+			for i := 0; i+1 < len(pairs); i += 2 {
+				m[pairs[i]] = pairs[i+1]
+			}
+			return m
+		},
 		"dayt": func(t time.Time) string { return t.UTC().Format("2006-01-02") },
 		// level keeps a document's headings below the page's own.
 		"level": func(n int) int { return min(n+1, 4) },
 	}
 	pages := map[string]*template.Template{}
-	for _, name := range []string{"signin", "home", "project", "document", "proposals", "proposal", "tokens", "error", "ssocli"} {
+	for _, name := range []string{"signin", "home", "project", "document", "notes", "propose", "proposals", "proposal", "tokens", "error", "ssocli"} {
 		pages[name] = template.Must(template.New("layout.html").Funcs(funcs).
 			ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
