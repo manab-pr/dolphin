@@ -59,6 +59,9 @@ type Config struct {
 	// WebSessionIdleHours how long it may go unused; 0 there means no
 	// idle limit.
 	WebSessionHours, WebSessionIdleHours int
+	// AllowSecrets turns off the refusal of notes and proposals that look
+	// as if they hold a credential.
+	AllowSecrets bool
 	// AuditRetentionDays, when set, is how long audit events are kept.
 	// Zero keeps them for good.
 	AuditRetentionDays int
@@ -429,6 +432,13 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf(errmsg.WebSessionIdleHoursInvalid, maxWebSessionHours, raw)
 		}
 		cfg.WebSessionIdleHours = v
+	}
+	switch raw := strings.ToLower(strings.TrimSpace(getenv("DOLPHIN_SECRET_SCAN"))); raw {
+	case "", "refuse":
+	case "off":
+		cfg.AllowSecrets = true
+	default:
+		return Config{}, fmt.Errorf(errmsg.SecretScanInvalid, raw)
 	}
 	if raw := strings.TrimSpace(getenv("DOLPHIN_AUDIT_RETENTION_DAYS")); raw != "" {
 		v, err := strconv.Atoi(raw)

@@ -56,6 +56,7 @@ services:
       DOLPHIN_WEB_SESSION_IDLE_HOURS: ${DOLPHIN_WEB_SESSION_IDLE_HOURS:-}
       # How long audit events are kept, in days; empty or 0 keeps them for good.
       DOLPHIN_AUDIT_RETENTION_DAYS: ${DOLPHIN_AUDIT_RETENTION_DAYS:-}
+      DOLPHIN_SECRET_SCAN: ${DOLPHIN_SECRET_SCAN:-}
       # The address people reach the hub at; notices link to its web page.
       DOLPHIN_PUBLIC_URL: ${DOLPHIN_PUBLIC_URL:-}
       # Find knowledge and notes by meaning with an OpenAI-compatible
