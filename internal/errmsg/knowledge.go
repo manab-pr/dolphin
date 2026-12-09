@@ -2,6 +2,8 @@ package errmsg
 
 // Knowledge: documents and proposals.
 const (
+	// ReportDays: the maximum.
+	ReportDays          = "days must be between 1 and %d"
 	DocumentRefRequired = "give either a document id or a path"
 	// DocumentNotFound: the document id or path, the project slug.
 	DocumentNotFound = "document %s in project %q"

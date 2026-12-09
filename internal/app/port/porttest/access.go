@@ -456,6 +456,30 @@ func RunAccessStore(t *testing.T, newStore func(t *testing.T) AccessStore) {
 		n, err = s.DeleteBefore(ctx, baseTime)
 		must(t, err)
 		equal(t, "events removed at the cutoff itself", n, 0)
+
+		// Filters.
+		late := event(f.org, "third")
+		late.OccurredAt = baseTime.Add(time.Hour)
+		late.ProjectID = &f.project.ID
+		must(t, s.Record(ctx, late))
+		for name, c := range map[string]struct {
+			filter domain.AuditFilter
+			want   int
+		}{
+			"of a project":         {domain.AuditFilter{ProjectID: &f.project.ID}, 2},
+			"of another project":   {domain.AuditFilter{ProjectID: &other.project.ID}, 0},
+			"with an action":       {domain.AuditFilter{Actions: []string{"third"}}, 2},
+			"with one of actions":  {domain.AuditFilter{Actions: []string{"first", "second", "thir"}}, 2},
+			"since":                {domain.AuditFilter{Since: new(baseTime.Add(time.Minute))}, 1},
+			"since the first":      {domain.AuditFilter{Since: new(baseTime)}, 4},
+			"all three together":   {domain.AuditFilter{ProjectID: &f.project.ID, Actions: []string{"third"}, Since: new(baseTime.Add(time.Minute))}, 1},
+			"no actions means any": {domain.AuditFilter{Actions: []string{}}, 4},
+		} {
+			c.filter.Limit = 10
+			got, err := s.List(ctx, f.org.ID, c.filter)
+			must(t, err)
+			equal(t, "events "+name, len(got), c.want)
+		}
 	})
 
 	t.Run("transactions", func(t *testing.T) {

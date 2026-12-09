@@ -101,7 +101,8 @@ func (s *Service) Search(ctx context.Context, p domain.Principal, projectSlug, q
 		}
 	}
 	err = s.d.Access.Record(ctx, p, "knowledge.search", &project.ID, "project", project.Slug,
-		map[string]string{"query": truncate(query, 200), "revision": res.Revision})
+		map[string]string{"query": truncate(query, 200), "revision": res.Revision,
+			"results": fmt.Sprint(len(res.Sections)), DetailDocs: deliveredDocs(nil, res.Sections)})
 	if err != nil {
 		return SearchResult{}, err
 	}
@@ -257,6 +258,7 @@ func (s *Service) Context(ctx context.Context, p domain.Principal, in ContextInp
 	err = s.d.Access.Record(ctx, p, "context.get", &project.ID, "project", project.Slug, map[string]string{
 		"task": truncate(task, 200), "revision": b.Revision,
 		"documents": fmt.Sprint(len(b.Pinned)), "sections": fmt.Sprint(len(b.Sections)), "notes": fmt.Sprint(len(b.Notes)),
+		DetailDocs: deliveredDocs(b.Pinned, b.Sections),
 	})
 	if err != nil {
 		return Bundle{}, err
@@ -428,3 +430,27 @@ func truncate(s string, n int) string {
 }
 
 func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
+
+// DetailDocs is the audit detail that lists the documents a search or a
+// context bundle gave the caller, as IDs separated by spaces. The usage
+// report counts them as read.
+const DetailDocs = "docs"
+
+// maxDeliveredDocs bounds that list.
+const maxDeliveredDocs = 60
+
+func deliveredDocs(pinned []domain.Document, sections []port.ChunkHit) string {
+	var ids []string
+	add := func(id domain.ID) {
+		if s := id.String(); len(ids) < maxDeliveredDocs && !slices.Contains(ids, s) {
+			ids = append(ids, s)
+		}
+	}
+	for _, d := range pinned {
+		add(d.ID)
+	}
+	for _, h := range sections {
+		add(h.Document.ID)
+	}
+	return strings.Join(ids, " ")
+}

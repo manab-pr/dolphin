@@ -141,6 +141,21 @@ dolphin reject <proposal-id> [flags]
 |---|---|---|---|
 | `--reason` | string |  | why it is rejected; the proposer reads it |
 
+### dolphin report
+
+Show how a project's knowledge was used: the documents nobody and no agent read in the last --days, the documents not changed for --unchanged days, and the searches that found nothing, which is what agents look for and the project does not have.
+
+A document counts as read when it was opened, came in a context bundle, or was a search result. The report is made from the hub's audit log, so it reaches back only as far as that is kept. For approvers: it shows what people and their agents searched for.
+
+```sh
+dolphin report [flags]
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--days` | int |  | how far back to look, up to 365 (default 30) |
+| `--unchanged` | int | `180` | list documents not changed for this many days |
+
 ### dolphin review
 
 Show a proposal and its diff.

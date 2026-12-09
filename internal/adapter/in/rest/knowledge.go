@@ -279,3 +279,29 @@ func idParam(raw string) (*domain.ID, error) {
 	}
 	return &id, nil
 }
+
+func (s *server) handleUsage(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
+	days, err := intParam(r.URL.Query().Get("days"), "days")
+	if err != nil {
+		return err
+	}
+	rep, err := s.knowledge.Usage(r.Context(), p, r.PathValue("project"), days)
+	if err != nil {
+		return err
+	}
+	out := dto.UsageReport{
+		Days: rep.Days, Since: rep.Since, Searches: rep.Searches, Contexts: rep.Contexts, Truncated: rep.Truncated,
+		Documents: make([]dto.DocumentUsage, 0, len(rep.Documents)), Misses: make([]dto.SearchMiss, 0, len(rep.Misses)),
+	}
+	for _, d := range rep.Documents {
+		out.Documents = append(out.Documents, dto.DocumentUsage{
+			Document: toDocument(d.Document), Reads: d.Reads, AgentReads: d.AgentReads,
+			LastReadAt: d.LastReadAt, LastChangedAt: d.LastChangedAt,
+		})
+	}
+	for _, m := range rep.Misses {
+		out.Misses = append(out.Misses, dto.SearchMiss{Query: m.Query, Count: m.Count, LastAt: m.LastAt})
+	}
+	s.writeJSON(w, http.StatusOK, out)
+	return nil
+}

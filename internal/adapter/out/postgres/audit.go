@@ -42,13 +42,21 @@ func (a *AuditLog) DeleteBefore(ctx context.Context, cutoff time.Time) (int, err
 }
 
 func (a *AuditLog) List(ctx context.Context, orgID domain.ID, filter domain.AuditFilter) ([]domain.AuditEvent, error) {
+	// A nil slice is sent as null, which means any action.
+	var actions []string
+	if len(filter.Actions) > 0 {
+		actions = filter.Actions
+	}
 	return queryAll(ctx, a.db, scanAuditEvent,
 		`select `+auditColumns+`
 		   from audit_log
 		  where org_id = $1 and ($2::uuid is null or id < $2)
+		    and ($4::uuid is null or project_id = $4)
+		    and ($5::text[] is null or action = any($5))
+		    and ($6::timestamptz is null or occurred_at >= $6)
 		  order by id desc
 		  limit $3`,
-		orgID, filter.Before, filter.Limit)
+		orgID, filter.Before, filter.Limit, filter.ProjectID, actions, filter.Since)
 }
 
 func scanAuditEvent(row pgx.CollectableRow) (domain.AuditEvent, error) {

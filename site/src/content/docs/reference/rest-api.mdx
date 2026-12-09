@@ -185,6 +185,7 @@ A **Note** is `{"id", "text", "tags", "status", "author_id", "author", "via", "l
 
 | Endpoint | Role | Does |
 |---|---|---|
+| `GET /v1/projects/{project}/usage` | approver | How the documents were used in the last `days` (30 by default, up to 365): reads per document, and searches that found nothing |
 | `GET /v1/projects/{project}/proposals` | reader | Proposals; `status`, `limit` and `before` |
 | `POST /v1/projects/{project}/proposals` | contributor | Propose a change; `201` |
 | `GET /v1/proposals/{proposal}` | reader | One proposal, with the people and the diff |

@@ -34,6 +34,21 @@ dolphin web <proposal-id>    # one proposal
 </TabItem>
 </Tabs>
 
+## What is not read, and what is missing
+
+```sh
+dolphin report -p backend
+dolphin report -p backend --days 90 --unchanged 365
+```
+
+For approvers. It shows three things:
+
+- **Not read.** Documents nobody and no agent was given in the last `--days` (30 by default). A document counts as read when it was opened, came in a context bundle, or was a search result. One that is never read is out of date, badly titled, or not needed.
+- **Not changed.** Documents with no approved change for `--unchanged` days (180 by default), with how often they are read. Old and often read is the one to check first.
+- **Searches that found nothing.** What people and agents looked for and the project does not have, with how often. These are the documents to write next.
+
+The report is made from the hub's [audit log](../../reference/audit/). It reaches back only as far as the log is kept (`DOLPHIN_AUDIT_RETENTION_DAYS`), reads the 50,000 most recent events, and counts documents given in context bundles and searches only from the version that added this report on. Search texts are in the audit log as before; the report shows them to a project's approvers, where the log itself is for org admins.
+
 ## Rules
 
 - **You cannot approve your own proposal** unless the project allows it (for a single maintainer). That includes proposals your own agents made. Another approver must review it.
