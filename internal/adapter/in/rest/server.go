@@ -70,6 +70,7 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("POST /v1/users/{user}/enable", s.authed(s.handleEnableUser))
 	mux.HandleFunc("GET /v1/projects", s.authed(s.handleListProjects))
 	mux.HandleFunc("POST /v1/projects", s.authed(s.handleCreateProject))
+	mux.HandleFunc("DELETE /v1/projects/{project}", s.authed(s.handleDeleteProject))
 	mux.HandleFunc("GET /v1/projects/{project}/members", s.authed(s.handleListMembers))
 	mux.HandleFunc("PUT /v1/projects/{project}/members/{user}", s.authed(s.handleSetMember))
 	mux.HandleFunc("DELETE /v1/projects/{project}/members/{user}", s.authed(s.handleRemoveMember))

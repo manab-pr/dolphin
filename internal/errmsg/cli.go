@@ -58,6 +58,15 @@ const (
 	WebNeedsHub     = "the web page is served by a team hub; in local mode, use dolphin proposals and dolphin review"
 )
 
+// dolphin project delete.
+const (
+	ProjectDeleteNeedsHub = "local mode has one project, which cannot be deleted; remove ~/.dolphin to start over"
+	// ProjectDeleteConfirm: the slug, the slug.
+	ProjectDeleteConfirm = "deleting %q cannot be undone; run it in a terminal to confirm, or pass --confirm %s"
+	// ProjectDeleteMismatch: the slug.
+	ProjectDeleteMismatch = "that is not %q; nothing was deleted"
+)
+
 // dolphin embeddings.
 const (
 	EmbeddingsLocalOnly = "a team hub's embeddings are set on the server, with DOLPHIN_EMBEDDINGS_MODEL and related variables; see https://manab-pr.github.io/dolphin/guides/embeddings/"

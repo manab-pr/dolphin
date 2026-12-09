@@ -241,6 +241,22 @@ func (s *Store) ProjectBySlug(_ context.Context, orgID domain.ID, slug string) (
 	return domain.Project{}, domain.ErrNotFound
 }
 
+func (s *Store) DeleteProject(_ context.Context, id domain.ID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.st.projects[id]; !ok {
+		return domain.ErrNotFound
+	}
+	maps.DeleteFunc(s.st.memberships, func(k membershipKey, _ domain.Membership) bool { return k.projectID == id })
+	maps.DeleteFunc(s.st.tokens, func(_ domain.ID, t domain.Token) bool { return t.ProjectID != nil && *t.ProjectID == id })
+	maps.DeleteFunc(s.st.invites, func(_ domain.ID, i domain.Invite) bool { return i.ProjectID != nil && *i.ProjectID == id })
+	maps.DeleteFunc(s.st.proposals, func(_ domain.ID, p domain.Proposal) bool { return p.ProjectID == id })
+	maps.DeleteFunc(s.st.notes, func(_ domain.ID, n domain.Note) bool { return n.ProjectID == id })
+	maps.DeleteFunc(s.st.documents, func(_ domain.ID, d indexedDoc) bool { return d.projectID == id })
+	delete(s.st.projects, id)
+	return nil
+}
+
 func (s *Store) ProjectsByOrg(_ context.Context, orgID domain.ID) ([]domain.Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

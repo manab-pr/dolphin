@@ -68,6 +68,16 @@ func (s *server) handleCreateProject(w http.ResponseWriter, r *http.Request, p d
 	return nil
 }
 
+// handleDeleteProject deletes a project and everything in it.
+func (s *server) handleDeleteProject(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
+	deleted, err := s.knowledge.DeleteProject(r.Context(), p, r.PathValue("project"))
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, dto.DeletedProject{Project: toProject(deleted.Project), Documents: deleted.Documents})
+	return nil
+}
+
 func (s *server) handleListMembers(w http.ResponseWriter, r *http.Request, p domain.Principal) error {
 	members, err := s.access.ListMembers(r.Context(), p, r.PathValue("project"))
 	if err != nil {

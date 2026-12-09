@@ -94,6 +94,7 @@ A **User** is `{"id", "email", "name", "org_admin", "created_at", "disabled_at"}
 |---|---|---|
 | `GET /v1/projects` | anyone | Projects you can use |
 | `POST /v1/projects` | org admin | Create one: `{"slug", "name", "allow_self_approval"}`; `201` |
+| `DELETE /v1/projects/{project}` | org admin | Delete it and everything in it: `{"project", "documents"}`, how many approved documents it had |
 | `GET /v1/projects/{project}/members` | reader | `[{"user_id", "role", "created_at"}]` |
 | `PUT /v1/projects/{project}/members/{user}` | project admin | Set a role: `{"role": "approver"}` |
 | `DELETE /v1/projects/{project}/members/{user}` | project admin | Remove from the project; `204` |

@@ -287,6 +287,116 @@ func RunRecordStore(t *testing.T, newStore func(t *testing.T) RecordStore) {
 		}
 	})
 
+	t.Run("delete project", func(t *testing.T) {
+		s, ctx := newStore(t), t.Context()
+		f := seed(t, s, "acme")
+		web := domain.Project{ID: domain.NewID(), OrgID: f.org.ID, Slug: "web", Name: "Web", CreatedAt: baseTime}
+		must(t, s.CreateProject(ctx, web))
+
+		// Everything that belongs to a project, for core and for web.
+		type owned struct {
+			token    domain.Token
+			invite   domain.Invite
+			note     domain.Note
+			proposal domain.Proposal
+			doc      port.IndexedDocument
+		}
+		fill := func(project domain.Project, word string) owned {
+			o := owned{
+				token: domain.Token{
+					ID: domain.NewID(), UserID: f.user.ID, Kind: domain.TokenAgent, Label: word,
+					Hash: domain.HashTokenSecret("token-" + word), ProjectID: &project.ID, CreatedAt: baseTime,
+				},
+				invite: domain.Invite{
+					ID: domain.NewID(), OrgID: f.org.ID, Email: word + "@acme.test", Name: word,
+					ProjectID: &project.ID, Role: domain.RoleReader, Hash: domain.HashTokenSecret("invite-" + word),
+					CreatedBy: f.user.ID, CreatedAt: baseTime, ExpiresAt: baseTime.Add(time.Hour),
+				},
+				note: domain.Note{
+					ID: domain.NewID(), OrgID: f.org.ID, ProjectID: project.ID, AuthorID: f.user.ID, TokenID: domain.NewID(),
+					TokenKind: domain.TokenAgent, Text: "note about " + word, Status: domain.NoteActive, CreatedAt: baseTime,
+				},
+				doc: indexed(project, word+".md", word, domain.DocReference, nil, false, domain.Chunk{Text: "section about " + word}),
+			}
+			o.proposal = domain.Proposal{
+				ID: domain.NewID(), OrgID: f.org.ID, ProjectID: project.ID, Kind: domain.ProposeCreate,
+				Document:     domain.Document{ID: domain.NewID(), Path: "p.md", Title: "P", Type: domain.DocReference, Body: "b"},
+				SourceNoteID: &o.note.ID, ProposedBy: f.user.ID, ProposedTokenID: domain.NewID(),
+				ProposedTokenKind: domain.TokenAgent, CreatedAt: baseTime, Status: domain.ProposalPending,
+			}
+			must(t, s.UpsertMembership(ctx, domain.Membership{ProjectID: project.ID, UserID: f.user.ID, Role: domain.RoleAdmin, CreatedAt: baseTime}))
+			must(t, s.CreateToken(ctx, o.token))
+			must(t, s.CreateInvite(ctx, o.invite))
+			must(t, s.CreateNote(ctx, o.note))
+			must(t, s.CreateProposal(ctx, o.proposal))
+			return o
+		}
+		core, kept := fill(f.project, "alpha"), fill(web, "beta")
+		must(t, s.ReplaceDocuments(ctx, f.org.ID, "r1", []port.IndexedDocument{core.doc, kept.doc}))
+		orgToken := domain.Token{
+			ID: domain.NewID(), UserID: f.user.ID, Kind: domain.TokenHuman, Label: "laptop",
+			Hash: domain.HashTokenSecret("org-wide"), CreatedAt: baseTime,
+		}
+		must(t, s.CreateToken(ctx, orgToken))
+		event := domain.AuditEvent{
+			ID: domain.NewID(), OccurredAt: baseTime, OrgID: f.org.ID, ActorUserID: f.user.ID,
+			TokenKind: domain.TokenHuman, Action: "project.create", Outcome: domain.AuditOK, ProjectID: &f.project.ID,
+			TargetType: "project", TargetID: "core",
+		}
+		must(t, s.Record(ctx, event))
+
+		must(t, s.DeleteProject(ctx, f.project.ID))
+
+		_, err := s.ProjectByID(ctx, f.project.ID)
+		wantErr(t, err, domain.ErrNotFound)
+		_, err = s.Membership(ctx, f.project.ID, f.user.ID)
+		wantErr(t, err, domain.ErrNotFound)
+		_, err = s.TokenByHash(ctx, core.token.Hash)
+		wantErr(t, err, domain.ErrNotFound)
+		_, err = s.InviteByHash(ctx, core.invite.Hash)
+		wantErr(t, err, domain.ErrNotFound)
+		_, err = s.ProposalByID(ctx, core.proposal.ID)
+		wantErr(t, err, domain.ErrNotFound)
+		_, err = s.NoteByID(ctx, core.note.ID)
+		wantErr(t, err, domain.ErrNotFound)
+		_, err = s.DocumentByID(ctx, f.project.ID, core.doc.Document.ID)
+		wantErr(t, err, domain.ErrNotFound)
+		hits, err := s.SearchChunks(ctx, f.project.ID, "alpha", 10)
+		must(t, err)
+		equal(t, "sections of the deleted project", len(hits), 0)
+		notes, err := s.SearchNotes(ctx, f.project.ID, "alpha", 10)
+		must(t, err)
+		equal(t, "notes of the deleted project", len(notes), 0)
+
+		// The other project, org-wide tokens and the audit log stay.
+		_, err = s.ProjectByID(ctx, web.ID)
+		must(t, err)
+		_, err = s.Membership(ctx, web.ID, f.user.ID)
+		must(t, err)
+		_, err = s.TokenByHash(ctx, kept.token.Hash)
+		must(t, err)
+		_, err = s.TokenByHash(ctx, orgToken.Hash)
+		must(t, err)
+		_, err = s.InviteByHash(ctx, kept.invite.Hash)
+		must(t, err)
+		_, err = s.ProposalByID(ctx, kept.proposal.ID)
+		must(t, err)
+		_, err = s.NoteByID(ctx, kept.note.ID)
+		must(t, err)
+		_, err = s.DocumentByID(ctx, web.ID, kept.doc.Document.ID)
+		must(t, err)
+		hits, err = s.SearchChunks(ctx, web.ID, "beta", 10)
+		must(t, err)
+		equal(t, "sections of the other project", len(hits), 1)
+		events, err := s.List(ctx, f.org.ID, domain.AuditFilter{Limit: 10})
+		must(t, err)
+		if !slices.ContainsFunc(events, func(e domain.AuditEvent) bool { return e.ID == event.ID }) {
+			t.Error("the deleted project's audit event is gone")
+		}
+
+		wantErr(t, s.DeleteProject(ctx, f.project.ID), domain.ErrNotFound)
+	})
+
 	runVectorIndex(t, newStore)
 
 	t.Run("transactions", func(t *testing.T) {
