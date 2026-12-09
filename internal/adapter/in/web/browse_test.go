@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/manab-pr/dolphin/internal/app/access"
+	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/domain"
 )
 
@@ -151,3 +152,9 @@ func TestMyAgents(t *testing.T) {
 		t.Error("another person's tokens are listed")
 	}
 }
+
+func issueFor(user domain.ID) access.IssueTokenInput {
+	return access.IssueTokenInput{UserID: user, Kind: domain.TokenHuman, Label: "laptop"}
+}
+
+func docRef(path string) knowledge.DocumentRef { return knowledge.DocumentRef{Path: path} }

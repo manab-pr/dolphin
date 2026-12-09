@@ -1,0 +1,256 @@
+package web
+
+import (
+	"cmp"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/manab-pr/dolphin/internal/app/knowledge"
+	"github.com/manab-pr/dolphin/internal/domain"
+	"github.com/manab-pr/dolphin/internal/errmsg"
+)
+
+// --- notes ---
+
+type noteRow struct {
+	Note   domain.Note
+	Author string
+	// Mine marks a note the person wrote, which they may dismiss.
+	Mine bool
+}
+
+type notesData struct {
+	Project  domain.Project
+	Status   string
+	Statuses []string
+	Rows     []noteRow
+	Error    string
+	Done     string
+	// Text and Tags are what was typed, to show again after an error.
+	Text, Tags string
+}
+
+// maxNotesListed bounds the notes on the page.
+const maxNotesListed = 100
+
+func (s *server) handleNotes(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	done := ""
+	switch r.URL.Query().Get("done") {
+	case "add":
+		done = "Added. Agents in this project now see it, marked as unverified."
+	case "dismiss":
+		done = "Dismissed. Agents no longer see it."
+	}
+	s.showNotes(w, r, p, http.StatusOK, notesData{Done: done})
+}
+
+// showNotes renders a project's notes, with data's message or error.
+func (s *server) showNotes(w http.ResponseWriter, r *http.Request, p domain.Principal, status int, data notesData) {
+	ctx := r.Context()
+	me, err := s.access.Whoami(ctx, p)
+	if err != nil {
+		s.renderError(w, r, nil, err)
+		return
+	}
+	if data.Project, err = s.access.AuthorizeProject(ctx, p, r.PathValue("project"), domain.RoleReader); err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
+	data.Statuses = []string{"active", "promoted", "dismissed", "all"}
+	data.Status = cmp.Or(r.URL.Query().Get("status"), string(domain.NoteActive))
+	if !slices.Contains(data.Statuses, data.Status) {
+		s.renderError(w, r, &me, domain.Invalidf(errmsg.WebNoteStatusInvalid, data.Status))
+		return
+	}
+	filter := domain.NoteFilter{Limit: maxNotesListed}
+	if data.Status != "all" {
+		filter.Status = domain.NoteStatus(data.Status)
+	}
+	notes, err := s.notes.List(ctx, p, data.Project.Slug, filter)
+	if err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
+	names, err := s.names(r, p)
+	if err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
+	for _, n := range notes {
+		data.Rows = append(data.Rows, noteRow{Note: n, Author: cmp.Or(names[n.AuthorID], "unknown"), Mine: n.AuthorID == p.UserID})
+	}
+	s.render(w, r, status, "notes", &me, data)
+}
+
+func (s *server) handleAddNote(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	if err := r.ParseForm(); err != nil {
+		s.renderError(w, r, nil, domain.Invalidf(errmsg.WebFormInvalid))
+		return
+	}
+	project := r.PathValue("project")
+	text, tags := r.PostFormValue("text"), r.PostFormValue("tags")
+	if _, err := s.notes.Add(r.Context(), p, project, text, splitTags(tags)); err != nil {
+		s.showNotes(w, r, p, httpStatus(err), notesData{Error: s.message(r, err), Text: text, Tags: tags})
+		return
+	}
+	http.Redirect(w, r, "/web/projects/"+project+"/notes?done=add", http.StatusSeeOther) //nolint:gosec // the project was just authorized, so it is a slug
+}
+
+func (s *server) handleDismissNote(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	id, err := domain.ParseID(r.PathValue("id"))
+	if err != nil {
+		s.renderError(w, r, nil, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.renderError(w, r, nil, domain.Invalidf(errmsg.WebFormInvalid))
+		return
+	}
+	project := r.PathValue("project")
+	if _, err := s.notes.Dismiss(r.Context(), p, project, id, strings.TrimSpace(r.PostFormValue("reason"))); err != nil {
+		s.showNotes(w, r, p, httpStatus(err), notesData{Error: s.message(r, err)})
+		return
+	}
+	http.Redirect(w, r, "/web/projects/"+project+"/notes?done=dismiss", http.StatusSeeOther) //nolint:gosec // the project was just authorized, so it is a slug
+}
+
+// splitTags reads tags typed with commas or spaces between them.
+func splitTags(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\t' })
+}
+
+// --- proposing a change from a form ---
+
+type proposeData struct {
+	Project domain.Project
+	// Editing is the document being changed; nil for a new one.
+	Editing *domain.Document
+	// FromNote is the note the document is made from, if any.
+	FromNote *domain.Note
+	Types    []domain.DocType
+	Error    string
+	// What was typed, or what the document holds now.
+	Path, Title, Type, Tags, Body, Rationale string
+	Pinned                                   bool
+	// Version is the version of the document the form was filled from.
+	Version string
+}
+
+func (s *server) handleProposePage(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	ctx := r.Context()
+	q := r.URL.Query()
+	data := proposeData{Type: string(domain.DocReference)}
+	project := r.PathValue("project")
+	if path := q.Get("doc"); path != "" {
+		view, err := s.knowledge.GetDocument(ctx, p, project, knowledge.DocumentRef{Path: path}, "")
+		if err != nil {
+			s.renderError(w, r, nil, err)
+			return
+		}
+		d := view.Document
+		data.Editing = &d
+		data.Path, data.Title, data.Type, data.Tags, data.Body, data.Pinned, data.Version =
+			d.Path, d.Title, string(d.Type), strings.Join(d.Tags, ", "), d.Body, d.Pinned, d.Version
+	} else if raw := q.Get("note"); raw != "" {
+		id, err := domain.ParseID(raw)
+		if err != nil {
+			s.renderError(w, r, nil, err)
+			return
+		}
+		n, err := s.projectNote(r, p, project, id)
+		if err != nil {
+			s.renderError(w, r, nil, err)
+			return
+		}
+		data.FromNote, data.Body, data.Tags = &n, n.Text+"\n", strings.Join(n.Tags, ", ")
+		data.Rationale = "Promotes a note that proved right."
+	}
+	s.showPropose(w, r, p, http.StatusOK, data)
+}
+
+// projectNote finds one of a project's notes among those the page lists.
+func (s *server) projectNote(r *http.Request, p domain.Principal, project string, id domain.ID) (domain.Note, error) {
+	notes, err := s.notes.List(r.Context(), p, project, domain.NoteFilter{Status: domain.NoteActive, Limit: maxNotesListed})
+	if err != nil {
+		return domain.Note{}, err
+	}
+	for _, n := range notes {
+		if n.ID == id {
+			return n, nil
+		}
+	}
+	return domain.Note{}, domain.NotFoundf(errmsg.NoteNotFound, id, project)
+}
+
+func (s *server) showPropose(w http.ResponseWriter, r *http.Request, p domain.Principal, status int, data proposeData) {
+	ctx := r.Context()
+	me, err := s.access.Whoami(ctx, p)
+	if err != nil {
+		s.renderError(w, r, nil, err)
+		return
+	}
+	if data.Project, err = s.access.AuthorizeProject(ctx, p, r.PathValue("project"), domain.RoleReader); err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
+	data.Types = docTypes
+	s.render(w, r, status, "propose", &me, data)
+}
+
+func (s *server) handlePropose(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	ctx := r.Context()
+	if err := r.ParseForm(); err != nil {
+		s.renderError(w, r, nil, domain.Invalidf(errmsg.WebFormInvalid))
+		return
+	}
+	project := r.PathValue("project")
+	data := proposeData{
+		Path: strings.TrimSpace(r.PostFormValue("path")), Title: strings.TrimSpace(r.PostFormValue("title")),
+		Type: r.PostFormValue("type"), Tags: r.PostFormValue("tags"), Body: strings.ReplaceAll(r.PostFormValue("body"), "\r\n", "\n"),
+		Rationale: strings.TrimSpace(r.PostFormValue("rationale")), Pinned: r.PostFormValue("pinned") != "",
+		Version: r.PostFormValue("version"),
+	}
+	tags := splitTags(data.Tags)
+	if tags == nil {
+		tags = []string{} // an emptied field removes the tags of a document being changed
+	}
+	in := knowledge.ProposeInput{
+		Project: project, Kind: domain.ProposeCreate, Path: data.Path, Title: data.Title, Type: domain.DocType(data.Type),
+		Tags: tags, Pinned: &data.Pinned, Body: data.Body, Rationale: data.Rationale,
+	}
+	fail := func(err error) {
+		data.Error = s.message(r, err)
+		s.showPropose(w, r, p, httpStatus(err), data)
+	}
+	if editing := r.PostFormValue("doc"); editing != "" {
+		// Read it again: the form's copy says what it was filled from,
+		// and the hub refuses the change if the document moved on since.
+		view, err := s.knowledge.GetDocument(ctx, p, project, knowledge.DocumentRef{Path: editing}, "")
+		if err != nil {
+			s.renderError(w, r, nil, err)
+			return
+		}
+		d := view.Document
+		data.Editing, data.Path = &d, d.Path
+		in.Kind, in.DocumentID, in.BaseVersion, in.Path = domain.ProposeUpdate, &d.ID, data.Version, ""
+	} else if raw := r.PostFormValue("note"); raw != "" {
+		id, err := domain.ParseID(raw)
+		if err != nil {
+			s.renderError(w, r, nil, err)
+			return
+		}
+		n, err := s.projectNote(r, p, project, id)
+		if err != nil {
+			fail(err)
+			return
+		}
+		data.FromNote, in.FromNote = &n, &n.ID
+	}
+	prop, err := s.knowledge.Propose(ctx, p, in)
+	if err != nil {
+		fail(err)
+		return
+	}
+	http.Redirect(w, r, "/web/proposals/"+prop.ID.String()+"?done=propose", http.StatusSeeOther)
+}

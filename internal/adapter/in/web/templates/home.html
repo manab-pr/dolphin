@@ -7,7 +7,7 @@
 {{if or .Waiting .Mine}}
 <div class="notices">
   {{if .Waiting}}<a class="notice" href="/web/proposals?status=pending"><strong>{{.Waiting}}</strong> {{if eq .Waiting 1}}proposal waits{{else}}proposals wait{{end}} for a decision</a>{{end}}
-  {{if .Mine}}<a class="notice quiet" href="/web/proposals?status=pending"><strong>{{.Mine}}</strong> of your own {{if eq .Mine 1}}is{{else}}are{{end}} pending</a>{{end}}
+  {{if .Mine}}<a class="notice quiet" href="/web/proposals?status=pending&amp;by=me"><strong>{{.Mine}}</strong> of your own {{if eq .Mine 1}}is{{else}}are{{end}} pending</a>{{end}}
 </div>
 {{end}}
 

@@ -14,6 +14,7 @@
       {{range .Statuses}}<option{{if eq . $.Page.Status}} selected{{end}}>{{.}}</option>{{end}}
     </select>
   </label>
+  <label class="check"><input type="checkbox" name="by" value="me"{{if .Mine}} checked{{end}}> Only mine</label>
   <button type="submit">Show</button>
 </form>
 {{if .Rows}}
@@ -33,7 +34,7 @@
   </tbody>
 </table>
 {{else}}
-<p class="muted">No {{if ne .Status "all"}}{{.Status}} {{end}}proposals.</p>
+<p class="muted">No {{if ne .Status "all"}}{{.Status}} {{end}}proposals{{if .Mine}} of yours{{end}}.</p>
 {{end}}
 {{end}}
 {{end}}

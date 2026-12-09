@@ -59,6 +59,8 @@ type proposalsData struct {
 	Projects []domain.Project
 	Rows     []proposalRow
 	Statuses []string
+	// Mine lists only the person's own proposals.
+	Mine bool
 }
 
 // maxPerProject bounds the proposals listed for each project.
@@ -74,6 +76,7 @@ func (s *server) handleProposals(w http.ResponseWriter, r *http.Request, p domai
 	data := proposalsData{
 		Status:   cmp.Or(r.URL.Query().Get("status"), string(domain.ProposalPending)),
 		Project:  r.URL.Query().Get("project"),
+		Mine:     r.URL.Query().Get("by") == "me",
 		Statuses: []string{"pending", "approved", "rejected", "withdrawn", "all"},
 	}
 	if !slices.Contains(data.Statuses, data.Status) {
@@ -103,6 +106,9 @@ func (s *server) handleProposals(w http.ResponseWriter, r *http.Request, p domai
 			return
 		}
 		for _, prop := range props {
+			if data.Mine && prop.ProposedBy != p.UserID {
+				continue
+			}
 			data.Rows = append(data.Rows, proposalRow{Proposal: prop, Project: project.Slug, Proposer: cmp.Or(names[prop.ProposedBy], "unknown")})
 		}
 	}
@@ -205,6 +211,8 @@ func doneMessage(decision string) string {
 		return "Rejected."
 	case "withdraw":
 		return "Withdrawn."
+	case "propose":
+		return "Proposed. It becomes part of the knowledge when an approver approves it."
 	}
 	return ""
 }

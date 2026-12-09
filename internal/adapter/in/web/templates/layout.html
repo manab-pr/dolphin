@@ -31,3 +31,10 @@
 </main>
 </body>
 </html>
+{{define "projectnav"}}
+<nav class="tabs" aria-label="Project">
+  <a href="/web/projects/{{.Slug}}"{{if eq .At "documents"}} aria-current="page"{{end}}>Documents</a>
+  <a href="/web/projects/{{.Slug}}/notes"{{if eq .At "notes"}} aria-current="page"{{end}}>Notes</a>
+  <a href="/web/projects/{{.Slug}}/propose"{{if eq .At "propose"}} aria-current="page"{{end}}>Propose a document</a>
+</nav>
+{{end}}

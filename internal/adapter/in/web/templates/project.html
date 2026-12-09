@@ -3,6 +3,7 @@
 {{with .Page}}
 <p class="crumbs"><a href="/web/">Knowledge</a> / {{.Project.Slug}}</p>
 <h1>{{.Project.Name}}</h1>
+{{template "projectnav" dict "Slug" .Project.Slug "At" "documents"}}
 {{if .CanSearch}}
 <form class="search" method="get" action="/web/projects/{{.Project.Slug}}" role="search">
   <label class="hidden" for="q">Search this project</label>
@@ -46,7 +47,7 @@
 {{else}}
 <div class="empty">
   <h2>No documents yet</h2>
-  <p>Documents arrive as proposals, from an agent or from <code>dolphin propose</code>, and appear here once someone approves them.</p>
+  <p>Documents arrive as proposals, from an agent or from a person, and appear here once someone approves them. <a href="/web/projects/{{.Project.Slug}}/propose">Propose the first one</a>.</p>
   <p><a href="/web/proposals?project={{.Project.Slug}}&amp;status=pending">See this project's pending proposals</a></p>
 </div>
 {{end}}

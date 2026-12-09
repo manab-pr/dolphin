@@ -9,6 +9,7 @@
   {{range $d.Tags}}<span class="tag">{{.}}</span> {{end}}
   {{with $d.Owner}}<span class="muted">Owner: {{.}}</span>{{end}}
 </p>
+<p><a class="button quiet" href="/web/projects/{{$d.Project}}/propose?doc={{$d.Path}}">Propose a change</a></p>
 <article class="doc">
 {{range .Blocks}}
 {{if eq .Kind "h"}}{{$l := level .Level}}{{if eq $l 2}}<h2>{{.Text}}</h2>{{else if eq $l 3}}<h3>{{.Text}}</h3>{{else}}<h4>{{.Text}}</h4>{{end}}
