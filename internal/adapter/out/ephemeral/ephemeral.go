@@ -34,15 +34,25 @@ func NewMap[K comparable, V any](limit int) *Map[K, V] {
 // Put keeps v under k until expires, and reports whether there was room.
 // Expired values are dropped first.
 func (m *Map[K, V]) Put(k K, v V, expires, now time.Time) bool {
+	return m.PutLimited(k, v, expires, now, nil, 0)
+}
+
+// PutLimited is Put that also refuses v when max values already held
+// share its group, as told by same. It lets one user not take all the room.
+func (m *Map[K, V]) PutLimited(k K, v V, expires, now time.Time, same func(V) bool, max int) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.entries) >= m.limit {
+	if len(m.entries) >= m.limit || same != nil {
+		group := 0
 		for key, e := range m.entries {
-			if !now.Before(e.expires) {
+			switch {
+			case !now.Before(e.expires):
 				delete(m.entries, key)
+			case same != nil && same(e.v):
+				group++
 			}
 		}
-		if len(m.entries) >= m.limit {
+		if len(m.entries) >= m.limit || (same != nil && group >= max) {
 			return false
 		}
 	}
@@ -71,8 +81,13 @@ type SignInCodes struct {
 
 var _ port.SignInCodes = (*SignInCodes)(nil)
 
-// maxSignInCodes bounds the codes waiting to be used.
-const maxSignInCodes = 10000
+const (
+	// maxSignInCodes bounds the codes waiting to be used.
+	maxSignInCodes = 10000
+	// maxSignInCodesPerUser stops one user, or a stolen token, from
+	// using up the room every user needs to sign in.
+	maxSignInCodesPerUser = 20
+)
 
 // NewSignInCodes returns an empty code store.
 func NewSignInCodes() *SignInCodes {
@@ -80,7 +95,8 @@ func NewSignInCodes() *SignInCodes {
 }
 
 func (s *SignInCodes) PutSignInCode(hash domain.TokenHash, code domain.SignInCode, now time.Time) bool {
-	return s.m.Put(hash, code, code.ExpiresAt, now)
+	same := func(c domain.SignInCode) bool { return c.UserID == code.UserID }
+	return s.m.PutLimited(hash, code, code.ExpiresAt, now, same, maxSignInCodesPerUser)
 }
 
 func (s *SignInCodes) TakeSignInCode(hash domain.TokenHash, now time.Time) (domain.SignInCode, bool) {

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -249,8 +250,8 @@ func (s *Store) Commit(ctx context.Context, orgID domain.ID, c port.KnowledgeCha
 		return "", err
 	}
 	commit := &object.Commit{
-		Author:       object.Signature{Name: c.Author.Name, Email: c.Author.Email, When: c.At},
-		Committer:    object.Signature{Name: c.Committer.Name, Email: c.Committer.Email, When: c.At},
+		Author:       signature(c.Author, c.At),
+		Committer:    signature(c.Committer, c.At),
 		Message:      commitMessage(c),
 		TreeHash:     treeHash,
 		ParentHashes: parents,
@@ -393,4 +394,19 @@ func (s *Store) Log(ctx context.Context, orgID domain.ID, since string) ([]domai
 	}
 	slices.Reverse(out)
 	return out, nil
+}
+
+// signature is a person as Git records them. Git writes "Name <email>" on
+// one header line, so a line break or angle bracket in either would let a
+// name forge headers; they are replaced, whatever the caller checked.
+func signature(p domain.Person, at time.Time) object.Signature {
+	clean := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if r < 0x20 || r == 0x7f || r == '<' || r == '>' {
+				return ' '
+			}
+			return r
+		}, s)
+	}
+	return object.Signature{Name: clean(p.Name), Email: clean(p.Email), When: at}
 }

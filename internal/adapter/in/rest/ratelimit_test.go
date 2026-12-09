@@ -3,6 +3,8 @@ package rest
 import (
 	"net/http/httptest"
 	"net/netip"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -10,41 +12,102 @@ import (
 func TestLimiter(t *testing.T) {
 	l := newLimiter(2) // burst of 4
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	a, b := clientKeys{addr: "a"}, clientKeys{addr: "b"}
 	for i := range 4 {
-		if !l.allow("a", now) {
+		if !l.allow(a, now) {
 			t.Fatalf("request %d within the burst was refused", i)
 		}
 	}
-	if l.allow("a", now) {
+	if l.allow(a, now) {
 		t.Error("request beyond the burst was allowed")
 	}
-	if !l.allow("b", now) {
+	if !l.allow(b, now) {
 		t.Error("another client was limited by the first")
 	}
-	if !l.allow("a", now.Add(500*time.Millisecond)) {
+	if !l.allow(a, now.Add(500*time.Millisecond)) {
 		t.Error("the bucket did not refill at the rate")
 	}
-	if l.allow("a", now.Add(500*time.Millisecond)) {
+	if l.allow(a, now.Add(500*time.Millisecond)) {
 		t.Error("the bucket refilled too much")
 	}
 	// Idle buckets are dropped.
-	l.allow("c", now.Add(time.Hour))
+	l.allow(clientKeys{addr: "c"}, now.Add(time.Hour))
 	if _, ok := l.buckets["b"]; ok {
 		t.Error("an idle bucket was kept")
 	}
 }
 
-func TestClientKeyHidesTheSecret(t *testing.T) {
+func TestLimiterCredentials(t *testing.T) {
+	l := newLimiter(2) // burst of 4
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	// A real token gets a full burst of its own, out of its address's.
+	tok := clientKeys{addr: "a", cred: "t:real"}
+	for i := range 4 {
+		if !l.allow(tok, now) {
+			t.Fatalf("request %d of a new token was refused", i)
+		}
+	}
+	if l.allow(tok, now) {
+		t.Error("the token went beyond its burst")
+	}
+
+	// Inventing a token per request gets no more than the address's rate.
+	allowed := 0
+	for i := range 1000 {
+		if l.allow(clientKeys{addr: "b", cred: "t:junk" + strconv.Itoa(i)}, now) {
+			allowed++
+		}
+	}
+	if allowed > 4 {
+		t.Errorf("%d requests with invented tokens were allowed, want at most the burst of 4", allowed)
+	}
+	if len(l.buckets) > 8 {
+		t.Errorf("%d buckets after invented tokens; they should not each get one", len(l.buckets))
+	}
+
+	// A known token is not held back by its address's bucket.
+	later := now.Add(2 * time.Second)
+	for range 4 {
+		l.allow(clientKeys{addr: "a"}, later)
+	}
+	if !l.allow(tok, later) {
+		t.Error("a known token was limited by its address")
+	}
+}
+
+func TestLimiterIsBounded(t *testing.T) {
+	l := newLimiter(1000)
+	l.max = 100
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := range 10_000 {
+		l.allow(clientKeys{addr: "10.0." + strconv.Itoa(i/250) + "." + strconv.Itoa(i%250)}, now)
+	}
+	if len(l.buckets) > l.max {
+		t.Errorf("%d buckets, want at most %d", len(l.buckets), l.max)
+	}
+}
+
+func TestClientKey(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "10.0.0.1:5555"
 	r.Header.Set("Authorization", "Bearer dph_SECRET")
-	key := clientKey(r, nil)
-	if key == "" || key == "t:dph_SECRET" || len(key) != 18 {
-		t.Errorf("key = %q", key)
+	k := clientKey(r, nil)
+	if k.addr != "a:10.0.0.1" || k.cred == "" || strings.Contains(k.cred, "SECRET") || len(k.cred) != 18 {
+		t.Errorf("keys = %q", k)
 	}
 	r2 := httptest.NewRequest("GET", "/", nil)
 	r2.RemoteAddr = "10.0.0.1:5555"
-	if got := clientKey(r2, nil); got != "a:10.0.0.1" {
-		t.Errorf("key = %q", got)
+	if got := clientKey(r2, nil); got != (clientKeys{addr: "a:10.0.0.1"}) {
+		t.Errorf("keys = %q", got)
+	}
+	// IPv6 clients are limited by their /64.
+	r3 := httptest.NewRequest("GET", "/", nil)
+	r3.RemoteAddr = "[2001:db8:1:2:aaaa::1]:5555"
+	r4 := httptest.NewRequest("GET", "/", nil)
+	r4.RemoteAddr = "[2001:db8:1:2:bbbb::2]:5555"
+	if k3, k4 := clientKey(r3, nil), clientKey(r4, nil); k3.addr != "a:2001:db8:1:2::/64" || k3 != k4 {
+		t.Errorf("IPv6 keys = %q, %q", k3, k4)
 	}
 }
 

@@ -16,6 +16,8 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/manab-pr/dolphin/internal/domain"
 )
 
 func main() {
@@ -25,7 +27,7 @@ func main() {
 	a.close()
 	stop()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "dolphin:", err)
+		fmt.Fprintln(os.Stderr, "dolphin:", domain.SafeText(err.Error()))
 		os.Exit(1)
 	}
 }

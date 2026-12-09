@@ -44,7 +44,10 @@ func connectAgent(t *testing.T, app *bootstrap.App, secret string) *sdk.ClientSe
 	t.Cleanup(func() {
 		_ = session.Close()
 		cancel()
-		<-done
+		// The server stops once the client hangs up; how is not under test.
+		if err := <-done; err != nil {
+			t.Logf("MCP server stopped: %v", err)
+		}
 	})
 	return session
 }

@@ -40,7 +40,7 @@ func ValidateName(field, s string) error {
 	if len(s) > 200 {
 		return Invalidf(errmsg.FieldTooLongChars, field)
 	}
-	return nil
+	return validateLine(field, s)
 }
 
 // Org is the top-level tenant. Users, projects and knowledge belong to one org.

@@ -124,6 +124,9 @@ func (s *Service) Dismiss(ctx context.Context, p domain.Principal, projectSlug s
 	if len(reason) > domain.MaxRationaleLen {
 		return domain.Note{}, domain.Invalidf(errmsg.ReasonTooLong, domain.MaxRationaleLen)
 	}
+	if err := domain.ValidateText("reason", reason); err != nil {
+		return domain.Note{}, err
+	}
 	now := s.d.Clock.Now()
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Notes.SetNoteStatus(ctx, id, domain.NoteDismissed, p.UserID, now); err != nil {

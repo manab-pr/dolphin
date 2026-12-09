@@ -37,31 +37,39 @@ type pendingSSO struct {
 }
 
 // maxPendingSSO bounds the sign-ins waiting for the provider, which anyone
-// can start.
+// can start. When it is reached, the oldest gives way: refusing new ones
+// instead would let anyone block single sign-on for everybody.
 const maxPendingSSO = 50_000
 
 // ssoAttempts keeps pending sign-ins for the few minutes they last.
 type ssoAttempts struct {
-	mu sync.Mutex
-	m  map[string]pendingSSO
+	mu  sync.Mutex
+	m   map[string]pendingSSO
+	max int // for tests; zero means maxPendingSSO
 }
 
-func (a *ssoAttempts) put(p pendingSSO, now time.Time) bool {
+func (a *ssoAttempts) put(p pendingSSO, now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if len(a.m) >= maxPendingSSO {
+	if len(a.m) >= a.limit() {
+		var oldest string
 		for k, v := range a.m {
 			if !now.Before(v.attempt.ExpiresAt) {
 				delete(a.m, k)
+				continue
+			}
+			if oldest == "" || v.attempt.ExpiresAt.Before(a.m[oldest].attempt.ExpiresAt) {
+				oldest = k
 			}
 		}
-		if len(a.m) >= maxPendingSSO {
-			return false
+		if len(a.m) >= a.limit() {
+			delete(a.m, oldest)
 		}
 	}
 	a.m[p.attempt.State] = p
-	return true
 }
+
+func (a *ssoAttempts) limit() int { return cmp.Or(a.max, maxPendingSSO) }
 
 // take returns a pending sign-in and forgets it.
 func (a *ssoAttempts) take(state string) (pendingSSO, bool) {
@@ -92,10 +100,7 @@ func (s *server) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.attempt = attempt
-	if !s.sso.put(p, time.Now()) {
-		s.renderError(w, r, nil, domain.Conflictf(errmsg.SSOBusy))
-		return
-	}
+	s.sso.put(p, time.Now())
 	http.SetCookie(w, &http.Cookie{
 		Name: ssoCookie, Value: attempt.State, Path: "/web/sso", MaxAge: int(access.SSOAttemptTTL.Seconds()),
 		HttpOnly: true, Secure: s.secureRequest(r), SameSite: http.SameSiteLaxMode,

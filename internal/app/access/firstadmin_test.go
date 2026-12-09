@@ -1,6 +1,7 @@
 package access_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,23 +46,34 @@ func TestEnsureFirstAdmin(t *testing.T) {
 	if err != nil || !admin.OrgWide() {
 		t.Fatalf("admin = %+v, %v", admin, err)
 	}
-	// Once the admin has a token, nothing more.
+	// Once the admin has a token, nothing more, even with Recover.
 	if again, err := svc.EnsureFirstAdmin(ctx, in); err != nil || again != "" {
 		t.Fatalf("after login = %q, %v", again, err)
 	}
+	withRecover := in
+	withRecover.Recover = true
+	if again, err := svc.EnsureFirstAdmin(ctx, withRecover); err != nil || again != "" {
+		t.Fatalf("recover while logged in = %q, %v", again, err)
+	}
 
-	// When every token is gone and no invite waits, a new invite.
+	// Not even when every token is gone: the logs may be read by others
+	// long after, so an admin who is locked out asks the operator.
 	if err := svc.RevokeToken(ctx, admin, admin.TokenID); err != nil {
 		t.Fatal(err)
 	}
-	code, err = svc.EnsureFirstAdmin(ctx, in)
-	if err != nil || code == "" {
-		t.Fatalf("after revoking = %q, %v", code, err)
-	}
-	// And again once that invite expires unused.
 	clock.now = clock.now.Add(access.DefaultInviteTTL)
-	if code, err = svc.EnsureFirstAdmin(ctx, in); err != nil || code == "" {
-		t.Fatalf("after expiry = %q, %v", code, err)
+	if again, err := svc.EnsureFirstAdmin(ctx, in); err != nil || again != "" {
+		t.Fatalf("after revoking = %q, %v", again, err)
+	}
+	// Where no shell can run OperatorInvite, Recover allows one more code.
+	recoverIn := in
+	recoverIn.Recover = true
+	if again, err := svc.EnsureFirstAdmin(ctx, recoverIn); err != nil || !strings.HasPrefix(again, domain.InvitePrefix) {
+		t.Fatalf("recover = %q, %v", again, err)
+	}
+	code, err = svc.OperatorInvite(ctx, "acme", "LEAD@acme.test")
+	if err != nil || !strings.HasPrefix(code, domain.InvitePrefix) {
+		t.Fatalf("operator invite = %q, %v", code, err)
 	}
 
 	events, err := svc.ListAudit(ctx, mustAuth(t, svc, code), domain.AuditFilter{Limit: 50})
@@ -71,6 +83,23 @@ func TestEnsureFirstAdmin(t *testing.T) {
 	if events[len(events)-1].Action != "org.bootstrap" {
 		t.Errorf("first event = %+v", events[len(events)-1])
 	}
+	if !slices.ContainsFunc(events, func(e domain.AuditEvent) bool { return e.Detail["via"] == "operator" }) {
+		t.Error("the operator's invite was not audited")
+	}
+}
+
+func TestOperatorInviteRefusals(t *testing.T) {
+	e := newEnv(t) // org acme, admin root@acme.test
+	ctx := t.Context()
+	_, err := e.svc.OperatorInvite(ctx, "nope", "root@acme.test")
+	wantErr(t, err, domain.ErrNotFound)
+	_, err = e.svc.OperatorInvite(ctx, "acme", "who@acme.test")
+	wantErr(t, err, domain.ErrNotFound)
+	e.user("bob@acme.test", domain.TokenAgent, "")
+	_, err = e.svc.OperatorInvite(ctx, "acme", "bob@acme.test")
+	wantErr(t, err, domain.ErrInvalid)
+	_, err = e.svc.OperatorInvite(ctx, "acme", "not an email")
+	wantErr(t, err, domain.ErrInvalid)
 }
 
 // mustAuth logs in with an invite code and returns the principal.
@@ -112,5 +141,16 @@ func TestEnsureFirstAdminRefusals(t *testing.T) {
 	code, err := e.svc.EnsureFirstAdmin(ctx, access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "root@acme.test", Name: "Root"})
 	if err != nil || code != "" {
 		t.Fatalf("code = %q, %v", code, err)
+	}
+}
+
+func TestAgentsCannotListUsers(t *testing.T) {
+	e := newEnv(t)
+	agent := e.user("bot@acme.test", domain.TokenAgent, "")
+	_, err := e.svc.ListUsers(t.Context(), agent)
+	wantErr(t, err, domain.ErrForbidden)
+	human := e.user("ann@acme.test", domain.TokenHuman, "")
+	if users, err := e.svc.ListUsers(t.Context(), human); err != nil || len(users) < 3 {
+		t.Errorf("users = %v, %v", users, err)
 	}
 }

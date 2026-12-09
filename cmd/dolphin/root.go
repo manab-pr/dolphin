@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/manab-pr/dolphin/internal/bootstrap"
+	"github.com/manab-pr/dolphin/internal/domain"
 	"github.com/manab-pr/dolphin/internal/errmsg"
 )
 
@@ -64,7 +65,7 @@ hub, every command works on this machine's local store.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
-			a.out = cmd.OutOrStdout()
+			a.out = safeWriter{cmd.OutOrStdout()}
 			if offline(cmd) {
 				return nil
 			}
@@ -197,4 +198,17 @@ func oneOf(flag, value string, allowed ...string) error {
 
 func indent(s string) string {
 	return "   " + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n   ")
+}
+
+// safeWriter shows text from the hub without the control characters that
+// could hide or rewrite what is on the terminal, such as escape sequences
+// in a document someone proposed. The hub refuses them in new text; this
+// covers text stored before, and hubs that do not.
+type safeWriter struct{ w io.Writer }
+
+func (s safeWriter) Write(p []byte) (int, error) {
+	if _, err := io.WriteString(s.w, domain.SafeText(string(p))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }

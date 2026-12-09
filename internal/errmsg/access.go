@@ -76,13 +76,18 @@ const (
 	SSOFailed        = "the sign-on provider did not confirm who you are; sign in again"
 	SSOStateMismatch = "this sign-in did not start in this browser, or took too long; sign in again"
 	SSODeclined      = "the sign-on provider did not sign you in"
-	SSOBusy          = "too many sign-ins are waiting; try again in a few minutes"
 )
 
 // The first admin, from DOLPHIN_BOOTSTRAP_* settings.
 const (
 	// FirstAdminMissing: the email, the org slug.
 	FirstAdminMissing = "DOLPHIN_BOOTSTRAP_ADMIN_EMAIL is %s, who is not a user of org %q; fix the setting, or remove the DOLPHIN_BOOTSTRAP_* settings"
+	// OrgNotFound: the org slug.
+	OrgNotFound = "org %q"
+	// OperatorInviteNoUser: the email, the org slug.
+	OperatorInviteNoUser = "%s is not a user of org %q"
+	// OperatorInviteNotAdmin: the email.
+	OperatorInviteNotAdmin = "%s is disabled or not an org admin; invite an org admin instead"
 	// FirstAdminUnusable: the email.
 	FirstAdminUnusable = "DOLPHIN_BOOTSTRAP_ADMIN_EMAIL is %s, who is disabled or not an org admin; another org admin must invite people"
 )

@@ -130,6 +130,10 @@ type BootstrapInput struct {
 	OrgName string
 	Email   string
 	Name    string
+	// Recover makes EnsureFirstAdmin give the admin a new code even after
+	// they logged in once, while they have no usable token: for hosts
+	// with no shell to run OperatorInvite on, such as Render.
+	Recover bool
 }
 
 // check validates the input and returns the normalized email.
@@ -140,7 +144,7 @@ func (in BootstrapInput) check() (string, error) {
 	if err := domain.ValidateName("org name", in.OrgName); err != nil {
 		return "", err
 	}
-	if err := domain.ValidateName("name", in.Name); err != nil {
+	if err := domain.ValidatePersonName("name", in.Name); err != nil {
 		return "", err
 	}
 	return domain.NormalizeEmail(in.Email)
@@ -218,7 +222,7 @@ func (s *Service) CreateUser(ctx context.Context, p domain.Principal, in CreateU
 	if err != nil {
 		return domain.User{}, err
 	}
-	if err := domain.ValidateName("name", in.Name); err != nil {
+	if err := domain.ValidatePersonName("name", in.Name); err != nil {
 		return domain.User{}, err
 	}
 	user := domain.User{ID: domain.NewID(), OrgID: p.OrgID, Email: email, Name: in.Name, OrgAdmin: in.OrgAdmin, CreatedAt: s.d.Clock.Now()}
@@ -238,8 +242,13 @@ func (s *Service) CreateUser(ctx context.Context, p domain.Principal, in CreateU
 	return user, nil
 }
 
-// ListUsers lists the users of the caller's org.
+// ListUsers lists the users of the caller's org. It needs a human token:
+// an agent has no use for everyone's names and emails, and a leaked agent
+// token should not hand them out.
 func (s *Service) ListUsers(ctx context.Context, p domain.Principal) ([]domain.User, error) {
+	if !p.Human() {
+		return nil, s.denied(ctx, p, "user.list", nil, "org", p.OrgID.String(), errHumanOnly)
+	}
 	return s.d.Users.UsersByOrg(ctx, p.OrgID)
 }
 

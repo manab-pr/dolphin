@@ -67,6 +67,8 @@ func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out = dto.Member{UserID: "u1", Role: req.Role}
 	case "GET /v1/projects/core/documents/errors.md":
 		out = dto.DocumentView{Document: dto.Document{ID: "d1", Path: "errors.md", Body: "# Errors\n\n- wrap them"}}
+	case "GET /v1/projects/core/documents/evil.md":
+		out = dto.DocumentView{Document: dto.Document{ID: "d2", Path: "evil.md", Body: "shown\x1b[1A\x1b[2Khidden\r\n"}}
 	case "GET /v1/me":
 		out = dto.Me{User: dto.User{ID: "u0"}, Token: dto.MeToken{Kind: cmp.Or(h.meKind, "human")}}
 	case "GET /v1/tokens":
@@ -220,6 +222,17 @@ func TestAdminCommands(t *testing.T) {
 	}
 	if hub.bodies[0] != `{"email":"alice@acme.test","name":"Alice"}` || hub.bodies[1] != `{"role":"contributor"}` {
 		t.Errorf("bodies = %q", hub.bodies)
+	}
+}
+
+func TestHubTextCannotControlTheTerminal(t *testing.T) {
+	hub := &fakeHub{t: t}
+	out, err := run(t, hub, map[string]string{"DOLPHIN_TOKEN": "tok", "DOLPHIN_PROJECT": "core"}, "doc", "evil.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "\x1b") || !strings.Contains(out, "shown\uFFFD[1A\uFFFD[2Khidden") {
+		t.Errorf("doc = %q", out)
 	}
 }
 

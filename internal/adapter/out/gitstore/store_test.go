@@ -71,3 +71,34 @@ func TestRepositoryIsValidForGit(t *testing.T) {
 		t.Errorf("file content =\n%s", content)
 	}
 }
+
+// TestNamesCannotForgeCommitHeaders makes sure a name stored before names
+// were checked cannot rewrite who a commit says approved it.
+func TestNamesCannotForgeCommitHeaders(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	org := domain.NewID()
+	doc := domain.Document{ID: domain.NewID(), Project: "core", Path: "a.md", Title: "A", Type: domain.DocReference, Body: "a"}
+	_, err := s.Commit(ctx, org, port.KnowledgeChange{
+		Put:       []domain.Document{doc},
+		Author:    domain.Person{Name: "M <m@x> 1 +0000\ncommitter Alice", Email: "m@x"},
+		Committer: domain.Person{Name: "Bob", Email: "bob@acme.test"},
+		Subject:   "Add", ProposalID: domain.NewID(), ReviewerID: domain.NewID(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := s.Log(ctx, org, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := log[0]; c.Committer.Name != "Bob" || c.Committer.Email != "bob@acme.test" || strings.ContainsAny(c.Author.Name, "<>\n") {
+		t.Errorf("commit people = %+v, %+v", c.Author, c.Committer)
+	}
+	if gitBin, err := exec.LookPath("git"); err == nil {
+		out, err := exec.CommandContext(ctx, gitBin, "--git-dir", s.RepoPath(org), "fsck", "--strict", "--no-dangling").CombinedOutput()
+		if err != nil {
+			t.Errorf("git fsck: %v\n%s", err, out)
+		}
+	}
+}

@@ -101,7 +101,13 @@ This works on [kind](https://kind.sigs.k8s.io), minikube or k3d on a laptop.
 
 ## The first admin
 
-- **From the values** (`bootstrap.*`): the hub creates the org and admin on its first start and logs a one-time invite code. Until the admin has logged in, every restart logs a new code and cancels the previous one, so a code lost with an old pod's logs is no dead end.
+- **From the values** (`bootstrap.*`): the hub creates the org and admin on its first start and logs a one-time invite code. Until the admin has logged in, every restart logs a new code and cancels the previous one, so a code lost with an old pod's logs is no dead end. After the admin's first login, nothing is logged any more, so people who can read the logs later cannot use them to become admin.
+- **An admin who can no longer log in**, for example because every token expired, gets a new code without anyone reading logs:
+
+  ```sh
+  kubectl -n dolphin exec dolphin-0 -- hub invite --org-slug acme --email lead@acme.com
+  ```
+
 - **By hand:** the image has no shell, but `kubectl exec` runs the binary directly. It prints the admin's token once:
 
   ```sh

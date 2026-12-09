@@ -32,6 +32,10 @@ esac
 
 if [ -n "${DOLPHIN_DOWNLOAD_URL:-}" ]; then
 	base="$DOLPHIN_DOWNLOAD_URL"
+	case "$base" in
+	https://*) ;;
+	*) fail "DOLPHIN_DOWNLOAD_URL must be an https:// address" ;;
+	esac
 elif [ -n "${DOLPHIN_VERSION:-}" ]; then
 	base="https://github.com/$repo/releases/download/$DOLPHIN_VERSION"
 else
@@ -52,9 +56,15 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
+# HTTPS only, redirects included, so nobody on the network can swap the
+# download; the checksum then catches a damaged one.
+download() {
+	curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$1" -o "$2"
+}
+
 echo "Downloading $archive from $base"
-curl -fsSL "$base/$archive" -o "$tmp/$archive" || fail "could not download $base/$archive"
-curl -fsSL "$base/checksums.txt" -o "$tmp/checksums.txt" || fail "could not download $base/checksums.txt"
+download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
+download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download $base/checksums.txt"
 
 want="$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")"
 [ -n "$want" ] || fail "checksums.txt has no entry for $archive"

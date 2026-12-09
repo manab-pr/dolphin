@@ -60,6 +60,18 @@ func TestFirstAdminConfig(t *testing.T) {
 	if err != nil || cfg.FirstAdmin == nil || *cfg.FirstAdmin != want {
 		t.Fatalf("first admin = %+v, %v", cfg.FirstAdmin, err)
 	}
+	all["DOLPHIN_BOOTSTRAP_RECOVER"] = "true"
+	if cfg, err = bootstrap.LoadConfig(env(all)); err != nil || !cfg.FirstAdmin.Recover {
+		t.Errorf("recover = %+v, %v", cfg.FirstAdmin, err)
+	}
+	all["DOLPHIN_BOOTSTRAP_RECOVER"] = "maybe"
+	if _, err := bootstrap.LoadConfig(env(all)); err == nil {
+		t.Error("DOLPHIN_BOOTSTRAP_RECOVER=maybe accepted")
+	}
+	if _, err := bootstrap.LoadConfig(env(map[string]string{"DOLPHIN_BOOTSTRAP_RECOVER": "true"})); err == nil {
+		t.Error("DOLPHIN_BOOTSTRAP_RECOVER without the other settings accepted")
+	}
+	delete(all, "DOLPHIN_BOOTSTRAP_RECOVER")
 	delete(all, "DOLPHIN_BOOTSTRAP_ADMIN_NAME")
 	if _, err := bootstrap.LoadConfig(env(all)); err == nil {
 		t.Error("three of four settings accepted")
