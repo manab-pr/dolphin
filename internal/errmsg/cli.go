@@ -88,3 +88,9 @@ const (
 	ImportNotText  = "is not UTF-8 text"
 	ImportEmpty    = "is empty"
 )
+
+// dolphin doctor.
+const (
+	// DoctorFailed: how many checks.
+	DoctorFailed = "%d checks failed; see the fixes above"
+)
