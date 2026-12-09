@@ -90,7 +90,7 @@ func toAuditEvent(e domain.AuditEvent) dto.AuditEvent {
 func toDocument(d domain.Document) dto.Document {
 	return dto.Document{
 		ID: d.ID.String(), Project: d.Project, Path: d.Path, Title: d.Title, Type: string(d.Type), Owner: d.Owner,
-		Tags: nonNil(d.Tags), Pinned: d.Pinned, Version: d.Version, Body: d.Body,
+		Tags: nonNil(d.Tags), Pinned: d.Pinned, ReviewBy: d.ReviewBy, Version: d.Version, Body: d.Body,
 	}
 }
 
@@ -141,7 +141,7 @@ func toProposeInput(project string, req dto.ProposeRequest) (knowledge.ProposeIn
 	}
 	in := knowledge.ProposeInput{
 		Project: project, Kind: kind, BaseVersion: req.BaseVersion, Path: req.Path, Title: req.Title,
-		Owner: req.Owner, Tags: req.Tags, Pinned: req.Pinned, Body: req.Body, Rationale: req.Rationale,
+		Owner: req.Owner, Tags: req.Tags, Pinned: req.Pinned, ReviewBy: req.ReviewBy, Body: req.Body, Rationale: req.Rationale,
 	}
 	if in.DocumentID, err = parseOptionalID(req.DocumentID); err != nil {
 		return knowledge.ProposeInput{}, err

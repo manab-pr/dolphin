@@ -54,7 +54,12 @@ func diffLines(s string) []string {
 
 func renderForDiff(d domain.Document) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "title: %s\ntype: %s\nowner: %s\ntags: %s\npinned: %t\n\n", d.Title, d.Type, d.Owner, strings.Join(d.Tags, ", "), d.Pinned)
+	fmt.Fprintf(&b, "title: %s\ntype: %s\nowner: %s\ntags: %s\npinned: %t\n", d.Title, d.Type, d.Owner, strings.Join(d.Tags, ", "), d.Pinned)
+	// Only when set, so that documents without the day diff as before.
+	if d.ReviewBy != "" {
+		fmt.Fprintf(&b, "review by: %s\n", d.ReviewBy)
+	}
+	b.WriteString("\n")
 	b.WriteString(strings.TrimRight(d.Body, "\n"))
 	b.WriteString("\n")
 	return b.String()

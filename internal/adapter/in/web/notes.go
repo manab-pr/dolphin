@@ -190,8 +190,8 @@ type proposeData struct {
 	Types     []domain.DocType
 	Error     string
 	// What was typed, or what the document holds now.
-	Path, Title, Type, Tags, Body, Rationale string
-	Pinned                                   bool
+	Path, Title, Type, Tags, Body, Rationale, ReviewBy string
+	Pinned                                             bool
 	// Version is the version of the document the form was filled from.
 	Version string
 }
@@ -209,8 +209,8 @@ func (s *server) handleProposePage(w http.ResponseWriter, r *http.Request, p dom
 		}
 		d := view.Document
 		data.Editing = &d
-		data.Path, data.Title, data.Type, data.Tags, data.Body, data.Pinned, data.Version =
-			d.Path, d.Title, string(d.Type), strings.Join(d.Tags, ", "), d.Body, d.Pinned, d.Version
+		data.Path, data.Title, data.Type, data.Tags, data.Body, data.Pinned, data.Version, data.ReviewBy =
+			d.Path, d.Title, string(d.Type), strings.Join(d.Tags, ", "), d.Body, d.Pinned, d.Version, d.ReviewBy
 	}
 	if raw := slices.Concat(q["ids"], q["note"]); len(raw) > 0 {
 		// One note from its own link, or the notes ticked on the page.
@@ -313,7 +313,7 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request, p domain.
 		Path: strings.TrimSpace(r.PostFormValue("path")), Title: strings.TrimSpace(r.PostFormValue("title")),
 		Type: r.PostFormValue("type"), Tags: r.PostFormValue("tags"), Body: strings.ReplaceAll(r.PostFormValue("body"), "\r\n", "\n"),
 		Rationale: strings.TrimSpace(r.PostFormValue("rationale")), Pinned: r.PostFormValue("pinned") != "",
-		Version: r.PostFormValue("version"),
+		Version: r.PostFormValue("version"), ReviewBy: strings.TrimSpace(r.PostFormValue("review_by")),
 	}
 	tags := splitTags(data.Tags)
 	if tags == nil {
@@ -322,6 +322,8 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request, p domain.
 	in := knowledge.ProposeInput{
 		Project: project, Kind: domain.ProposeCreate, Path: data.Path, Title: data.Title, Type: domain.DocType(data.Type),
 		Tags: tags, Pinned: &data.Pinned, Body: data.Body, Rationale: data.Rationale,
+		// The form always sends the field: an emptied one removes the day.
+		ReviewBy: cmp.Or(data.ReviewBy, knowledge.NoReviewBy),
 	}
 	fail := func(err error) {
 		data.Error = s.message(r, err)

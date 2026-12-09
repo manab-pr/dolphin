@@ -141,7 +141,7 @@ func RunRecordStore(t *testing.T, newStore func(t *testing.T) RecordStore) {
 			return domain.Proposal{
 				ID: domain.NewID(), OrgID: f.org.ID, ProjectID: f.project.ID, Kind: kind,
 				Document: domain.Document{
-					ID: docID, Path: "a.md", Title: "A", Type: domain.DocReference, Owner: "ann", Tags: []string{"x"}, Body: "body",
+					ID: docID, Path: "a.md", Title: "A", Type: domain.DocReference, Owner: "ann", Tags: []string{"x"}, ReviewBy: "2027-01-31", Body: "body",
 				},
 				Rationale: "because", ProposedBy: f.user.ID, ProposedTokenID: domain.NewID(),
 				ProposedTokenKind: domain.TokenAgent, CreatedAt: baseTime, Status: domain.ProposalPending,

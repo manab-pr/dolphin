@@ -188,6 +188,8 @@ type documentData struct {
 	View    knowledge.DocumentView
 	Blocks  []block
 	History []historyRow
+	// Overdue: the document is past its review-by day.
+	Overdue bool
 }
 
 type historyRow struct {
@@ -210,6 +212,9 @@ func (s *server) handleDocument(w http.ResponseWriter, r *http.Request, p domain
 		return
 	}
 	data.Blocks = blocks(data.View.Document.Body)
+	if by := data.View.Document.ReviewBy; by != "" {
+		data.Overdue = by < time.Now().UTC().Format(time.DateOnly)
+	}
 	// The page already shows the title; a document that opens with it
 	// would say it twice.
 	if len(data.Blocks) > 0 && data.Blocks[0].Kind == "h" && data.Blocks[0].Text == data.View.Document.Title {

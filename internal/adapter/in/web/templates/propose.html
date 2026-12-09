@@ -48,6 +48,11 @@
     </div>
   </div>
   <div>
+    <label for="review_by">Review by (optional)</label>
+    <input id="review_by" name="review_by" type="date" value="{{.ReviewBy}}">
+    <p class="hint">The day by which someone should check that it is still right. After it, the document shows as due for review.</p>
+  </div>
+  <div>
     <label for="rationale">Why</label>
     <textarea id="rationale" name="rationale" rows="3" required>{{.Rationale}}</textarea>
     <p class="hint">The approver reads this first.</p>

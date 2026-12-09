@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -17,7 +19,7 @@ func (a *app) reportCmd() *cobra.Command {
 		Short: "Show which documents are not read, and which searches found nothing",
 		Long: `Show how a project's knowledge was used: the documents nobody and no
 agent read in the last --days, the documents not changed for --unchanged
-days, and the searches that found nothing, which is what agents look for
+days, the documents past their review date, and the searches that found nothing, which is what agents look for
 and the project does not have.
 
 A document counts as read when it was opened, came in a context bundle, or
@@ -54,14 +56,27 @@ people and their agents searched for.`,
 				}
 				return t.Format(time.DateOnly)
 			}
-			var unread, old [][]string
+			var due, unread, old [][]string
+			today := time.Now().UTC().Format(time.DateOnly)
 			cutoff := time.Now().Add(-time.Duration(unchanged) * 24 * time.Hour)
 			for _, d := range rep.Documents {
+				if d.Document.ReviewBy != "" && d.Document.ReviewBy < today {
+					due = append(due, []string{d.Document.Path, d.Document.Title, d.Document.ReviewBy, d.Document.Owner, strconv.Itoa(d.Reads)})
+				}
 				if d.Reads == 0 {
 					unread = append(unread, []string{d.Document.Path, d.Document.Title, date(d.LastChangedAt)})
 				}
 				if d.LastChangedAt != nil && d.LastChangedAt.Before(cutoff) {
 					old = append(old, []string{d.Document.Path, d.Document.Title, date(d.LastChangedAt), strconv.Itoa(d.Reads)})
+				}
+			}
+			if len(due) > 0 {
+				slices.SortStableFunc(due, func(a, b []string) int { return cmp.Compare(a[2], b[2]) })
+				if err := a.printf("\nPast their review date (%d):\n", len(due)); err != nil {
+					return err
+				}
+				if err := a.table([]string{"PATH", "TITLE", "REVIEW BY", "OWNER", "READS"}, due); err != nil {
+					return err
 				}
 			}
 			if err := a.printf("\nNot read (%d):\n", len(unread)); err != nil {

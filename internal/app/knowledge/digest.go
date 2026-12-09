@@ -16,7 +16,8 @@ import (
 const maxDigestCount = 1000
 
 // PendingDigest says what waits for people in every project of the hub:
-// proposals not yet decided, and active notes older than noteAge. Projects
+// proposals not yet decided, active notes older than noteAge, and
+// documents past their review-by day. Projects
 // where nothing waits are left out.
 //
 // It is for the hub itself, which sends it to where notices go, and
@@ -29,6 +30,7 @@ func (s *Service) PendingDigest(ctx context.Context, noteAge time.Duration) (por
 		return port.Digest{}, fmt.Errorf("list orgs: %w", err)
 	}
 	cutoff := s.d.Clock.Now().Add(-noteAge)
+	today := s.d.Clock.Now().UTC().Format(time.DateOnly)
 	for _, org := range orgs {
 		projects, err := s.d.Projects.ProjectsByOrg(ctx, org.ID)
 		if err != nil {
@@ -72,7 +74,16 @@ func (s *Service) PendingDigest(ctx context.Context, noteAge time.Duration) (por
 				notes.Before = &page[len(page)-1].ID
 			}
 			item.More = item.Proposals >= maxDigestCount || read >= maxDigestCount
-			if item.Proposals > 0 || item.Notes > 0 {
+			docs, err := s.d.Index.ListDocuments(ctx, project.ID, domain.DocumentFilter{})
+			if err != nil {
+				return port.Digest{}, fmt.Errorf("list documents: %w", err)
+			}
+			for _, doc := range docs {
+				if doc.ReviewBy != "" && doc.ReviewBy < today {
+					item.Overdue++
+				}
+			}
+			if item.Proposals > 0 || item.Notes > 0 || item.Overdue > 0 {
 				d.Projects = append(d.Projects, item)
 			}
 		}
