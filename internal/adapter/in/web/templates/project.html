@@ -1,0 +1,54 @@
+{{define "title"}}dolphin: {{.Page.Project.Name}}{{end}}
+{{define "content"}}
+{{with .Page}}
+<p class="crumbs"><a href="/web/">Knowledge</a> / {{.Project.Slug}}</p>
+<h1>{{.Project.Name}}</h1>
+{{if .CanSearch}}
+<form class="search" method="get" action="/web/projects/{{.Project.Slug}}" role="search">
+  <label class="hidden" for="q">Search this project</label>
+  <input id="q" name="q" type="search" value="{{.Query}}" placeholder="Search this project's documents" required>
+  <button type="submit">Search</button>
+</form>
+{{end}}
+
+{{if .Searched}}
+<h2>Results for &ldquo;{{.Query}}&rdquo;</h2>
+{{if .Hits}}
+<ul class="hits">
+  {{range .Hits}}
+  <li>
+    <a href="/web/projects/{{$.Page.Project.Slug}}/docs/{{.Document.Path}}">{{.Document.Title}}</a>
+    <span class="muted">{{.Document.Path}}{{if and .Chunk.Heading (ne .Chunk.Heading .Document.Title)}} &middot; {{.Chunk.Heading}}{{end}}</span>
+    <p class="excerpt">{{.Chunk.Text}}</p>
+  </li>
+  {{end}}
+</ul>
+{{else}}
+<p class="muted">Nothing in this project's approved documents matches.</p>
+{{end}}
+<p><a href="/web/projects/{{.Project.Slug}}">All documents</a></p>
+{{else if .Groups}}
+<p class="muted">{{.Count}} approved {{if eq .Count 1}}document{{else}}documents{{end}}. Pinned ones are given to every agent at the start of a task.</p>
+{{range .Groups}}
+<h2 class="group">{{.Type}}</h2>
+<table>
+  <tbody>
+  {{range .Docs}}
+  <tr>
+    <td><a href="/web/projects/{{.Project}}/docs/{{.Path}}">{{.Title}}</a>{{if .Pinned}} <span class="tag">pinned</span>{{end}}<div class="muted">{{.Path}}</div></td>
+    <td class="side">{{range .Tags}}<span class="tag">{{.}}</span> {{end}}</td>
+    <td class="side muted">{{.Owner}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}
+{{else}}
+<div class="empty">
+  <h2>No documents yet</h2>
+  <p>Documents arrive as proposals, from an agent or from <code>dolphin propose</code>, and appear here once someone approves them.</p>
+  <p><a href="/web/proposals?project={{.Project.Slug}}&amp;status=pending">See this project's pending proposals</a></p>
+</div>
+{{end}}
+{{end}}
+{{end}}

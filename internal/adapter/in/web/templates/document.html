@@ -1,0 +1,45 @@
+{{define "title"}}dolphin: {{.Page.View.Document.Title}}{{end}}
+{{define "content"}}
+{{with .Page}}{{$d := .View.Document}}
+<p class="crumbs"><a href="/web/">Knowledge</a> / <a href="/web/projects/{{$d.Project}}">{{$d.Project}}</a> / {{$d.Path}}</p>
+<h1>{{$d.Title}}</h1>
+<p class="docfacts">
+  <span class="tag">{{$d.Type}}</span>
+  {{if $d.Pinned}}<span class="tag">pinned</span>{{end}}
+  {{range $d.Tags}}<span class="tag">{{.}}</span> {{end}}
+  {{with $d.Owner}}<span class="muted">Owner: {{.}}</span>{{end}}
+</p>
+<article class="doc">
+{{range .Blocks}}
+{{if eq .Kind "h"}}{{$l := level .Level}}{{if eq $l 2}}<h2>{{.Text}}</h2>{{else if eq $l 3}}<h3>{{.Text}}</h3>{{else}}<h4>{{.Text}}</h4>{{end}}
+{{else if eq .Kind "p"}}<p class="text">{{.Text}}</p>
+{{else if eq .Kind "code"}}<pre class="code">{{.Text}}</pre>
+{{else if eq .Kind "quote"}}<blockquote class="text">{{.Text}}</blockquote>
+{{else if eq .Kind "ul"}}<ul>{{range .Items}}<li>{{.}}</li>{{end}}</ul>
+{{else if eq .Kind "ol"}}<ol>{{range .Items}}<li>{{.}}</li>{{end}}</ol>
+{{end}}
+{{else}}<p class="muted">This document is empty.</p>
+{{end}}
+</article>
+
+<h2>History</h2>
+{{if .History}}
+<table>
+  <thead><tr><th>Change</th><th>Proposed by</th><th>Approved by</th><th>When</th></tr></thead>
+  <tbody>
+  {{range .History}}
+  <tr>
+    <td><a href="/web/proposals/{{.Proposal.ID}}">{{.Proposal.Kind}}</a>{{with .Proposal.Rationale}}<div class="muted clip">{{.}}</div>{{end}}</td>
+    <td>{{.Proposer}}{{if eq (print .Proposal.ProposedTokenKind) "agent"}} <span class="tag">agent</span>{{end}}</td>
+    <td>{{.Reviewer}}</td>
+    <td>{{whenp .Proposal.DecidedAt}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">No recorded changes.</p>
+{{end}}
+<p class="muted">Revision <code>{{.View.Revision}}</code></p>
+{{end}}
+{{end}}

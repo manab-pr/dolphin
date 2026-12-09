@@ -25,7 +25,7 @@ func (s *server) handleSignInPage(w http.ResponseWriter, r *http.Request) {
 	// The code is not used here: link checkers and previews open links,
 	// and must not use a one-time code up. The person presses Continue.
 	s.render(w, r, http.StatusOK, "signin", nil, signInData{
-		Code: q.Get("code"), Next: localPath(cmp.Or(q.Get("next"), "/web/proposals")), SSO: s.access.SSOEnabled(),
+		Code: q.Get("code"), Next: localPath(cmp.Or(q.Get("next"), homePath)), SSO: s.access.SSOEnabled(),
 	})
 }
 

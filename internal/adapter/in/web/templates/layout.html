@@ -9,9 +9,18 @@
 </head>
 <body>
 <header>
-  <a class="brand" href="/web/proposals">dolphin</a>
+  <div class="bar">
+    <a class="brand" href="/web/">dolphin</a>
+    {{if .Me}}
+    <nav class="sections" aria-label="Sections">
+      <a href="/web/"{{if eq .Section "home"}} aria-current="page"{{end}}>Knowledge</a>
+      <a href="/web/proposals"{{if eq .Section "proposals"}} aria-current="page"{{end}}>Proposals</a>
+      <a href="/web/tokens"{{if eq .Section "tokens"}} aria-current="page"{{end}}>My agents</a>
+    </nav>
+    {{end}}
+  </div>
   {{with .Me}}
-  <nav>
+  <nav class="account">
     <span class="me">{{.Name}}</span>
     <form method="post" action="/web/signout"><button class="link" type="submit">Sign out</button></form>
   </nav>

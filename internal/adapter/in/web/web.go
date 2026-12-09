@@ -1,5 +1,5 @@
-// Package web serves the hub's web page, where people review and decide
-// proposals in a browser.
+// Package web serves the hub's web page, where people read the knowledge,
+// review proposals and manage their agents in a browser.
 //
 // Pages are rendered on the server and need no JavaScript. A person signs
 // in with a one-time code from `dolphin web`, an invite code, or single
@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/manab-pr/dolphin/internal/app/access"
+	"github.com/manab-pr/dolphin/internal/app/assembly"
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/domain"
 	"github.com/manab-pr/dolphin/internal/errmsg"
@@ -36,7 +37,12 @@ var staticFS embed.FS
 type Deps struct {
 	Access    *access.Service
 	Knowledge *knowledge.Service
-	Logger    *slog.Logger
+	// Assembly searches the knowledge. Without it the page has no search.
+	Assembly *assembly.Service
+	Logger   *slog.Logger
+	// PublicURL is the address people reach the hub at, shown where the
+	// page tells how to connect an agent. Empty means the request's own.
+	PublicURL string
 	// SecureCookies marks the session cookie Secure even on a plain HTTP
 	// request, for a hub behind a proxy that ends HTTPS.
 	SecureCookies bool
@@ -45,7 +51,9 @@ type Deps struct {
 type server struct {
 	access    *access.Service
 	knowledge *knowledge.Service
+	assembly  *assembly.Service
 	log       *slog.Logger
+	publicURL string
 	secure    bool
 	pages     map[string]*template.Template
 	sso       *ssoAttempts
@@ -53,14 +61,18 @@ type server struct {
 
 // NewHandler returns the web page, to be served at /web/.
 func NewHandler(d Deps) http.Handler {
-	s := &server{access: d.Access, knowledge: d.Knowledge, log: d.Logger, secure: d.SecureCookies, pages: parsePages(),
+	s := &server{access: d.Access, knowledge: d.Knowledge, assembly: d.Assembly, log: d.Logger,
+		publicURL: d.PublicURL, secure: d.SecureCookies, pages: parsePages(),
 		sso: &ssoAttempts{m: map[string]pendingSSO{}}}
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(staticFS, "static")
 	mux.Handle("GET /web/static/", http.StripPrefix("/web/static/", http.FileServerFS(static)))
-	mux.HandleFunc("GET /web/{$}", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/web/proposals", http.StatusSeeOther)
-	})
+	mux.HandleFunc("GET /web/{$}", s.signedIn(s.handleHome))
+	mux.HandleFunc("GET /web/projects/{project}", s.signedIn(s.handleProject))
+	mux.HandleFunc("GET /web/projects/{project}/docs/{path...}", s.signedIn(s.handleDocument))
+	mux.HandleFunc("GET /web/tokens", s.signedIn(s.handleTokens))
+	mux.HandleFunc("POST /web/tokens", s.signedIn(s.handleCreateToken))
+	mux.HandleFunc("POST /web/tokens/{id}/revoke", s.signedIn(s.handleRevokeToken))
 	mux.HandleFunc("GET /web/signin", s.handleSignInPage)
 	mux.HandleFunc("POST /web/signin", s.handleSignIn)
 	mux.HandleFunc("POST /web/signout", s.signedIn(s.handleSignOut))
@@ -125,7 +137,7 @@ func (s *server) signedIn(next signedInHandler) http.HandlerFunc {
 			s.clearCookie(w, r)
 			next := r.URL.RequestURI()
 			if r.Method != http.MethodGet {
-				next = "/web/proposals"
+				next = homePath
 			}
 			http.Redirect(w, r, "/web/signin?next="+url.QueryEscape(next), http.StatusSeeOther)
 			return
@@ -153,13 +165,19 @@ func (s *server) secureRequest(r *http.Request) bool {
 	return s.secure || r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
+// homePath is where signing in leads when nothing else was asked for.
+const homePath = "/web/"
+
 // localPath keeps a redirect on this page, so that a link cannot send a
 // person elsewhere after they sign in.
 func localPath(next string) string {
+	if next == homePath {
+		return homePath
+	}
 	u, err := url.Parse(next)
 	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Path != path.Clean(u.Path) ||
 		!strings.HasPrefix(u.Path, "/web/") || strings.HasPrefix(next, "//") || strings.Contains(next, `\`) {
-		return "/web/proposals"
+		return homePath
 	}
 	return u.RequestURI()
 }
@@ -178,8 +196,16 @@ func (s *server) signIn(w http.ResponseWriter, r *http.Request, code, next strin
 // --- rendering ---
 
 type layoutData struct {
-	Me   *domain.User
-	Page any
+	Me *domain.User
+	// Section is the part of the page to mark in the navigation.
+	Section string
+	Page    any
+}
+
+// sections says which part of the navigation each page belongs to.
+var sections = map[string]string{
+	"home": "home", "project": "home", "document": "home",
+	"proposals": "proposals", "proposal": "proposals", "tokens": "tokens",
 }
 
 func parsePages() map[string]*template.Template {
@@ -192,9 +218,18 @@ func parsePages() map[string]*template.Template {
 			return t.UTC().Format("2006-01-02 15:04 UTC")
 		},
 		"short": func(id domain.ID) string { return id.String()[:8] },
+		"day": func(t *time.Time) string {
+			if t == nil {
+				return ""
+			}
+			return t.UTC().Format("2006-01-02")
+		},
+		"dayt": func(t time.Time) string { return t.UTC().Format("2006-01-02") },
+		// level keeps a document's headings below the page's own.
+		"level": func(n int) int { return min(n+1, 4) },
 	}
 	pages := map[string]*template.Template{}
-	for _, name := range []string{"signin", "proposals", "proposal", "error", "ssocli"} {
+	for _, name := range []string{"signin", "home", "project", "document", "proposals", "proposal", "tokens", "error", "ssocli"} {
 		pages[name] = template.Must(template.New("layout.html").Funcs(funcs).
 			ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
@@ -204,7 +239,7 @@ func parsePages() map[string]*template.Template {
 func (s *server) render(w http.ResponseWriter, r *http.Request, status int, page string, me *domain.User, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if err := s.pages[page].Execute(w, layoutData{Me: me, Page: data}); err != nil {
+	if err := s.pages[page].Execute(w, layoutData{Me: me, Section: sections[page], Page: data}); err != nil {
 		s.log.ErrorContext(r.Context(), "render page", "page", page, "error", err)
 	}
 }

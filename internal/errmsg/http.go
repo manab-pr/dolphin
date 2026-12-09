@@ -15,8 +15,10 @@ const (
 
 // The web page.
 const (
-	WebPageNotFound = "there is no such page"
-	WebFormInvalid  = "the form could not be read"
+	WebPageNotFound     = "there is no such page"
+	WebFormInvalid      = "the form could not be read"
+	WebLifetimeInvalid  = "choose one of the lifetimes offered"
+	WebRevokeOwnSession = "this is the session you are using; sign out to end it"
 	// WebStatusInvalid: the value given.
 	WebStatusInvalid = "status must be pending, approved, rejected, withdrawn or all, got %q"
 	WebSSOCLIInvalid = "this sign-in link is not one dolphin login makes; run dolphin login --sso again"
