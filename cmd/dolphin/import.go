@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,6 +27,12 @@ type importFile struct {
 	source string
 	// path, title and docType are the document's; body its Markdown.
 	path, title, docType, body string
+	// tags and pinned are the document's own, when what is imported is a
+	// document already; why is the proposal's rationale, when not the
+	// usual one.
+	tags   []string
+	pinned bool
+	why    string
 	// skip says why the file cannot be imported, if it cannot.
 	skip string
 }
@@ -162,8 +169,11 @@ func (a *app) importOne(ctx context.Context, project string, f importFile, docs 
 		return importPending, "", nil
 	}
 	req := dto.ProposeRequest{
-		Action: "create", Path: f.path, Title: f.title, Type: f.docType, Tags: tags, Body: f.body,
-		Rationale: "Imported from " + f.source + " with dolphin import.",
+		Action: "create", Path: f.path, Title: f.title, Type: f.docType, Tags: slices.Concat(f.tags, tags), Body: f.body,
+		Rationale: cmp.Or(f.why, "Imported from "+f.source+" with dolphin import."),
+	}
+	if f.pinned {
+		req.Pinned = new(true)
 	}
 	action := importCreate
 	if at := slices.IndexFunc(docs, func(d dto.Document) bool { return d.Path == f.path }); at >= 0 {
@@ -178,7 +188,7 @@ func (a *app) importOne(ctx context.Context, project string, f importFile, docs 
 		action = importUpdate
 		req = dto.ProposeRequest{
 			Action: "update", DocumentID: current.Document.ID, BaseVersion: current.Document.Version, Body: f.body,
-			Rationale: "Imported again from " + f.source + " with dolphin import.",
+			Rationale: cmp.Or(f.why, "Imported again from "+f.source+" with dolphin import."),
 		}
 	}
 	if dryRun {

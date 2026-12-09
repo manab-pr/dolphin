@@ -708,3 +708,28 @@ dolphin mcp [flags]
 |---|---|---|---|
 | `--agent` | string |  | which agent this is, for the audit log |
 
+### dolphin migrate
+
+Send what you gathered on your own to a team hub: the local store's approved documents as proposals to the project, which an approver there reviews, and its active notes as notes.
+
+Log in to the hub first, then name the project. The local store is read and never changed, so you can go on using it, and run this again: a document the project already has is left alone, one that differs becomes a proposal to update it, and a note the project already has is not added twice. Only the current documents go; who approved what on this machine stays here.
+
+Afterwards run dolphin connect, which points your agents at the hub.
+
+```sh
+dolphin migrate [flags]
+```
+
+Examples:
+
+```sh
+dolphin login https://hub.example.com
+dolphin migrate -p backend --dry-run
+dolphin migrate -p backend
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--dry-run` | bool |  | show what would be sent and send nothing |
+| `--no-notes` | bool |  | send the documents only |
+

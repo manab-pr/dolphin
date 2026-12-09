@@ -94,3 +94,11 @@ const (
 	// DoctorFailed: how many checks.
 	DoctorFailed = "%d checks failed; see the fixes above"
 )
+
+// dolphin migrate.
+const (
+	MigrateNeedsHub = "migrate sends the local store to a team hub: log in first with dolphin login <hub-url>"
+	// MigrateNoLocal: the local store's directory, the error.
+	MigrateNoLocal    = "the local store in %s does not open: %v"
+	MigrateLocalEmpty = "dolphin was never set up on this machine, so there is nothing to send"
+)

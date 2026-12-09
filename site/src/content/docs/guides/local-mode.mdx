@@ -44,7 +44,22 @@ See [Search by meaning](../embeddings/).
 
 ## Moving to a team hub later
 
-Run `dolphin login <hub-url>` with an invite code, then `dolphin connect` again. Local mode's data stays where it is; commands use the hub while you are logged in. There is no import yet: push the documents you want to keep to the hub as proposals.
+```sh
+dolphin login https://hub.example.com     # with your invite code
+dolphin migrate -p backend --dry-run      # see what would be sent
+dolphin migrate -p backend
+dolphin connect -p backend                # point your agents at the hub
+```
+
+`dolphin migrate` sends the local store to a project on the hub:
+
+- **Documents** go as proposals, with their path, title, type, tags and pin, so an approver on the hub still decides. You need the contributor role in the project.
+- **Active notes** go as notes, oldest first. `--no-notes` leaves them out.
+- **Who approved what on this machine stays here.** Only the current documents go.
+
+The local store is read and never changed. You can run it again: a document the project already has is left alone, one that differs becomes a proposal to update it, one still waiting for review is not proposed twice, and a note with the same text is not added twice.
+
+While you are logged in, commands use the hub; the local store stays where it is.
 
 <Aside>
 `dolphin logout` forgets the hub, and commands go back to the local store.
