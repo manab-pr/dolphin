@@ -128,7 +128,7 @@ hub, every command works on this machine's local store.`,
 		a.notesCmd(), a.noteCmd(), a.dismissCmd(),
 		a.whoamiCmd(), a.projectsCmd(), a.tokenCmd(),
 		a.usersCmd(), a.invitesCmd(), a.projectCmd(),
-		a.loginCmd(), a.logoutCmd(), a.initCmd(), a.connectCmd(), a.disconnectCmd(), a.mcpCmd(), a.embeddingsCmd(), a.hubCmd(),
+		a.loginCmd(), a.logoutCmd(), a.initCmd(), a.connectCmd(), a.disconnectCmd(), a.migrateCmd(), a.mcpCmd(), a.embeddingsCmd(), a.hubCmd(),
 	)
 	return root, a
 }

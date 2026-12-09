@@ -25,6 +25,9 @@ type fakeHub struct {
 	// meKind is the kind of the caller's token; empty means human.
 	meKind string
 	tokens []dto.Token
+	// docs and notes are those of the project "core".
+	docs  []dto.Document
+	notes []dto.Note
 }
 
 func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +72,19 @@ func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out = dto.DocumentView{Document: dto.Document{ID: "d1", Path: "errors.md", Body: "# Errors\n\n- wrap them"}}
 	case "GET /v1/projects/core/documents/evil.md":
 		out = dto.DocumentView{Document: dto.Document{ID: "d2", Path: "evil.md", Body: "shown\x1b[1A\x1b[2Khidden\r\n"}}
+	case "GET /v1/projects/core/documents":
+		out = dto.DocumentList{Items: h.docs}
+	case "GET /v1/projects/core/proposals":
+		out = dto.List[dto.Proposal]{}
+	case "GET /v1/projects/core/notes":
+		out = dto.List[dto.Note]{Items: h.notes}
+	case "POST /v1/projects/core/notes":
+		var req dto.AddNoteRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			h.t.Errorf("note body: %v", err)
+		}
+		h.notes = append(h.notes, dto.Note{ID: "n" + strconv.Itoa(len(h.notes)+1), Text: req.Text, Tags: req.Tags})
+		out = h.notes[len(h.notes)-1]
 	case "GET /v1/me":
 		out = dto.Me{User: dto.User{ID: "u0"}, Token: dto.MeToken{Kind: cmp.Or(h.meKind, "human")}}
 	case "GET /v1/tokens":

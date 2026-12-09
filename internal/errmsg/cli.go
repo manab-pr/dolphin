@@ -88,3 +88,11 @@ const (
 	ImportNotText  = "is not UTF-8 text"
 	ImportEmpty    = "is empty"
 )
+
+// dolphin migrate.
+const (
+	MigrateNeedsHub = "migrate sends the local store to a team hub: log in first with dolphin login <hub-url>"
+	// MigrateNoLocal: the local store's directory, the error.
+	MigrateNoLocal    = "the local store in %s does not open: %v"
+	MigrateLocalEmpty = "dolphin was never set up on this machine, so there is nothing to send"
+)
