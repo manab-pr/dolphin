@@ -90,6 +90,7 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("POST /web/projects/{project}/notes/dismiss", s.signedIn(s.handleDismissNotes))
 	mux.HandleFunc("GET /web/projects/{project}/propose", s.signedIn(s.handleProposePage))
 	mux.HandleFunc("POST /web/projects/{project}/propose", s.signedIn(s.handlePropose))
+	mux.HandleFunc("GET /web/projects/{project}/usage", s.signedIn(s.handleUsage))
 	mux.HandleFunc("GET /web/projects/{project}/members", s.signedIn(s.handleMembers))
 	mux.HandleFunc("POST /web/projects/{project}/members", s.signedIn(s.handleSetMember))
 	mux.HandleFunc("GET /web/admin/people", s.signedIn(s.handlePeople))
@@ -255,7 +256,7 @@ type layoutData struct {
 
 // sections says which part of the navigation each page belongs to.
 var sections = map[string]string{
-	"home": "home", "project": "home", "document": "home", "notes": "home", "propose": "home", "members": "home",
+	"home": "home", "project": "home", "document": "home", "notes": "home", "propose": "home", "members": "home", "usage": "home",
 	"people": "admin", "person": "admin", "adminprojects": "admin", "audit": "admin",
 	"proposals": "proposals", "proposal": "proposals", "tokens": "tokens",
 }
@@ -290,7 +291,7 @@ func parsePages() map[string]*template.Template {
 		"level": func(n int) int { return min(n+1, 4) },
 	}
 	pages := map[string]*template.Template{}
-	for _, name := range []string{"signin", "home", "project", "document", "notes", "propose", "members", "people", "person", "adminprojects", "audit", "proposals", "proposal", "tokens", "again", "error", "ssocli"} {
+	for _, name := range []string{"signin", "home", "project", "document", "notes", "propose", "members", "usage", "people", "person", "adminprojects", "audit", "proposals", "proposal", "tokens", "again", "error", "ssocli"} {
 		pages[name] = template.Must(template.New("layout.html").Funcs(funcs).
 			ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
