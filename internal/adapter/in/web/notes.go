@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/manab-pr/dolphin/internal/app/assembly"
 	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/app/note"
 	"github.com/manab-pr/dolphin/internal/domain"
@@ -36,6 +37,8 @@ type notesData struct {
 	Done     string
 	// Text and Tags are what was typed, to show again after an error.
 	Text, Tags string
+	// CanPlace is false on a hub without a search service.
+	CanPlace bool
 }
 
 // maxNotesListed bounds the notes on the page.
@@ -69,6 +72,7 @@ func (s *server) showNotes(w http.ResponseWriter, r *http.Request, p domain.Prin
 		return
 	}
 	data.Statuses = []string{"active", "promoted", "dismissed", "all"}
+	data.CanPlace = s.assembly != nil
 	data.Status = cmp.Or(r.URL.Query().Get("status"), string(domain.NoteActive))
 	if !slices.Contains(data.Statuses, data.Status) {
 		s.renderError(w, r, &me, domain.Invalidf(errmsg.WebNoteStatusInvalid, data.Status))
@@ -207,7 +211,8 @@ func (s *server) handleProposePage(w http.ResponseWriter, r *http.Request, p dom
 		data.Editing = &d
 		data.Path, data.Title, data.Type, data.Tags, data.Body, data.Pinned, data.Version =
 			d.Path, d.Title, string(d.Type), strings.Join(d.Tags, ", "), d.Body, d.Pinned, d.Version
-	} else if raw := slices.Concat(q["ids"], q["note"]); len(raw) > 0 {
+	}
+	if raw := slices.Concat(q["ids"], q["note"]); len(raw) > 0 {
 		// One note from its own link, or the notes ticked on the page.
 		notes, err := s.projectNotes(r, p, project, raw)
 		if err != nil {
@@ -227,11 +232,18 @@ func (s *server) handleProposePage(w http.ResponseWriter, r *http.Request, p dom
 				}
 			}
 		}
-		data.Tags = strings.Join(tags, ", ")
-		data.Body, data.Rationale = texts[0]+"\n", "Promotes a note that proved right."
+		added, why := texts[0]+"\n", "Promotes a note that proved right."
 		if len(texts) > 1 {
-			data.Body, data.Rationale = "- "+strings.Join(texts, "\n- ")+"\n", "Promotes notes that proved right."
+			added, why = "- "+strings.Join(texts, "\n- ")+"\n", "Promotes notes that proved right."
 		}
+		if data.Editing != nil {
+			// Into a document there is: at its end, for the person to
+			// move to where it belongs. The document keeps its tags.
+			data.Body = strings.TrimRight(data.Body, "\n") + "\n\n" + added
+		} else {
+			data.Body, data.Tags = added, strings.Join(tags, ", ")
+		}
+		data.Rationale = why
 	}
 	s.showPropose(w, r, p, http.StatusOK, data)
 }
@@ -326,7 +338,8 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request, p domain.
 		d := view.Document
 		data.Editing, data.Path = &d, d.Path
 		in.Kind, in.DocumentID, in.BaseVersion, in.Path = domain.ProposeUpdate, &d.ID, data.Version, ""
-	} else if raw := r.PostFormValue("notes"); raw != "" {
+	}
+	if raw := r.PostFormValue("notes"); raw != "" {
 		notes, err := s.projectNotes(r, p, project, []string{raw})
 		if err != nil {
 			fail(err)
@@ -343,4 +356,42 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request, p domain.
 		return
 	}
 	http.Redirect(w, r, "/web/proposals/"+prop.ID.String()+"?done=propose", http.StatusSeeOther)
+}
+
+// --- where a note belongs ---
+
+type placeData struct {
+	Project domain.Project
+	Note    domain.Note
+	Places  []assembly.Placement
+}
+
+// handlePlaceNote suggests the documents a note may be added to.
+func (s *server) handlePlaceNote(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	ctx := r.Context()
+	me, err := s.access.Whoami(ctx, p)
+	if err != nil {
+		s.renderError(w, r, nil, err)
+		return
+	}
+	project, err := s.access.AuthorizeProject(ctx, p, r.PathValue("project"), domain.RoleReader)
+	if err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
+	id, err := domain.ParseID(r.PathValue("id"))
+	if err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
+	data := placeData{Project: project}
+	if s.assembly == nil {
+		s.renderError(w, r, &me, domain.NotFoundf(errmsg.NoteNotFound, id, project.Slug))
+		return
+	}
+	if data.Note, data.Places, err = s.assembly.Place(ctx, p, project.Slug, id); err != nil {
+		s.renderError(w, r, &me, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "place", &me, data)
 }

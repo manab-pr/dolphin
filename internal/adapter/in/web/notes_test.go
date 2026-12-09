@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/manab-pr/dolphin/internal/app/access"
+	"github.com/manab-pr/dolphin/internal/app/knowledge"
 	"github.com/manab-pr/dolphin/internal/domain"
 )
 
@@ -261,5 +262,64 @@ func TestNotesGroupedAndDismissedTogether(t *testing.T) {
 	}
 	if strings.Contains(res.body, "Deploys freeze") {
 		t.Error("a dismissed note is still listed")
+	}
+}
+
+func TestFindWhereANoteBelongs(t *testing.T) {
+	e := newEnv(t, false)
+	ctx := t.Context()
+	doc := e.approve("# Deploy\n\n## Freezes\n\nDeploys freeze on Fridays after noon.\n").Document
+	note, err := e.notes.Add(ctx, e.dev, "core", "Deploys also freeze on the last day of the quarter.", []string{"deploy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stray, err := e.notes.Add(ctx, e.dev, "core", "Zebra crossings need paint.", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, session := e.contributor()
+	place := "/web/projects/core/notes/" + note.ID.String() + "/place"
+	want(t, e.do("GET", "/web/projects/core/notes", session, nil), http.StatusOK, place, "Find where it belongs")
+
+	add := "/web/projects/core/propose?doc=" + strings.ReplaceAll(doc.Path, "/", "%2f") + "&amp;note=" + note.ID.String()
+	want(t, e.do("GET", place, session, nil), http.StatusOK, "Deploys also freeze on the last day", doc.Path, "Freezes", add, "Make it a new document")
+	want(t, e.do("GET", "/web/projects/core/notes/"+stray.ID.String()+"/place", session, nil), http.StatusOK,
+		"No document says anything close to it.", "Make it a new document")
+	want(t, e.do("GET", "/web/projects/core/notes/"+domain.NewID().String()+"/place", session, nil), http.StatusNotFound)
+	// Readers propose nothing, so they are not shown where to.
+	want(t, e.do("GET", place, e.signIn(e.reader), nil), http.StatusForbidden)
+
+	// Looking is not a search: the usage report counts none.
+	rep, err := e.knowledge.Usage(ctx, e.approver, "core", 0)
+	if err != nil || rep.Searches != 0 || len(rep.Misses) != 0 {
+		t.Errorf("usage after placing notes: %d searches, %d misses, %v", rep.Searches, len(rep.Misses), err)
+	}
+
+	// The form holds the document with the note at its end, and the proposal promotes the note.
+	form := "/web/projects/core/propose?doc=" + doc.Path + "&note=" + note.ID.String()
+	res := e.do("GET", form, session, nil)
+	want(t, res, http.StatusOK, "after noon.\n\nDeploys also freeze on the last day of the quarter.", "The note is at the end of the text",
+		`name="notes" value="`+note.ID.String()+`"`, `name="doc" value="`+doc.Path+`"`)
+	cur, err := e.knowledge.GetDocument(ctx, e.approver, "core", knowledge.DocumentRef{Path: doc.Path}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res = e.do("POST", "/web/projects/core/propose", session, url.Values{
+		"doc": {doc.Path}, "notes": {note.ID.String()}, "version": {cur.Document.Version}, "title": {cur.Document.Title},
+		"type": {string(cur.Document.Type)}, "rationale": {"Proved right."},
+		"body": {"# Deploy\n\n## Freezes\n\nDeploys freeze on Fridays after noon, and on the last day of the quarter.\n"},
+	})
+	want(t, res, http.StatusSeeOther)
+	id, err := domain.ParseID(strings.TrimSuffix(strings.TrimPrefix(res.header.Get("Location"), "/web/proposals/"), "?done=propose"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prop, err := e.knowledge.Approve(ctx, e.approver, id, "")
+	if err != nil || prop.Kind != domain.ProposeUpdate {
+		t.Fatalf("approve: %+v, %v", prop, err)
+	}
+	active, err := e.notes.List(ctx, e.admin, "core", domain.NoteFilter{Status: domain.NoteActive, Limit: 50})
+	if err != nil || len(active) != 1 || active[0].ID != stray.ID {
+		t.Errorf("active notes after approval = %+v, %v; want only the stray one", active, err)
 	}
 }
