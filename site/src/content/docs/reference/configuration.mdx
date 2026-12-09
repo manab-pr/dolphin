@@ -70,6 +70,8 @@ See [Chat notifications](../../hub/notifications/).
 |---|---|---|
 | `DOLPHIN_NOTIFY_WEBHOOK_URL` | empty (off) | The channel's incoming webhook; treat it as a secret |
 | `DOLPHIN_NOTIFY_WEBHOOK_FORMAT` | `slack` | `slack`, `discord`, `teams` or `json` |
+| `DOLPHIN_NOTIFY_DIGEST_HOURS` | `0` | How often to post a [digest](../../hub/notifications/#a-digest-of-what-waits) of what waits, in hours, up to 168; `0` for none |
+| `DOLPHIN_NOTIFY_DIGEST_NOTE_DAYS` | `14` | How old an active note must be to count in the digest, 1 to 365 |
 
 ### Deployment files
 

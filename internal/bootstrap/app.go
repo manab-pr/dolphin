@@ -377,8 +377,12 @@ func (a *App) Serve(ctx context.Context) error {
 		a.checkEmbedder(ctx)
 		go a.Embeddings.Run(ctx, embeddingSyncInterval)
 	}
+	if a.cfg.Notify.Enabled() && a.cfg.Notify.DigestHours > 0 {
+		go a.digestLoop(ctx, time.Duration(a.cfg.Notify.DigestHours)*time.Hour)
+	}
 	if a.cfg.Notify.Enabled() {
-		a.log.InfoContext(ctx, "notices about proposals go to a webhook", "format", a.cfg.Notify.Format)
+		a.log.InfoContext(ctx, "notices about proposals go to a webhook", "format", a.cfg.Notify.Format,
+			"digest_hours", a.cfg.Notify.DigestHours)
 	}
 	if a.cfg.OIDC.Enabled() {
 		a.log.InfoContext(ctx, "single sign-on is on", "issuer", a.cfg.OIDC.Issuer, "callback", a.cfg.PublicURL+RedirectPath)
@@ -430,6 +434,35 @@ func (a *App) reconcileLoop(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// digestLoop sends a digest of what waits for people every interval. The
+// first goes out one interval after the hub started, so that restarts do
+// not repeat it; a hub restarted more often than that sends none.
+func (a *App) digestLoop(ctx context.Context, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			a.sendDigest(ctx)
+		}
+	}
+}
+
+// sendDigest gathers what waits and hands it to the notifier, which sends
+// nothing when nothing waits.
+func (a *App) sendDigest(ctx context.Context) {
+	d, err := a.Knowledge.PendingDigest(ctx, time.Duration(a.cfg.Notify.DigestNoteDays)*24*time.Hour)
+	if err != nil {
+		if ctx.Err() == nil {
+			a.log.ErrorContext(ctx, "the digest of what waits could not be made", "error", err)
+		}
+		return
+	}
+	a.notifier.SendDigest(d)
 }
 
 // auditRetentionInterval is how often audit events past their retention

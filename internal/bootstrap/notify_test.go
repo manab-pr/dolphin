@@ -39,7 +39,24 @@ func TestNotifyConfig(t *testing.T) {
 	if err != nil || cfg.Notify.Format != webhook.FormatTeams {
 		t.Errorf("teams = %+v, %v", cfg.Notify, err)
 	}
+	const hook = "https://example.test/hook/SECRET"
+	if cfg.Notify.DigestHours != 0 || cfg.Notify.DigestNoteDays != 14 {
+		t.Errorf("digest by default = %+v; want none, and notes of 14 days", cfg.Notify)
+	}
+	cfg, err = load(map[string]string{"DOLPHIN_NOTIFY_WEBHOOK_URL": hook, "DOLPHIN_NOTIFY_DIGEST_HOURS": "24", "DOLPHIN_NOTIFY_DIGEST_NOTE_DAYS": "30"})
+	if err != nil || cfg.Notify.DigestHours != 24 || cfg.Notify.DigestNoteDays != 30 {
+		t.Errorf("digest = %+v, %v", cfg.Notify, err)
+	}
+	if _, err = load(map[string]string{"DOLPHIN_NOTIFY_DIGEST_HOURS": "0"}); err != nil {
+		t.Errorf("no digest and no webhook: %v", err)
+	}
 	for _, bad := range []map[string]string{
+		{"DOLPHIN_NOTIFY_DIGEST_HOURS": "24"},
+		{"DOLPHIN_NOTIFY_WEBHOOK_URL": hook, "DOLPHIN_NOTIFY_DIGEST_HOURS": "-1"},
+		{"DOLPHIN_NOTIFY_WEBHOOK_URL": hook, "DOLPHIN_NOTIFY_DIGEST_HOURS": "169"},
+		{"DOLPHIN_NOTIFY_WEBHOOK_URL": hook, "DOLPHIN_NOTIFY_DIGEST_HOURS": "daily"},
+		{"DOLPHIN_NOTIFY_WEBHOOK_URL": hook, "DOLPHIN_NOTIFY_DIGEST_NOTE_DAYS": "0"},
+		{"DOLPHIN_NOTIFY_WEBHOOK_URL": hook, "DOLPHIN_NOTIFY_DIGEST_NOTE_DAYS": "366"},
 		{"DOLPHIN_NOTIFY_WEBHOOK_URL": "hooks.slack.com/services/T/B/SECRET"},
 		{"DOLPHIN_NOTIFY_WEBHOOK_URL": "https://user:SECRET@example.test/hook"},
 		{"DOLPHIN_NOTIFY_WEBHOOK_URL": "https://example.test/SECRET", "DOLPHIN_NOTIFY_WEBHOOK_FORMAT": "email"},
