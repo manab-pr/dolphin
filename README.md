@@ -62,6 +62,8 @@ Then:
 
 ## Development
 
+To report a bug, ask for a feature or send a pull request, see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as [SECURITY.md](SECURITY.md) says.
+
 ```sh
 task build      # bin/hub and bin/dolphin
 task lint

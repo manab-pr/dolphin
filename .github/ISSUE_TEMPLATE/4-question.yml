@@ -1,0 +1,25 @@
+name: Question
+description: How to do something, after reading the documentation.
+labels: [question, triage]
+body:
+  - type: markdown
+    attributes:
+      value: Please look in the [documentation](https://manab-pr.github.io/dolphin/) and its [troubleshooting page](https://manab-pr.github.io/dolphin/guides/troubleshooting/) first. A question that the documentation should have answered may also lead to a better page.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What are you trying to do, and what have you tried?
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Your setup
+      description: Local mode or a hub; versions; how the hub runs.
+      placeholder: CLI 0.2.0, hub 0.2.0 on Render
+  - type: input
+    id: docs-read
+    attributes:
+      label: Pages you read
+      description: So that the answer can improve them.
