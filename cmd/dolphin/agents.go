@@ -21,7 +21,10 @@ type system struct {
 	getenv   func(string) string
 	lookPath func(string) (string, error)
 	// run executes a program and returns its combined output.
-	run      func(ctx context.Context, name string, args ...string) (string, error)
+	run func(ctx context.Context, name string, args ...string) (string, error)
+	// runInput is run with text for the program to read, for what must
+	// not be an argument: other people on the machine can see those.
+	runInput func(ctx context.Context, input, name string, args ...string) (string, error)
 	hostname func() (string, error)
 	// executable is the path agents should start dolphin with.
 	executable func() (string, error)
@@ -35,6 +38,12 @@ func osSystem(getenv func(string) string) *system {
 		lookPath: exec.LookPath,
 		run: func(ctx context.Context, name string, args ...string) (string, error) {
 			out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+			return string(out), err
+		},
+		runInput: func(ctx context.Context, input, name string, args ...string) (string, error) {
+			cmd := exec.CommandContext(ctx, name, args...)
+			cmd.Stdin = strings.NewReader(input)
+			out, err := cmd.CombinedOutput()
 			return string(out), err
 		},
 		hostname:   os.Hostname,
@@ -103,9 +112,7 @@ var agentKinds = []agentKind{
 			if srv.stdio() {
 				return runTool(ctx, s, "claude", append([]string{"mcp", "add", "--scope", "user", srv.name}, srv.commandLine()...)...)
 			}
-			// --header takes several values, so it must come last.
-			return runTool(ctx, s, "claude", "mcp", "add", "--scope", "user", "--transport", "http",
-				srv.name, srv.url, "--header", srv.authHeader())
+			return addClaudeHTTP(ctx, s, srv)
 		},
 		remove: func(ctx context.Context, s *system, name string) error {
 			return runRemove(ctx, s, "claude", "mcp", "remove", "--scope", "user", name)
@@ -142,13 +149,92 @@ var agentKinds = []agentKind{
 			if srv.stdio() {
 				return runTool(ctx, s, "agy", append([]string{"mcp", "add", srv.name}, srv.commandLine()...)...)
 			}
-			return runTool(ctx, s, "agy", "mcp", "add", "--header", srv.authHeader(), srv.name, srv.url)
+			return addAgyHTTP(ctx, s, srv)
 		},
 		remove: func(ctx context.Context, s *system, name string) error {
 			return runRemove(ctx, s, "agy", "mcp", "remove", name)
 		},
 		where: func(*system) string { return "agy mcp (CLI and editor)" },
 	},
+}
+
+// addClaudeHTTP registers a hub with Claude Code. The entry holds the
+// token, and an argument of a command can be seen by everyone on the
+// machine while it runs, so the entry is given on standard input.
+func addClaudeHTTP(ctx context.Context, s *system, srv mcpServer) error {
+	entry, err := json.Marshal(map[string]any{
+		"type": "http", "url": srv.url, "headers": map[string]string{"Authorization": "Bearer " + srv.token},
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := s.runInput(ctx, string(entry), "claude", "mcp", "add-json", "--scope", "user", srv.name, "-"); err == nil {
+		return nil
+	}
+	// A Claude Code that does not read the entry from standard input, or
+	// that refuses to because the command runs inside one of its
+	// sessions: the header as an argument, which every version takes.
+	// --header takes several values, so it must come last.
+	return runTool(ctx, s, "claude", "mcp", "add", "--scope", "user", "--transport", "http",
+		srv.name, srv.url, "--header", srv.authHeader())
+}
+
+// agyPlaceholder stands for the token in the command that registers a hub
+// with Antigravity, whose arguments everyone on the machine can see.
+const agyPlaceholder = "Bearer set-by-dolphin-connect"
+
+// agyServers is where Antigravity keeps its MCP servers.
+func agyServers(s *system) string {
+	return filepath.Join(s.home, ".gemini", "config", "mcp_config.json")
+}
+
+// addAgyHTTP registers a hub with Antigravity. agy takes the header only
+// as an argument, so it is given a placeholder, and the token is then
+// written into agy's file, which is also closed to other people.
+func addAgyHTTP(ctx context.Context, s *system, srv mcpServer) error {
+	if err := runTool(ctx, s, "agy", "mcp", "add", "--header", "Authorization: "+agyPlaceholder, srv.name, srv.url); err != nil {
+		return err
+	}
+	if setAgyToken(s, srv) {
+		return nil
+	}
+	// agy's file is not where or what this expects: its own way.
+	return runTool(ctx, s, "agy", "mcp", "add", "--header", srv.authHeader(), srv.name, srv.url)
+}
+
+// setAgyToken puts the token in place of the placeholder in agy's file,
+// and reports whether it did.
+func setAgyToken(s *system, srv mcpServer) bool {
+	path, err := resolve(agyServers(s))
+	if err != nil {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	doc, servers, entry := map[string]jsontext.Value{}, map[string]jsontext.Value{}, map[string]jsontext.Value{}
+	headers := map[string]string{}
+	if json.Unmarshal(raw, &doc) != nil || json.Unmarshal(doc["mcpServers"], &servers) != nil ||
+		json.Unmarshal(servers[srv.name], &entry) != nil || json.Unmarshal(entry["headers"], &headers) != nil ||
+		headers["Authorization"] != agyPlaceholder {
+		return false
+	}
+	headers["Authorization"] = "Bearer " + srv.token
+	if entry["headers"], err = json.Marshal(headers); err != nil {
+		return false
+	}
+	if servers[srv.name], err = json.Marshal(entry); err != nil {
+		return false
+	}
+	if doc["mcpServers"], err = json.Marshal(servers); err != nil {
+		return false
+	}
+	out, err := json.Marshal(doc, json.Deterministic(true), jsontext.WithIndent("  "))
+	if err != nil {
+		return false
+	}
+	return writeFileAtomic(path, append(out, '\n')) == nil
 }
 
 func agentIDs() []string {
