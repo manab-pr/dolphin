@@ -179,10 +179,12 @@ type proposeData struct {
 	Project domain.Project
 	// Editing is the document being changed; nil for a new one.
 	Editing *domain.Document
-	// FromNote is the note the document is made from, if any.
-	FromNote *domain.Note
-	Types    []domain.DocType
-	Error    string
+	// FromNotes are the ids of the notes the document is made from, with
+	// commas between them, and NoteCount how many they are.
+	FromNotes string
+	NoteCount int
+	Types     []domain.DocType
+	Error     string
 	// What was typed, or what the document holds now.
 	Path, Title, Type, Tags, Body, Rationale string
 	Pinned                                   bool
@@ -205,35 +207,72 @@ func (s *server) handleProposePage(w http.ResponseWriter, r *http.Request, p dom
 		data.Editing = &d
 		data.Path, data.Title, data.Type, data.Tags, data.Body, data.Pinned, data.Version =
 			d.Path, d.Title, string(d.Type), strings.Join(d.Tags, ", "), d.Body, d.Pinned, d.Version
-	} else if raw := q.Get("note"); raw != "" {
-		id, err := domain.ParseID(raw)
+	} else if raw := slices.Concat(q["ids"], q["note"]); len(raw) > 0 {
+		// One note from its own link, or the notes ticked on the page.
+		notes, err := s.projectNotes(r, p, project, raw)
 		if err != nil {
 			s.renderError(w, r, nil, err)
 			return
 		}
-		n, err := s.projectNote(r, p, project, id)
-		if err != nil {
-			s.renderError(w, r, nil, err)
-			return
+		data.FromNotes, data.NoteCount = noteIDs(notes), len(notes)
+		// Notes that say the same thing go in once.
+		var texts, keys, tags []string
+		for _, n := range notes {
+			if key := domain.NoteKey(n.Text); !slices.Contains(keys, key) {
+				keys, texts = append(keys, key), append(texts, n.Text)
+			}
+			for _, t := range n.Tags {
+				if !slices.Contains(tags, t) {
+					tags = append(tags, t)
+				}
+			}
 		}
-		data.FromNote, data.Body, data.Tags = &n, n.Text+"\n", strings.Join(n.Tags, ", ")
-		data.Rationale = "Promotes a note that proved right."
+		data.Tags = strings.Join(tags, ", ")
+		data.Body, data.Rationale = texts[0]+"\n", "Promotes a note that proved right."
+		if len(texts) > 1 {
+			data.Body, data.Rationale = "- "+strings.Join(texts, "\n- ")+"\n", "Promotes notes that proved right."
+		}
 	}
 	s.showPropose(w, r, p, http.StatusOK, data)
 }
 
-// projectNote finds one of a project's notes among those the page lists.
-func (s *server) projectNote(r *http.Request, p domain.Principal, project string, id domain.ID) (domain.Note, error) {
-	notes, err := s.notes.List(r.Context(), p, project, domain.NoteFilter{Status: domain.NoteActive, Limit: maxNotesListed})
+// projectNotes finds the notes named in raw, each an id or several with
+// commas between them, among the active notes the page lists. It refuses
+// when none is named.
+func (s *server) projectNotes(r *http.Request, p domain.Principal, project string, raw []string) ([]domain.Note, error) {
+	listed, err := s.notes.List(r.Context(), p, project, domain.NoteFilter{Status: domain.NoteActive, Limit: maxNotesListed})
 	if err != nil {
-		return domain.Note{}, err
+		return nil, err
 	}
-	for _, n := range notes {
-		if n.ID == id {
-			return n, nil
+	var notes []domain.Note
+	for _, group := range raw {
+		for one := range strings.SplitSeq(group, ",") {
+			id, err := domain.ParseID(one)
+			if err != nil {
+				return nil, err
+			}
+			i := slices.IndexFunc(listed, func(n domain.Note) bool { return n.ID == id })
+			if i < 0 {
+				return nil, domain.NotFoundf(errmsg.NoteNotFound, id, project)
+			}
+			if !slices.ContainsFunc(notes, func(n domain.Note) bool { return n.ID == id }) {
+				notes = append(notes, listed[i])
+			}
 		}
 	}
-	return domain.Note{}, domain.NotFoundf(errmsg.NoteNotFound, id, project)
+	if len(notes) > knowledge.MaxNotesPerProposal {
+		return nil, domain.Invalidf(errmsg.TooManyNotes, knowledge.MaxNotesPerProposal)
+	}
+	return notes, nil
+}
+
+// noteIDs is the notes' ids with commas between them.
+func noteIDs(notes []domain.Note) string {
+	ids := make([]string, len(notes))
+	for i, n := range notes {
+		ids[i] = n.ID.String()
+	}
+	return strings.Join(ids, ",")
 }
 
 func (s *server) showPropose(w http.ResponseWriter, r *http.Request, p domain.Principal, status int, data proposeData) {
@@ -287,18 +326,16 @@ func (s *server) handlePropose(w http.ResponseWriter, r *http.Request, p domain.
 		d := view.Document
 		data.Editing, data.Path = &d, d.Path
 		in.Kind, in.DocumentID, in.BaseVersion, in.Path = domain.ProposeUpdate, &d.ID, data.Version, ""
-	} else if raw := r.PostFormValue("note"); raw != "" {
-		id, err := domain.ParseID(raw)
-		if err != nil {
-			s.renderError(w, r, nil, err)
-			return
-		}
-		n, err := s.projectNote(r, p, project, id)
+	} else if raw := r.PostFormValue("notes"); raw != "" {
+		notes, err := s.projectNotes(r, p, project, []string{raw})
 		if err != nil {
 			fail(err)
 			return
 		}
-		data.FromNote, in.FromNote = &n, &n.ID
+		data.FromNotes, data.NoteCount = noteIDs(notes), len(notes)
+		for _, n := range notes {
+			in.MoreNotes = append(in.MoreNotes, n.ID)
+		}
 	}
 	prop, err := s.knowledge.Propose(ctx, p, in)
 	if err != nil {

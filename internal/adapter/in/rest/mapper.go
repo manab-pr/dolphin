@@ -102,8 +102,13 @@ func toDocumentView(v knowledge.DocumentView) dto.DocumentView {
 }
 
 func toProposal(p domain.Proposal) dto.Proposal {
+	var more []string
+	for _, id := range p.MoreNoteIDs {
+		more = append(more, id.String())
+	}
 	return dto.Proposal{
-		ID: p.ID.String(), Project: p.Document.Project, Action: string(p.Kind), Status: string(p.Status),
+		MoreNotes: more,
+		ID:        p.ID.String(), Project: p.Document.Project, Action: string(p.Kind), Status: string(p.Status),
 		Document: toDocument(p.Document), BaseVersion: p.BaseVersion, BasePath: p.BasePath, Rationale: p.Rationale,
 		FromNote: idString(p.SourceNoteID), ProposedBy: p.ProposedBy.String(), ProposedVia: string(p.ProposedTokenKind),
 		CreatedAt: p.CreatedAt, ReviewedBy: idString(p.ReviewedBy), ReviewNote: p.ReviewNote, Commit: p.CommitRevision,
@@ -143,6 +148,13 @@ func toProposeInput(project string, req dto.ProposeRequest) (knowledge.ProposeIn
 	}
 	if in.FromNote, err = parseOptionalID(req.FromNote); err != nil {
 		return knowledge.ProposeInput{}, err
+	}
+	for _, raw := range req.MoreNotes {
+		id, err := domain.ParseID(raw)
+		if err != nil {
+			return knowledge.ProposeInput{}, err
+		}
+		in.MoreNotes = append(in.MoreNotes, id)
 	}
 	if req.Type != "" {
 		if in.Type, err = domain.ParseDocType(req.Type); err != nil {

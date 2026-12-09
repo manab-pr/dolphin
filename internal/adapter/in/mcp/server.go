@@ -275,6 +275,13 @@ func newServer(d Deps, p domain.Principal) *sdk.Server {
 			Title: in.Title, Owner: in.Owner, Tags: in.Tags, Pinned: in.Pinned, Body: in.Body,
 			Rationale: in.Rationale, FromNote: fromNote,
 		}
+		for _, raw := range in.MoreNotes {
+			id, err := domain.ParseID(raw)
+			if err != nil {
+				return "", err
+			}
+			pi.MoreNotes = append(pi.MoreNotes, id)
+		}
 		if in.Type != "" {
 			if pi.Type, err = domain.ParseDocType(in.Type); err != nil {
 				return "", err

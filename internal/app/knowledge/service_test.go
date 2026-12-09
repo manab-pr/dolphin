@@ -553,6 +553,56 @@ func TestPromoteNote(t *testing.T) {
 	wantErr(t, err, domain.ErrConflict)
 }
 
+func TestPromoteSeveralNotes(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	add := func(text string) domain.Note {
+		t.Helper()
+		n, err := e.notes.Add(ctx, e.dev, "core", text, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	a, b, c := add("Deploys freeze on Fridays."), add("Deploys need two approvals."), add("Deploys go out from main only.")
+	left := add("Unrelated.")
+	in := createInput("runbooks/deploys.md", "Deploys", "- Fridays\n- Two approvals\n- main only\n")
+	// The same note named twice counts once, and without FromNote the first stands in for it.
+	in.MoreNotes = []domain.ID{a.ID, b.ID, a.ID, c.ID}
+	prop := e.propose(e.dev, in)
+	if prop.SourceNoteID == nil || *prop.SourceNoteID != a.ID || !slices.Equal(prop.MoreNoteIDs, []domain.ID{b.ID, c.ID}) {
+		t.Fatalf("source note %v, more %v; want %v, then %v and %v", prop.SourceNoteID, prop.MoreNoteIDs, a.ID, b.ID, c.ID)
+	}
+	// One dismissed while the proposal waits stays dismissed.
+	if _, err := e.notes.Dismiss(ctx, e.dev, "core", b.ID, "wrong after all"); err != nil {
+		t.Fatal(err)
+	}
+	e.approve(prop)
+	for id, want := range map[domain.ID]domain.NoteStatus{
+		a.ID: domain.NotePromoted, b.ID: domain.NoteDismissed, c.ID: domain.NotePromoted, left.ID: domain.NoteActive,
+	} {
+		if got, err := e.store.NoteByID(ctx, id); err != nil || got.Status != want {
+			t.Errorf("note %q = %s, %v; want %s", got.Text, got.Status, err, want)
+		}
+	}
+
+	// Every note must be an active one of the project, or nothing is proposed.
+	in = createInput("x.md", "X", "x")
+	in.Project = "core"
+	in.FromNote, in.MoreNotes = &left.ID, []domain.ID{b.ID}
+	_, err := e.knowledge.Propose(ctx, e.dev, in)
+	wantErr(t, err, domain.ErrConflict)
+	in.MoreNotes = []domain.ID{domain.NewID()}
+	_, err = e.knowledge.Propose(ctx, e.dev, in)
+	wantErr(t, err, domain.ErrNotFound)
+	in.MoreNotes = make([]domain.ID, knowledge.MaxNotesPerProposal)
+	for i := range in.MoreNotes {
+		in.MoreNotes[i] = domain.NewID()
+	}
+	_, err = e.knowledge.Propose(ctx, e.dev, in)
+	wantErr(t, err, domain.ErrInvalid)
+}
+
 func TestNotes(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()

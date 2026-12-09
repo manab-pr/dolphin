@@ -194,9 +194,9 @@ A **Note** is `{"id", "text", "tags", "status", "author_id", "author", "via", "l
 | `POST /v1/proposals/{proposal}/reject` | approver, human token | Reject: `{"reason"}`, required |
 | `POST /v1/proposals/{proposal}/withdraw` | the proposer | Withdraw a pending one. An agent token withdraws only what it proposed itself. |
 
-A proposal takes the same fields as the [`propose_change`](../mcp/#propose_change) tool: `action`, `document_id`, `base_version`, `path`, `title`, `type`, `owner`, `tags`, `pinned`, `body`, `rationale`, `from_note`.
+A proposal takes the same fields as the [`propose_change`](../mcp/#propose_change) tool: `action`, `document_id`, `base_version`, `path`, `title`, `type`, `owner`, `tags`, `pinned`, `body`, `rationale`, `from_note`, `more_notes`.
 
-A **Proposal** is `{"id", "project", "action", "status", "document", "base_version", "base_path", "rationale", "from_note", "proposed_by", "proposed_via", "created_at", "reviewed_by", "review_note", "commit", "decided_at"}`. Reading one adds `proposer`, `reviewer` and `diff`, a unified diff of the document's fields and body.
+A **Proposal** is `{"id", "project", "action", "status", "document", "base_version", "base_path", "rationale", "from_note", "more_notes", "proposed_by", "proposed_via", "created_at", "reviewed_by", "review_note", "commit", "decided_at"}`. Reading one adds `proposer`, `reviewer` and `diff`, a unified diff of the document's fields and body.
 
 <Aside>
 Approving fails with `403` for your own proposal when the project does not allow self-approval, and with `409` when the document changed since the proposal's `base_version`.

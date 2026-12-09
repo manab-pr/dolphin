@@ -148,13 +148,13 @@ func (s *KnowledgeStore) SearchChunks(ctx context.Context, projectID domain.ID, 
 
 const proposalColumns = `id, org_id, project_id, kind, document_id, path, title, type, owner, tags, pinned, body,
 	base_version, base_path, rationale, source_note_id, proposed_by, proposed_token_id, proposed_token_kind,
-	created_at, status, reviewed_by, review_note, commit_revision, decided_at`
+	created_at, status, reviewed_by, review_note, commit_revision, decided_at, more_note_ids`
 
 // The project's slug is not stored on the proposal; it is joined in.
 const proposalSelect = `select pr.id, pr.org_id, pr.project_id, pr.kind, pr.document_id, pr.path, pr.title, pr.type,
 	pr.owner, pr.tags, pr.pinned, pr.body, pr.base_version, pr.base_path, pr.rationale, pr.source_note_id,
 	pr.proposed_by, pr.proposed_token_id, pr.proposed_token_kind, pr.created_at, pr.status, pr.reviewed_by,
-	pr.review_note, pr.commit_revision, pr.decided_at, p.slug
+	pr.review_note, pr.commit_revision, pr.decided_at, pr.more_note_ids, p.slug
 	from proposals pr join projects p on p.id = pr.project_id`
 
 func scanProposal(row scanner) (domain.Proposal, error) {
@@ -164,7 +164,10 @@ func scanProposal(row scanner) (domain.Proposal, error) {
 		&d.Type, &d.Owner, jsonDest{&d.Tags}, &d.Pinned, &d.Body, &p.BaseVersion, &p.BasePath, &p.Rationale,
 		nullIDDest{&p.SourceNoteID}, idDest{&p.ProposedBy}, idDest{&p.ProposedTokenID}, &p.ProposedTokenKind,
 		timeDest{&p.CreatedAt}, &p.Status, nullIDDest{&p.ReviewedBy}, &p.ReviewNote, &p.CommitRevision,
-		nullTimeDest{&p.DecidedAt}, &d.Project)
+		nullTimeDest{&p.DecidedAt}, jsonDest{&p.MoreNoteIDs}, &d.Project)
+	if len(p.MoreNoteIDs) == 0 {
+		p.MoreNoteIDs = nil
+	}
 	return p, err
 }
 
@@ -174,13 +177,17 @@ func (s *KnowledgeStore) CreateProposal(ctx context.Context, p domain.Proposal) 
 	if err != nil {
 		return err
 	}
+	more, err := jsonText(append([]domain.ID{}, p.MoreNoteIDs...))
+	if err != nil {
+		return err
+	}
 	_, err = s.db.exec(ctx,
 		`insert into proposals (`+proposalColumns+`)
-		 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		idArg(p.ID), idArg(p.OrgID), idArg(p.ProjectID), string(p.Kind), idArg(d.ID), d.Path, d.Title, string(d.Type),
 		d.Owner, tags, d.Pinned, d.Body, p.BaseVersion, p.BasePath, p.Rationale, nullIDArg(p.SourceNoteID),
 		idArg(p.ProposedBy), idArg(p.ProposedTokenID), string(p.ProposedTokenKind), timeArg(p.CreatedAt),
-		string(p.Status), nullIDArg(p.ReviewedBy), p.ReviewNote, p.CommitRevision, nullTimeArg(p.DecidedAt))
+		string(p.Status), nullIDArg(p.ReviewedBy), p.ReviewNote, p.CommitRevision, nullTimeArg(p.DecidedAt), more)
 	return err
 }
 

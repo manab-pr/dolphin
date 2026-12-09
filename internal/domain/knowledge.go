@@ -220,6 +220,9 @@ type Proposal struct {
 	Rationale   string
 	// SourceNoteID is set when the proposal promotes a note.
 	SourceNoteID *ID
+	// MoreNoteIDs are the further notes it promotes, when one document is
+	// made from several.
+	MoreNoteIDs []ID
 
 	ProposedBy        ID
 	ProposedTokenID   ID
