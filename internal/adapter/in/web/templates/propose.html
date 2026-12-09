@@ -6,6 +6,7 @@
 {{if not .Editing}}{{template "projectnav" dict "Slug" .Project.Slug "At" "propose"}}{{end}}
 <p class="lead">Nothing changes until an approver of this project approves it.</p>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+{{if and .Editing .NoteCount}}<p class="muted">The note is at the end of the text: move it to where it belongs and reword it.</p>{{end}}
 {{if eq .NoteCount 1}}<p class="muted">From a note. When the proposal is approved, the note is marked as promoted.</p>{{end}}
 {{if gt .NoteCount 1}}<p class="muted">From {{.NoteCount}} notes. When the proposal is approved, all of them are marked as promoted.</p>{{end}}
 

@@ -1,0 +1,28 @@
+{{define "title"}}dolphin: where a note belongs{{end}}
+{{define "content"}}
+{{with .Page}}
+<p class="crumbs"><a href="/web/">Knowledge</a> / <a href="/web/projects/{{.Project.Slug}}">{{.Project.Slug}}</a> / <a href="/web/projects/{{.Project.Slug}}/notes">notes</a> / where it belongs</p>
+<h1>Where does this note belong?</h1>
+<ul class="notes"><li><p class="text">{{.Note.Text}}</p></li></ul>
+
+{{if .Places}}
+<p class="lead">These documents say the closest things. Adding the note to one opens a proposal with the note at the end of the document, for you to move and reword.</p>
+<table>
+  <thead><tr><th>Document</th><th>Closest section</th><th></th></tr></thead>
+  <tbody>
+  {{range .Places}}
+  <tr>
+    <td><a href="/web/projects/{{$.Page.Project.Slug}}/docs/{{.Document.Path}}">{{.Document.Title}}</a><div class="muted">{{.Document.Path}}</div></td>
+    <td>{{if .Heading}}{{.Heading}}{{else}}<span class="muted">the beginning</span>{{end}}</td>
+    <td class="side"><a class="button quiet" href="/web/projects/{{$.Page.Project.Slug}}/propose?doc={{.Document.Path}}&amp;note={{$.Page.Note.ID}}">Add it to this document</a></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+<p class="muted">These are found by what the texts say, and may be wrong: read the document before adding to it.</p>
+{{else}}
+<p class="lead">No document says anything close to it.</p>
+{{end}}
+<p><a class="button quiet" href="/web/projects/{{.Project.Slug}}/propose?note={{.Note.ID}}">Make it a new document</a></p>
+{{end}}
+{{end}}
