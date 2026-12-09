@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"net/url"
 	"os"
@@ -78,8 +79,8 @@ func (a *app) docCmd() *cobra.Command {
 			if bodyOnly {
 				return a.printf("%s\n", strings.TrimRight(d.Body, "\n"))
 			}
-			return a.printf("# %s\n\nid: %s\nversion: %s\ntype: %s\nowner: %s\ntags: %s\npinned: %t\ncitation: %s\n\n%s\n",
-				d.Title, d.ID, d.Version, d.Type, d.Owner, strings.Join(d.Tags, ", "), d.Pinned, v.Citation, strings.TrimSpace(d.Body))
+			return a.printf("# %s\n\nid: %s\nversion: %s\ntype: %s\nowner: %s\ntags: %s\npinned: %t\nreview by: %s\ncitation: %s\n\n%s\n",
+				d.Title, d.ID, d.Version, d.Type, d.Owner, strings.Join(d.Tags, ", "), d.Pinned, cmp.Or(d.ReviewBy, "-"), v.Citation, strings.TrimSpace(d.Body))
 		},
 	}
 	cmd.Flags().StringVar(&revision, "revision", "", "read the document as it was at this revision")
@@ -149,6 +150,7 @@ next version of an existing one. Nothing changes until an approver approves.`,
 	f.BoolVar(&pin, "pin", false, "pin the document so agents always get it")
 	f.BoolVar(&unpin, "unpin", false, "unpin the document")
 	f.StringVar(&req.Owner, "owner", "", "who is accountable for the document; defaults to you")
+	f.StringVar(&req.ReviewBy, "review-by", "", "the day to check the document again by, as YYYY-MM-DD; \"none\" removes it")
 	f.StringVar(&req.Rationale, "rationale", "", "why this change is right; reviewers read it")
 	return cmd
 }

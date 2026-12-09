@@ -114,6 +114,7 @@ Propose creating, updating or deleting an approved document. A human reviews it;
 | `pinned` | boolean | Pinned documents are always included in `get_context` |
 | `body` | string | The full Markdown body. Required for create. For an update, the complete new body, not a diff. |
 | `rationale` | string | Why this change is right. Reviewers read it. |
+| `review_by` | string | The day by which someone should check the document again, as `YYYY-MM-DD`. Pass `none` to remove it. |
 | `from_note` | string | Id of a note this proposal makes canonical |
 | `more_notes` | list of strings | Ids of further notes the same proposal makes canonical, up to 50 in all |
 

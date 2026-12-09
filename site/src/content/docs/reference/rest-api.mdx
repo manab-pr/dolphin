@@ -147,7 +147,7 @@ Org admins only. The newest events first; `limit` (default 50, at most 200) and 
 
 - The list takes `type`, `tag` and `pinned=true`.
 - `{document}` is an id, or a path ending in `.md` with its slashes escaped (`runbooks%2Fdeploy.md`). Add `?revision=<commit>` to read an older version, from a revision made since the project was created.
-- A **Document** is `{"id", "project", "path", "title", "type", "owner", "tags", "pinned", "version", "body"}`. Reading one returns `{"document", "revision", "citation"}`.
+- A **Document** is `{"id", "project", "path", "title", "type", "owner", "tags", "pinned", "review_by", "version", "body"}`. Reading one returns `{"document", "revision", "citation"}`.
 
 ## Search and context
 
@@ -194,7 +194,7 @@ A **Note** is `{"id", "text", "tags", "status", "author_id", "author", "via", "l
 | `POST /v1/proposals/{proposal}/reject` | approver, human token | Reject: `{"reason"}`, required |
 | `POST /v1/proposals/{proposal}/withdraw` | the proposer | Withdraw a pending one. An agent token withdraws only what it proposed itself. |
 
-A proposal takes the same fields as the [`propose_change`](../mcp/#propose_change) tool: `action`, `document_id`, `base_version`, `path`, `title`, `type`, `owner`, `tags`, `pinned`, `body`, `rationale`, `from_note`, `more_notes`.
+A proposal takes the same fields as the [`propose_change`](../mcp/#propose_change) tool: `action`, `document_id`, `base_version`, `path`, `title`, `type`, `owner`, `tags`, `pinned`, `review_by`, `body`, `rationale`, `from_note`, `more_notes`.
 
 A **Proposal** is `{"id", "project", "action", "status", "document", "base_version", "base_path", "rationale", "from_note", "more_notes", "proposed_by", "proposed_via", "created_at", "reviewed_by", "review_note", "commit", "decided_at"}`. Reading one adds `proposer`, `reviewer` and `diff`, a unified diff of the document's fields and body.
 

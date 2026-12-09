@@ -17,6 +17,8 @@ docker compose pull && docker compose up -d
 
 The hub applies schema migrations when it starts (`DOLPHIN_AUTO_MIGRATE`, on by default). To migrate separately, turn that off and run `hub migrate` before starting the new version.
 
+Going back to an older version works until a document is given a [review date](../../guides/review/): versions before the one that added it refuse a knowledge history that holds `review_by`. Remove the dates first (`--review-by none`) if you need to go back.
+
 ## On Render
 
 The Blueprint builds from its branch and deploys on every push. Upgrade by updating the branch it follows.

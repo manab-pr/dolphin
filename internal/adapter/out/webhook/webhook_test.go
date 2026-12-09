@@ -240,6 +240,7 @@ func digest() port.Digest {
 	return port.Digest{NoteAge: 14 * 24 * time.Hour, Projects: []port.ProjectDigest{
 		{Project: "core", Proposals: 3, OldestProposal: time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC), Notes: 1},
 		{Project: "web", Notes: 12, More: true},
+		{Project: "docs", Overdue: 2},
 	}}
 }
 
@@ -254,9 +255,10 @@ func TestDigest(t *testing.T) {
 	if err := json.Unmarshal([]byte(r.wait(t, 1)[0]), &body); err != nil {
 		t.Fatal(err)
 	}
-	want := "Waiting in dolphin: 3 proposals wait for review, and 13 notes older than 14 days are neither a document nor dismissed.\n" +
+	want := "Waiting in dolphin: 3 proposals wait for review, and 13 notes older than 14 days are neither a document nor dismissed, and 2 documents are past the review date.\n" +
 		"core: 3 proposals, the oldest since 2026-03-02; 1 old note\n" +
 		"web: 12 old notes (or more)\n" +
+		"docs: 2 documents to review\n" +
 		"Review them: dolphin proposals -p &lt;project&gt;, and dolphin notes -p &lt;project&gt;"
 	if body.Text != want {
 		t.Errorf("text =\n%s\nwant\n%s", body.Text, want)
@@ -301,7 +303,7 @@ func TestDigestInOtherFormats(t *testing.T) {
 			if err := json.Unmarshal([]byte(body), &got); err != nil {
 				t.Fatal(err)
 			}
-			if got.Event != "digest" || got.NoteAgeDays != 14 || got.URL != "https://hub.acme.test/web/" || len(got.Projects) != 2 ||
+			if got.Event != "digest" || got.NoteAgeDays != 14 || got.URL != "https://hub.acme.test/web/" || len(got.Projects) != 3 ||
 				got.Projects[0].Project != "core" || got.Projects[0].OldestProposalAt == nil || got.Projects[1].OldestProposalAt != nil || !got.Projects[1].More {
 				t.Errorf("json = %+v", got)
 			}

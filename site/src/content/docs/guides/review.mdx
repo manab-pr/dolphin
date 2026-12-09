@@ -43,7 +43,9 @@ dolphin report -p backend --days 90 --unchanged 365
 
 The same report is on the [web page](../../hub/web/), under a project's **Usage** tab.
 
-For approvers. It shows three things:
+For approvers. It shows:
+
+- **Past their review date.** Documents whose review-by day has passed, with their owner. A document gets the day when it is proposed or changed: `dolphin push --review-by 2027-01-31`, the **Review by** field on the web page, or `review_by` from an agent. `--review-by none` removes it. Nothing happens to a document past its day: agents still get it, and it is listed here, marked on its page and counted in the [digest](../../hub/notifications/#a-digest-of-what-waits).
 
 - **Not read.** Documents nobody and no agent was given in the last `--days` (30 by default). A document counts as read when it was opened, came in a context bundle, or was a search result. One that is never read is out of date, badly titled, or not needed.
 - **Not changed.** Documents with no approved change for `--unchanged` days (180 by default), with how often they are read. Old and often read is the one to check first.

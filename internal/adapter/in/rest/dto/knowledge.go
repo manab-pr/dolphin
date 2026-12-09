@@ -12,8 +12,10 @@ type Document struct {
 	Owner   string   `json:"owner,omitempty"`
 	Tags    []string `json:"tags"`
 	Pinned  bool     `json:"pinned"`
-	Version string   `json:"version,omitempty"`
-	Body    string   `json:"body,omitempty"`
+	// ReviewBy is the day to check the document again by, as YYYY-MM-DD.
+	ReviewBy string `json:"review_by,omitempty"`
+	Version  string `json:"version,omitempty"`
+	Body     string `json:"body,omitempty"`
 }
 
 // DocumentView is a document at a revision, with how to cite it.
@@ -73,9 +75,11 @@ type ProposeRequest struct {
 	Owner       string   `json:"owner,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
 	Pinned      *bool    `json:"pinned,omitempty"`
-	Body        string   `json:"body,omitempty"`
-	Rationale   string   `json:"rationale,omitempty"`
-	FromNote    string   `json:"from_note,omitempty"`
+	// ReviewBy is a day as YYYY-MM-DD, or "none" to remove it.
+	ReviewBy  string `json:"review_by,omitempty"`
+	Body      string `json:"body,omitempty"`
+	Rationale string `json:"rationale,omitempty"`
+	FromNote  string `json:"from_note,omitempty"`
 	// MoreNotes are further notes the proposal makes canonical.
 	MoreNotes []string `json:"more_notes,omitempty"`
 }

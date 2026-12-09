@@ -32,6 +32,7 @@ A notice at every event is easy to miss, and nothing says that a proposal has wa
 > Waiting in dolphin: 3 proposals wait for review, and 13 notes older than 14 days are neither a document nor dismissed.
 > core: 3 proposals, the oldest since 2026-03-02; 1 old note
 > web: 12 old notes
+> docs: 2 documents to review
 > Review them: https://hub.acme.com/web/
 
 | Setting | Default | |
@@ -39,6 +40,7 @@ A notice at every event is easy to miss, and nothing says that a proposal has wa
 | `DOLPHIN_NOTIFY_DIGEST_HOURS` | `0` (none) | How often, in hours: `24` for daily, `168` for weekly |
 | `DOLPHIN_NOTIFY_DIGEST_NOTE_DAYS` | `14` | How old an active note must be to count |
 
+- It also counts the documents past their [review date](../../guides/review/).
 - Projects where nothing waits are left out, and when nothing waits anywhere, nothing is posted.
 - The projects where a proposal has waited longest come first. At most 20 are named.
 - It gives counts and dates, and nothing of what the proposals and notes say.

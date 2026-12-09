@@ -1,7 +1,9 @@
 package web
 
 import (
+	"cmp"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -24,6 +26,8 @@ type usageData struct {
 	// those with no approved change for UnchangedDays.
 	Unread, Old   []knowledge.DocumentUsage
 	UnchangedDays int
+	// Due are the documents past their review-by day, the longest first.
+	Due []knowledge.DocumentUsage
 }
 
 // handleUsage shows how a project's knowledge was used. The use case
@@ -49,7 +53,11 @@ func (s *server) handleUsage(w http.ResponseWriter, r *http.Request, p domain.Pr
 	}
 	data := usageData{Project: project, Report: rep, Periods: usagePeriods, UnchangedDays: unchangedDays}
 	cutoff := time.Now().Add(-unchangedDays * 24 * time.Hour)
+	today := time.Now().UTC().Format(time.DateOnly)
 	for _, d := range rep.Documents {
+		if d.Document.ReviewBy != "" && d.Document.ReviewBy < today {
+			data.Due = append(data.Due, d)
+		}
 		if d.Reads == 0 {
 			data.Unread = append(data.Unread, d)
 		}
@@ -57,5 +65,8 @@ func (s *server) handleUsage(w http.ResponseWriter, r *http.Request, p domain.Pr
 			data.Old = append(data.Old, d)
 		}
 	}
+	slices.SortStableFunc(data.Due, func(a, b knowledge.DocumentUsage) int {
+		return cmp.Compare(a.Document.ReviewBy, b.Document.ReviewBy)
+	})
 	s.render(w, r, http.StatusOK, "usage", &me, data)
 }

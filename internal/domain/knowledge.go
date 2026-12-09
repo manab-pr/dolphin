@@ -44,7 +44,10 @@ type Document struct {
 	Owner   string // who is accountable for keeping it right
 	Tags    []string
 	Pinned  bool // pinned documents always come first in assembled context
-	Body    string
+	// ReviewBy is the day by which someone should check the document
+	// again, as YYYY-MM-DD, or empty for none.
+	ReviewBy string
+	Body     string
 	// Version identifies the document's content. It changes whenever any
 	// field changes. It is set by storage on read and ignored on write.
 	Version string
@@ -136,6 +139,11 @@ func ValidateDocument(d *Document) error {
 	}
 	if err := validateLine("owner", d.Owner); err != nil {
 		return err
+	}
+	if d.ReviewBy != "" {
+		if _, err := time.Parse(time.DateOnly, d.ReviewBy); err != nil {
+			return Invalidf(errmsg.ReviewByInvalid, d.ReviewBy)
+		}
 	}
 	tags, err := NormalizeTags(d.Tags)
 	if err != nil {

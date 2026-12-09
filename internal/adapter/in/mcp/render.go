@@ -111,6 +111,9 @@ func renderDocument(v knowledge.DocumentView) string {
 	if d.Owner != "" {
 		fmt.Fprintf(&out, "- owner: %s\n", d.Owner)
 	}
+	if d.ReviewBy != "" {
+		fmt.Fprintf(&out, "- review by: %s\n", d.ReviewBy)
+	}
 	if len(d.Tags) > 0 {
 		fmt.Fprintf(&out, "- tags: %s\n", strings.Join(d.Tags, ", "))
 	}
