@@ -4,10 +4,26 @@
 
 A self-hosted context hub that keeps every developer's AI agents in sync: shared, governed, versioned engineering context that Claude Code, Codex, Cursor or any MCP client can use.
 
+<p align="center">
+  <img src="docs/images/proposal.png" alt="A proposal from an agent to change a document, with its reason, its diff and the Approve and Reject buttons" width="820">
+</p>
+<p align="center">An agent proposes a change; a person reads the diff and approves or rejects it.</p>
+
 - **Approved knowledge** (architecture, decisions, conventions, runbooks) lives in Git. Every change is a proposal that a human approves, so history, diff and revert come for free.
 - **Notes** are unverified facts that agents share at once. A human can promote one into approved knowledge.
 - **Context assembly** gives an agent the pinned documents, the best-matching approved sections and the relevant notes for its task, with citations, within a size budget.
 - **Access control and audit**: org, project and role permissions, separate agent and human tokens, and an audit log of every change and every read.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/documents.png" alt="A project's approved documents, grouped by type, with the pinned ones marked"></td>
+    <td width="50%"><img src="docs/images/notes.png" alt="Notes that agents shared, each with links to make it a document or dismiss it"></td>
+  </tr>
+  <tr>
+    <td align="center">Approved documents; agents get the pinned ones at the start of a task</td>
+    <td align="center">Notes from agents, unverified until someone makes one a document</td>
+  </tr>
+</table>
 
 Everything runs on your infrastructure: for a team, one Go binary and PostgreSQL; for one person, the `dolphin` binary alone. No model is needed. Optionally, an embedding model (a local one such as Ollama, or OpenAI) lets agents find knowledge by meaning as well as by words.
 
