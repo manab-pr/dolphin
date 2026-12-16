@@ -26,7 +26,8 @@ import (
 type limiter struct {
 	rate  float64 // tokens added per second
 	burst float64
-	max   int // most buckets kept
+	idle  time.Duration // how long an unused bucket is kept
+	max   int           // most buckets kept
 
 	mu      sync.Mutex
 	buckets map[string]*bucket
@@ -39,8 +40,9 @@ type bucket struct {
 }
 
 const (
-	// idleBucketTTL is how long an unused bucket is kept. After that long
-	// it would be full anyway, so dropping it changes nothing.
+	// idleBucketTTL is how long an unused bucket is kept, unless it takes
+	// longer to fill. After that long it is full anyway, so dropping it
+	// changes nothing.
 	idleBucketTTL = 10 * time.Minute
 	// maxBuckets bounds the limiter's memory. A dropped bucket comes back
 	// full; a credential whose bucket was dropped counts against its
@@ -49,7 +51,14 @@ const (
 )
 
 func newLimiter(rate float64) *limiter {
-	return &limiter{rate: rate, burst: 2 * rate, max: maxBuckets, buckets: map[string]*bucket{}}
+	// A bucket must be able to hold one whole token, or no request would
+	// ever pass: below half a request a second, twice the rate is less
+	// than one.
+	burst := max(1, 2*rate)
+	// An idle bucket is dropped only once it would be full again, which
+	// at a low rate takes longer than idleBucketTTL.
+	idle := max(idleBucketTTL, time.Duration(min(burst/rate, 24*60*60)*float64(time.Second)))
+	return &limiter{rate: rate, burst: burst, idle: idle, max: maxBuckets, buckets: map[string]*bucket{}}
 }
 
 // clientKeys are the buckets a request is counted against: its address,
@@ -112,7 +121,7 @@ func (b *bucket) take() bool {
 func (l *limiter) prune(now time.Time) {
 	if now.Sub(l.sweep) > idleBucketTTL || len(l.buckets) >= l.max {
 		for k, b := range l.buckets {
-			if now.Sub(b.last) > idleBucketTTL {
+			if now.Sub(b.last) > l.idle {
 				delete(l.buckets, k)
 			}
 		}

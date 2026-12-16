@@ -3,6 +3,8 @@ package knowledge_test
 import (
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,5 +48,26 @@ func TestNotesPerHour(t *testing.T) {
 	e.clock.now = e.clock.now.Add(61 * time.Minute)
 	if _, err := notes.Add(ctx, e.dev, "core", "One more fact.", nil); err != nil {
 		t.Errorf("after an hour: %v", err)
+	}
+}
+
+// Notes added at the same moment share the limit: each does not see room
+// for one more.
+func TestNotesPerHourAtOnce(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	notes := note.NewService(note.Deps{Tx: e.store, Access: e.access, Notes: e.store, Clock: e.clock, MaxPerHour: 3})
+	var wg sync.WaitGroup
+	var added atomic.Int32
+	for i := range 40 {
+		wg.Go(func() {
+			if _, err := notes.Add(ctx, e.dev, "core", fmt.Sprintf("Fact number %d about the build.", i), nil); err == nil {
+				added.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if got := added.Load(); got != 3 {
+		t.Errorf("%d notes were added at once, want 3", got)
 	}
 }

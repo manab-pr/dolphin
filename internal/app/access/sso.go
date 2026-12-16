@@ -114,17 +114,17 @@ func (s *Service) FinishSSO(ctx context.Context, attempt SSOAttempt, code string
 		case err != nil:
 			return "", fmt.Errorf("look up user: %w", err)
 		case user.SSOSubject != "":
-			p := domain.Principal{UserID: user.ID, OrgID: org.ID, TokenKind: domain.TokenHuman}
-			detail := map[string]string{"email": email, "issuer": id.Issuer, "subject": id.Subject, "reason": "the account is linked to another subject"}
-			refusal := domain.Forbiddenf(errmsg.SSOIdentityChanged, email)
-			if err := s.record(ctx, p, "sso.login", domain.AuditDenied, nil, "user", user.ID.String(), detail); err != nil {
-				return "", errors.Join(refusal, err)
-			}
-			return "", refusal
+			return "", s.ssoLinkedToAnother(ctx, user, email, id)
 		case user.DisabledAt != nil:
 			return "", domain.Forbiddenf(errmsg.SSOUserDisabled, email)
 		default:
-			if err := s.d.Users.SetUserSSO(ctx, user.ID, id.Issuer, id.Subject); err != nil {
+			err := s.d.Users.SetUserSSO(ctx, user.ID, id.Issuer, id.Subject)
+			if errors.Is(err, domain.ErrConflict) {
+				// Someone else's sign-in linked the account between the
+				// look-up above and here.
+				return "", s.ssoLinkedToAnother(ctx, user, email, id)
+			}
+			if err != nil {
 				return "", fmt.Errorf("link user to the sign-on provider: %w", err)
 			}
 			linked = true
@@ -152,6 +152,18 @@ func (s *Service) FinishSSO(ctx context.Context, attempt SSOAttempt, code string
 		return "", err
 	}
 	return signIn, nil
+}
+
+// ssoLinkedToAnother refuses, and audits, a sign-in with an address whose
+// account the provider has said is someone else.
+func (s *Service) ssoLinkedToAnother(ctx context.Context, user domain.User, email string, id domain.Identity) error {
+	p := domain.Principal{UserID: user.ID, OrgID: user.OrgID, TokenKind: domain.TokenHuman}
+	detail := map[string]string{"email": email, "issuer": id.Issuer, "subject": id.Subject, "reason": "the account is linked to another subject"}
+	refusal := domain.Forbiddenf(errmsg.SSOIdentityChanged, email)
+	if err := s.record(ctx, p, "sso.login", domain.AuditDenied, nil, "user", user.ID.String(), detail); err != nil {
+		return errors.Join(refusal, err)
+	}
+	return refusal
 }
 
 // ssoOrg is the org single sign-on signs people in to.

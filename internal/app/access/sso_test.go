@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/manab-pr/dolphin/internal/adapter/out/memory"
 	"github.com/manab-pr/dolphin/internal/app/access"
 	"github.com/manab-pr/dolphin/internal/domain"
 	"github.com/manab-pr/dolphin/internal/errmsg"
@@ -295,4 +296,46 @@ func TestSSOMatchesBySubjectNotEmail(t *testing.T) {
 	idp.id.Subject = "u3"
 	_, err = e.sso("good")
 	wantErr(t, err, domain.ErrForbidden)
+}
+
+// racingUsers is the store as a sign-in sees it when another sign-in links
+// the same account just after this one looked the account up.
+type racingUsers struct {
+	*memory.Store
+	other func(domain.User)
+}
+
+func (r racingUsers) UserByEmail(ctx context.Context, orgID domain.ID, email string) (domain.User, error) {
+	user, err := r.Store.UserByEmail(ctx, orgID, email)
+	if err == nil {
+		r.other(user)
+	}
+	return user, err
+}
+
+// Of two first sign-ins with one address at the same moment, only one
+// links the account; the other is refused like any later one.
+func TestSSOLinksAnAccountOnce(t *testing.T) {
+	e, _ := newSSOEnv(t, access.SSOPolicy{AllowedDomains: []string{"acme.test"}})
+	ctx := t.Context()
+	ada := e.user("ada@acme.test", domain.TokenHuman, "")
+	users := racingUsers{Store: e.store, other: func(u domain.User) {
+		if err := e.store.SetUserSSO(ctx, u.ID, "https://idp.test", "first"); err != nil {
+			t.Errorf("the other sign-in: %v", err)
+		}
+	}}
+	e.svc = access.NewService(access.Deps{
+		Tx: e.store, Orgs: e.store, Users: users, Projects: e.store, Members: e.store, Tokens: e.store, Invites: e.store,
+		SignInCodes: codes, Audit: e.store, Clock: e.clock, SSOPolicy: access.SSOPolicy{AllowedDomains: []string{"acme.test"}},
+		SSO: &fakeIdP{id: domain.Identity{Issuer: "https://idp.test", Subject: "second", Email: "ada@acme.test", EmailVerified: true, Name: "Ada"}},
+	})
+	_, err := e.sso("good")
+	wantErr(t, err, domain.ErrForbidden)
+	got, err := e.store.UserByID(ctx, ada.UserID)
+	if err != nil || got.SSOSubject != "first" {
+		t.Errorf("the account is linked to %q, %v; want the first", got.SSOSubject, err)
+	}
+	if ev := e.lastAudit(); ev.Action != "sso.login" || ev.Outcome != domain.AuditDenied || ev.Detail["subject"] != "second" {
+		t.Errorf("audit of the refusal = %+v", ev)
+	}
 }

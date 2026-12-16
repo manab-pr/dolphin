@@ -52,7 +52,8 @@ type UserRepo interface {
 	UserBySSO(ctx context.Context, orgID domain.ID, issuer, subject string) (domain.User, error)
 	// SetUserSSO records who the provider says the user is, or forgets
 	// it when both are empty. It is a conflict when another user of the
-	// org has them.
+	// org has them, and when the user is recorded as someone else
+	// already: of two sign-ins that link an account at once, one loses.
 	SetUserSSO(ctx context.Context, id domain.ID, issuer, subject string) error
 }
 

@@ -100,6 +100,16 @@ func RunAccessStore(t *testing.T, newStore func(t *testing.T) AccessStore) {
 		must(t, s.CreateUser(ctx, taken))
 		wantErr(t, s.SetUserSSO(ctx, taken.ID, "https://idp.test", "sub-1"), domain.ErrConflict)
 		must(t, s.SetUserSSO(ctx, other.user.ID, "https://idp.test", "sub-1")) // another org
+		// A user who is someone already is not made someone else: the
+		// link has to be forgotten first. Saying the same again is fine.
+		wantErr(t, s.SetUserSSO(ctx, f.user.ID, "https://idp.test", "sub-9"), domain.ErrConflict)
+		wantErr(t, s.SetUserSSO(ctx, f.user.ID, "https://other.test", "sub-1"), domain.ErrConflict)
+		must(t, s.SetUserSSO(ctx, f.user.ID, "https://idp.test", "sub-1"))
+		got, err = s.UserByID(ctx, f.user.ID)
+		must(t, err)
+		equal(t, "sso subject after a refused change", got.SSOSubject, "sub-1")
+		must(t, s.SetUserSSO(ctx, f.user.ID, "", ""))
+		must(t, s.SetUserSSO(ctx, f.user.ID, "https://idp.test", "sub-9"))
 		must(t, s.SetUserSSO(ctx, f.user.ID, "", ""))
 		must(t, s.SetUserSSO(ctx, taken.ID, "", "")) // several users without one
 		_, err = s.UserBySSO(ctx, f.org.ID, "https://idp.test", "sub-1")

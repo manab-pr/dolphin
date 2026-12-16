@@ -173,7 +173,21 @@ func (s *Service) ListDocuments(ctx context.Context, p domain.Principal, project
 	if err != nil {
 		return nil, "", fmt.Errorf("read index revision: %w", err)
 	}
+	if err := s.recordAgentRead(ctx, p, "document.list", project, "project", project.Slug, len(docs)); err != nil {
+		return nil, "", err
+	}
 	return docs, rev, nil
+}
+
+// recordAgentRead audits a listing, or the reading of a proposal, by an
+// agent, so that everything an agent was shown is in the audit log. count
+// is how many things it was shown. A person's are not recorded: the web
+// page lists on every view, and that would bury the events that matter.
+func (s *Service) recordAgentRead(ctx context.Context, p domain.Principal, action string, project domain.Project, targetType, targetID string, count int) error {
+	if p.TokenKind != domain.TokenAgent {
+		return nil
+	}
+	return s.d.Access.Record(ctx, p, action, &project.ID, targetType, targetID, map[string]string{"results": strconv.Itoa(count)})
 }
 
 // History returns the approved changes to a document, oldest first.
@@ -189,6 +203,9 @@ func (s *Service) History(ctx context.Context, p domain.Principal, projectSlug s
 	history := slices.DeleteFunc(all, func(pr domain.Proposal) bool { return pr.ProjectID != project.ID })
 	if len(history) == 0 {
 		return nil, domain.NotFoundf(errmsg.DocumentNotFound, docID, project.Slug)
+	}
+	if err := s.recordAgentRead(ctx, p, "document.history", project, "document", docID.String(), len(history)); err != nil {
+		return nil, err
 	}
 	return history, nil
 }
@@ -495,6 +512,9 @@ func (s *Service) GetProposal(ctx context.Context, p domain.Principal, id domain
 			return ProposalView{}, fmt.Errorf("read document: %w", err)
 		}
 	}
+	if err := s.recordAgentRead(ctx, p, "proposal.read", project, "proposal", prop.ID.String(), 1); err != nil {
+		return ProposalView{}, err
+	}
 	return view, nil
 }
 
@@ -522,7 +542,14 @@ func (s *Service) ListProposals(ctx context.Context, p domain.Principal, project
 		return nil, domain.Invalidf(errmsg.LimitNegative)
 	}
 	filter.Limit = min(cmpOrInt(filter.Limit, defaultListLimit), maxListLimit)
-	return s.d.Proposals.ListProposals(ctx, project.ID, filter)
+	props, err := s.d.Proposals.ListProposals(ctx, project.ID, filter)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.recordAgentRead(ctx, p, "proposal.list", project, "project", project.Slug, len(props)); err != nil {
+		return nil, err
+	}
+	return props, nil
 }
 
 func cmpOrInt(a, b int) int {
