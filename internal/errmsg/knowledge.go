@@ -45,7 +45,7 @@ const (
 	ReasonTooLong = "reason must be at most %d bytes"
 	CreateWithID  = "a create must not name an existing document or version"
 	// NeedsBase: the action.
-	NeedsBase            = "an %s needs the document id and the version it was made against"
+	NeedsBase            = "to %s a document, give its id and the version the change was made against"
 	UpdateChangesNothing = "the proposed update changes nothing"
 	// ProposalNotFound: the proposal id.
 	ProposalNotFound = "proposal %s"

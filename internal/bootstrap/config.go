@@ -196,12 +196,7 @@ func loadOIDC(getenv func(string) string, publicURL string) (OIDCConfig, error) 
 	loopback := err == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
 		(u.Scheme != "https" && (u.Scheme != "http" || !loopback)) {
-		shown := o.Issuer
-		if err == nil {
-			// Never repeat a password someone put in the URL.
-			shown = u.Redacted()
-		}
-		return OIDCConfig{}, fmt.Errorf(errmsg.OIDCIssuerInvalid, shown)
+		return OIDCConfig{}, fmt.Errorf(errmsg.OIDCIssuerInvalid, redactedURL(o.Issuer, u, err))
 	}
 	if o.ClientID == "" {
 		return OIDCConfig{}, errors.New(errmsg.OIDCClientIDRequired)
@@ -210,6 +205,22 @@ func loadOIDC(getenv func(string) string, publicURL string) (OIDCConfig, error) 
 		return OIDCConfig{}, errors.New(errmsg.OIDCPublicURLRequired)
 	}
 	return o, nil
+}
+
+// redactedURL is raw as an error message may show it: without the password
+// someone put in it. u and err are what url.Parse made of raw.
+func redactedURL(raw string, u *url.URL, err error) string {
+	if err == nil {
+		return u.Redacted()
+	}
+	// It did not parse, so cut by hand: everything between the scheme and
+	// the last "@" is the user and password.
+	_, rest, ok := strings.Cut(raw, "://")
+	at := strings.LastIndex(rest, "@")
+	if !ok || at < 0 {
+		return raw
+	}
+	return raw[:len(raw)-len(rest)] + "xxxxx" + rest[at:]
 }
 
 // loadPublicURL reads DOLPHIN_PUBLIC_URL: a scheme and host, and no path,
@@ -222,10 +233,7 @@ func loadPublicURL(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
 		u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-		if err == nil {
-			raw = u.Redacted()
-		}
-		return "", fmt.Errorf(errmsg.PublicURLInvalid, raw)
+		return "", fmt.Errorf(errmsg.PublicURLInvalid, redactedURL(raw, u, err))
 	}
 	return raw, nil
 }
@@ -330,7 +338,7 @@ func (e EmbeddingsConfig) Check() (EmbeddingsConfig, error) {
 	}
 	u, err := url.Parse(e.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
-		return e, fmt.Errorf(errmsg.EmbeddingsURLInvalid, e.URL)
+		return e, fmt.Errorf(errmsg.EmbeddingsURLInvalid, redactedURL(e.URL, u, err))
 	}
 	if u.Hostname() == "api.openai.com" && e.APIKey == "" {
 		return e, fmt.Errorf(errmsg.EmbeddingsKeyRequired, e.URL)
