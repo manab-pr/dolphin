@@ -272,6 +272,15 @@ func TestRecentSignIn(t *testing.T) {
 			_, _, err := e.svc.IssueToken(ctx, p, access.IssueTokenInput{UserID: bob.UserID, Kind: domain.TokenHuman, Label: "x"})
 			return err
 		},
+		// Either would be a credential that counts as newly signed in.
+		"human token for oneself": func(p domain.Principal) error {
+			_, _, err := e.svc.IssueToken(ctx, p, access.IssueTokenInput{Kind: domain.TokenHuman, Label: "x"})
+			return err
+		},
+		"sign-in code": func(p domain.Principal) error {
+			_, _, err := e.svc.CreateSignInCode(ctx, p)
+			return err
+		},
 	}
 	old := session()
 	if !old.Session {
@@ -288,6 +297,9 @@ func TestRecentSignIn(t *testing.T) {
 	}
 	if _, _, err := e.svc.CreateInvite(ctx, old, access.CreateInviteInput{Email: "new@acme.test", Name: "New"}); err != nil {
 		t.Errorf("an ordinary invite from an old session: %v", err)
+	}
+	if _, _, err := e.svc.IssueToken(ctx, old, access.IssueTokenInput{Kind: domain.TokenAgent, Label: "laptop"}); err != nil {
+		t.Errorf("an agent token for oneself from an old session: %v", err)
 	}
 	for name, do := range dangerous {
 		if name == "disable" {

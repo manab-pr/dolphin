@@ -36,6 +36,11 @@ func (s *Service) CreateSignInCode(ctx context.Context, p domain.Principal) (str
 		return "", time.Time{}, s.denied(ctx, p, action, p.TokenProjectID, "user", p.UserID.String(),
 			domain.Forbiddenf(errmsg.SignInScoped))
 	}
+	// A code becomes a session that counts as newly signed in, so an old
+	// session must not be able to make itself new with one.
+	if err := s.RequireRecentSignIn(ctx, p, action, nil, "user", p.UserID.String()); err != nil {
+		return "", time.Time{}, err
+	}
 	code, expires, err := s.issueSignInCode(p.UserID, p.OrgID, p.TokenExpiresAt)
 	if err != nil {
 		return "", time.Time{}, err

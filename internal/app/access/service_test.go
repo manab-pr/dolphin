@@ -139,6 +139,84 @@ func TestBootstrap(t *testing.T) {
 	wantErr(t, err, domain.ErrInvalid)
 }
 
+// The first admin's token is a token like any other: with a longest
+// lifetime set, it does not live for good.
+func TestBootstrapTokenObeysTheLongestLifetime(t *testing.T) {
+	store := memory.NewStore()
+	clock := &fakeClock{now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
+	svc := access.NewService(access.Deps{
+		Tx: store, Orgs: store, Users: store, Projects: store, Members: store, Tokens: store, Invites: store,
+		SignInCodes: codes, Audit: store, Clock: clock, MaxTokenTTL: 30 * 24 * time.Hour,
+	})
+	res, err := svc.Bootstrap(t.Context(), access.BootstrapInput{OrgSlug: "acme", OrgName: "Acme", Email: "root@acme.test", Name: "Root"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Token.ExpiresAt == nil || !res.Token.ExpiresAt.Equal(clock.now.Add(30*24*time.Hour)) {
+		t.Errorf("expires = %v, want 30 days after %v", res.Token.ExpiresAt, clock.now)
+	}
+	clock.now = clock.now.Add(31 * 24 * time.Hour)
+	_, err = svc.Authenticate(t.Context(), res.Secret)
+	wantErr(t, err, domain.ErrUnauthenticated)
+
+	// Without one it does not expire, as before.
+	if e := newEnv(t); e.admin.TokenExpiresAt != nil {
+		t.Errorf("expires = %v without a longest lifetime", e.admin.TokenExpiresAt)
+	}
+}
+
+// A token limited to one project lists and revokes only that project's
+// tokens: a leaked one cannot name or end the person's other access.
+func TestProjectLimitedTokenSeesOnlyItsProjectsTokens(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	e.project("core")
+	e.project("web")
+	bob := e.user("bob@acme.test", domain.TokenHuman, "")
+	e.member("core", bob, domain.RoleContributor)
+	e.member("web", bob, domain.RoleContributor)
+	issue := func(kind domain.TokenKind, project string) (domain.Token, domain.Principal) {
+		t.Helper()
+		token, secret, err := e.svc.IssueToken(ctx, bob, access.IssueTokenInput{Kind: kind, Label: "t " + project, ProjectSlug: project})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token, e.authenticate(secret)
+	}
+	_, scoped := issue(domain.TokenHuman, "core")
+	sameProject, _ := issue(domain.TokenAgent, "core")
+	otherProject, _ := issue(domain.TokenAgent, "web")
+	unlimited, _ := issue(domain.TokenAgent, "")
+
+	listed, err := e.svc.ListUserTokens(ctx, scoped, bob.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[domain.ID]bool{}
+	for _, token := range listed {
+		ids[token.ID] = true
+	}
+	if !ids[scoped.TokenID] || !ids[sameProject.ID] || ids[otherProject.ID] || ids[unlimited.ID] || ids[bob.TokenID] {
+		t.Errorf("a token limited to core lists %d tokens: %v", len(listed), ids)
+	}
+	for name, id := range map[string]domain.ID{"another project's": otherProject.ID, "an unlimited": unlimited.ID, "the login's": bob.TokenID} {
+		if err := e.svc.RevokeToken(ctx, scoped, id); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("revoke %s token with a token limited to core: %v", name, err)
+		}
+	}
+	if err := e.svc.RevokeToken(ctx, scoped, sameProject.ID); err != nil {
+		t.Errorf("revoke a token of the same project: %v", err)
+	}
+	// The unlimited login still sees and revokes all of them.
+	all, err := e.svc.ListUserTokens(ctx, bob, bob.UserID)
+	if err != nil || len(all) != 5 {
+		t.Errorf("the login lists %d tokens, %v; want 5", len(all), err)
+	}
+	if err := e.svc.RevokeToken(ctx, bob, otherProject.ID); err != nil {
+		t.Errorf("the login revokes another project's token: %v", err)
+	}
+}
+
 func TestAuthenticateRejects(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()
