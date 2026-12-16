@@ -17,6 +17,20 @@
 {{- end }}
 {{- end }}
 
+{{/* The labels every object has, without the component. */}}
+{{- define "dolphin.commonLabels" -}}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
+app.kubernetes.io/name: {{ include "dolphin.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end }}
+
+{{/*
+The labels of the hub's objects: the common ones and the component, in
+the order they have always been written, so that the checksum of the
+rendered config does not change and restart the hub.
+*/}}
 {{- define "dolphin.labels" -}}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{ include "dolphin.selectorLabels" . }}

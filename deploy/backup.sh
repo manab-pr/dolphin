@@ -23,10 +23,19 @@ HUB=$($COMPOSE ps -aq hub)
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
+SQL="$OUT/dolphin-$STAMP.sql.gz"
+DATA="$OUT/dolphin-$STAMP-data.tar.gz"
+# Both are written under a temporary name and renamed at the end, so a run
+# that fails leaves no file that looks like a backup.
+trap 'rm -f "$SQL.part" "$DATA.part"' EXIT
 
 echo "Dumping the database..."
-$COMPOSE exec -T postgres pg_dump -U dolphin -d dolphin --format=plain --no-owner --clean --if-exists \
-  | gzip > "$OUT/dolphin-$STAMP.sql.gz"
+# pg_dump compresses the dump itself. Piping it into gzip here would hide
+# its failure: the pipe's status is gzip's, and a dump cut short would
+# pass for a backup.
+$COMPOSE exec -T postgres pg_dump -U dolphin -d dolphin --format=plain --no-owner --clean --if-exists --compress=6 \
+  > "$SQL.part"
+[ -s "$SQL.part" ] && gzip -t "$SQL.part" || { echo "the database dump is empty or damaged; nothing was written" >&2; exit 1; }
 
 # Within each repository, copy the references before the objects. Objects
 # are written before a reference moves and are never removed, so every
@@ -43,7 +52,7 @@ docker run --rm --volumes-from "$HUB:ro" -v "$OUT:/out" "$HELPER_IMAGE" sh -euc 
     done
     echo "$repo/objects"
   done > "$list"
-  out="/out/dolphin-'"$STAMP"'-data.tar.gz"
+  out="/out/dolphin-'"$STAMP"'-data.tar.gz.part"
   if [ -s "$list" ]; then
     tar -czf "$out" -T "$list"
   else
@@ -52,6 +61,9 @@ docker run --rm --volumes-from "$HUB:ro" -v "$OUT:/out" "$HELPER_IMAGE" sh -euc 
     tar -czf "$out" -C /tmp/empty knowledge
   fi
 '
+[ -s "$DATA.part" ] && gzip -t "$DATA.part" || { echo "the copy of the knowledge repositories is empty or damaged; nothing was written" >&2; exit 1; }
 
+mv "$SQL.part" "$SQL"
+mv "$DATA.part" "$DATA"
 echo "Wrote:"
-ls -l "$OUT/dolphin-$STAMP.sql.gz" "$OUT/dolphin-$STAMP-data.tar.gz"
+ls -l "$SQL" "$DATA"
