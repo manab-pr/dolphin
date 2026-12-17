@@ -5,7 +5,7 @@ kind: Secret
 metadata:
   name: {{ $name }}
   labels:
-    {{- include "dolphin.labels" . | nindent 4 }}
+    {{- include "dolphin.commonLabels" . | nindent 4 }}
     app.kubernetes.io/component: postgresql
 type: Opaque
 stringData:
@@ -16,7 +16,7 @@ kind: Service
 metadata:
   name: {{ $name }}
   labels:
-    {{- include "dolphin.labels" . | nindent 4 }}
+    {{- include "dolphin.commonLabels" . | nindent 4 }}
     app.kubernetes.io/component: postgresql
 spec:
   selector:
@@ -33,7 +33,7 @@ kind: StatefulSet
 metadata:
   name: {{ $name }}
   labels:
-    {{- include "dolphin.labels" . | nindent 4 }}
+    {{- include "dolphin.commonLabels" . | nindent 4 }}
     app.kubernetes.io/component: postgresql
 spec:
   replicas: 1

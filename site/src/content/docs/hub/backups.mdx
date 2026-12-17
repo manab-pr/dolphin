@@ -23,6 +23,8 @@ From the repository, `task backup` and `task restore DB=... DATA=...` run the sa
 
 The backup dumps the database first and then copies the repositories, so on restore the repositories can only be ahead; the hub records any approval it finds in the history and rebuilds the search index when it starts.
 
+Both scripts stop with an error when a step fails. A backup that could not be finished leaves no files behind, so every `dolphin-<stamp>` pair in `backups/` is complete. A restore checks both files before it replaces anything, and loads the database in one transaction: if the dump fails part of the way, the database is as it was. A cron job should still check the exit status of `./backup.sh` and tell someone when it is not zero.
+
 ## On Render
 
 Render snapshots the disk every 24 hours and keeps each snapshot for 7 days; restore one from the service's **Disk** page. Paid databases get point-in-time recovery. Restore both to about the same time. See [Deploy on Render](../render/#what-to-know).

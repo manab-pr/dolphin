@@ -3,3 +3,17 @@
 .env.*
 bin
 dist
+
+# What a running stack and its backups leave in the repository: the hub's
+# data, database dumps and copies of the knowledge. None of it belongs in
+# a build, and all of it would be sent to the builder and kept in its cache.
+data
+backups
+*.sql.gz
+*.tar.gz
+
+# Not needed to build the binaries.
+.task
+tests.md
+docs
+site
