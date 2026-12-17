@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/manab-pr/dolphin/internal/app/access"
@@ -39,6 +41,10 @@ type Deps struct {
 // Service implements the note use cases.
 type Service struct {
 	d Deps
+	// quota makes counting a token's notes and adding one a single step,
+	// so notes added at the same moment cannot each see room for one
+	// more. The hub is one process, so a lock here is enough.
+	quota sync.Mutex
 }
 
 // NewService returns the note use cases wired to their ports.
@@ -68,6 +74,8 @@ func (s *Service) Add(ctx context.Context, p domain.Principal, projectSlug, text
 	}
 	now := s.d.Clock.Now()
 	if s.d.MaxPerHour > 0 {
+		s.quota.Lock()
+		defer s.quota.Unlock()
 		// Notes reach every agent of the project unreviewed, so one token
 		// that floods them, by mistake or on purpose, is held back.
 		count, err := s.d.Notes.CountNotesByToken(ctx, p.TokenID, now.Add(-time.Hour))
@@ -120,7 +128,19 @@ func (s *Service) List(ctx context.Context, p domain.Principal, projectSlug stri
 		filter.Limit = defaultListLimit
 	}
 	filter.Limit = min(filter.Limit, maxListLimit)
-	return s.d.Notes.ListNotes(ctx, project.ID, filter)
+	notes, err := s.d.Notes.ListNotes(ctx, project.ID, filter)
+	if err != nil {
+		return nil, err
+	}
+	// What an agent was shown is in the audit log. A person's listing is
+	// not: the web page lists on every view.
+	if p.TokenKind == domain.TokenAgent {
+		detail := map[string]string{"results": strconv.Itoa(len(notes))}
+		if err := s.d.Access.Record(ctx, p, "note.list", &project.ID, "project", project.Slug, detail); err != nil {
+			return nil, err
+		}
+	}
+	return notes, nil
 }
 
 // Dismiss marks a note as wrong or no longer useful, so agents stop seeing

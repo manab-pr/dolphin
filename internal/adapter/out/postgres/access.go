@@ -77,11 +77,21 @@ func (s *AccessStore) UserBySSO(ctx context.Context, orgID domain.ID, issuer, su
 }
 
 func (s *AccessStore) SetUserSSO(ctx context.Context, id domain.ID, issuer, subject string) error {
-	tag, err := s.db.q(ctx).Exec(ctx, `update users set sso_issuer = $2, sso_subject = $3 where id = $1`, id, issuer, subject)
+	// One statement decides, so two links of one account cannot both win.
+	tag, err := s.db.q(ctx).Exec(ctx,
+		`update users set sso_issuer = $2, sso_subject = $3
+		 where id = $1 and ($3 = '' or sso_subject = '' or (sso_issuer = $2 and sso_subject = $3))`, id, issuer, subject)
 	if err != nil {
 		return translate(err)
 	}
 	if tag.RowsAffected() == 0 {
+		var exists bool
+		if err := s.db.q(ctx).QueryRow(ctx, `select exists(select 1 from users where id = $1)`, id).Scan(&exists); err != nil {
+			return translate(err)
+		}
+		if exists {
+			return domain.ErrConflict
+		}
 		return domain.ErrNotFound
 	}
 	return nil

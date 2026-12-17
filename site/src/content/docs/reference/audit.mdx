@@ -36,11 +36,16 @@ Org admins read it with [`GET /v1/audit`](../rest-api/#audit-log).
 | `context.get` | An agent or person asked for context for a task. `docs` lists the documents it was given |
 | `knowledge.search` | A search. `query` is its text, `results` how many sections it found, `docs` their documents |
 | `document.read` | A document was read |
+| `document.list`, `document.history` | An agent listed a project's documents, or a document's history. `results` is how many it was shown |
+| `proposal.list`, `proposal.read` | An agent listed a project's proposals, or read one |
+| `note.list` | An agent listed a project's notes |
 | `note.add`, `note.dismiss` | A note was added or dismissed |
 | `note.place` | Someone asked which documents a note may belong in |
 | `code.change` | Changed code was reported; the detail has how many files and how many documents it flagged |
 | `document.reviewed` | An approver said a flagged document is still right |
 | `proposal.create` | A change was proposed |
 | `proposal.approve`, `proposal.reject`, `proposal.withdraw` | A proposal was decided or withdrawn |
+
+The listing events are written for agent tokens only. A person's listings are not recorded, since the web page lists on every view; what a person reads in full (`document.read`, `context.get`, `knowledge.search`) is.
 
 Refused attempts at admin-only reads, such as `audit.list`, `invite.list` and `token.list`, are recorded as `denied`.

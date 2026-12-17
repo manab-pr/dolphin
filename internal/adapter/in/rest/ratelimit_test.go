@@ -41,6 +41,31 @@ func TestLimiter(t *testing.T) {
 	}
 }
 
+// A rate below one request every two seconds still lets requests through,
+// at that rate: the bucket holds one, and is not forgotten before it is
+// full again.
+func TestLimiterBelowHalfARequestASecond(t *testing.T) {
+	l := newLimiter(0.001) // one request every 1000 seconds
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	a := clientKeys{addr: "a"}
+	if !l.allow(a, now) {
+		t.Fatal("the first request was refused")
+	}
+	if l.allow(a, now.Add(time.Second)) {
+		t.Error("a second request a second later was allowed")
+	}
+	// Another client's request, after the usual idle time, sweeps the buckets.
+	if !l.allow(clientKeys{addr: "b"}, now.Add(idleBucketTTL+time.Minute)) {
+		t.Error("another client was refused")
+	}
+	if l.allow(a, now.Add(idleBucketTTL+2*time.Minute)) {
+		t.Error("the bucket was forgotten before it was full, and came back full")
+	}
+	if !l.allow(a, now.Add(1001*time.Second)) {
+		t.Error("the bucket did not refill at the rate")
+	}
+}
+
 func TestLimiterCredentials(t *testing.T) {
 	l := newLimiter(2) // burst of 4
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

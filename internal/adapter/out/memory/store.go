@@ -203,6 +203,9 @@ func (s *Store) SetUserSSO(_ context.Context, id domain.ID, issuer, subject stri
 		return domain.ErrNotFound
 	}
 	if subject != "" {
+		if user.SSOSubject != "" && (user.SSOIssuer != issuer || user.SSOSubject != subject) {
+			return domain.ErrConflict
+		}
 		for _, u := range s.st.users {
 			if u.ID != id && u.OrgID == user.OrgID && u.SSOIssuer == issuer && u.SSOSubject == subject {
 				return domain.ErrConflict
