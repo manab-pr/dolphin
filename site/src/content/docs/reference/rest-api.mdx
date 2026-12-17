@@ -106,9 +106,9 @@ A **Project** is `{"id", "slug", "name", "allow_self_approval", "created_at"}`. 
 
 | Endpoint | Who | Does |
 |---|---|---|
-| `GET /v1/tokens` | human token | Your tokens; `?user=<id>` someone else's, for an org admin |
+| `GET /v1/tokens` | human token | Your tokens; `?user=<id>` someone else's, for an org admin. A token limited to one project lists only that project's tokens |
 | `POST /v1/tokens` | human token | Issue a token; `201` with its `secret`, shown once |
-| `DELETE /v1/tokens/{token}` | human token | Revoke one of yours, or any in the org as an org admin; `204` |
+| `DELETE /v1/tokens/{token}` | human token | Revoke one of yours, or any in the org as an org admin; `204`. A token limited to one project revokes only that project's tokens |
 
 `POST /v1/tokens` takes:
 

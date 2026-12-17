@@ -58,6 +58,8 @@ A session older than an hour cannot do what would take a hub over or destroy wha
 - delete a project
 - make someone a project admin or an org admin, directly or with an invite
 - invite someone who is an org admin already, since the invite's code signs in as them
+- issue a token for someone else, or a human token for yourself
+- make a sign-in code, since the session it opens would count as new
 
 The page says that nothing was changed and offers to sign in again; then repeat the action. With single sign-on that is one click. Without it, run `dolphin web`, which opens a new session. Everything else, such as reading, proposing, approving, adding members with lesser roles and ordinary invites, works for the whole session. So a browser left signed in, or a cookie someone copied yesterday, cannot remove people or delete projects.
 

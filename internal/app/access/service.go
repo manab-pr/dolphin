@@ -259,6 +259,10 @@ func (s *Service) Bootstrap(ctx context.Context, in BootstrapInput) (BootstrapRe
 		ID: domain.NewID(), UserID: res.User.ID, Kind: domain.TokenHuman, Label: "bootstrap",
 		Hash: domain.HashTokenSecret(secret), CreatedAt: now,
 	}
+	// The first admin's token obeys the longest lifetime like any other.
+	if ttl, _ := s.tokenTTL(0, 0); ttl > 0 {
+		res.Token.ExpiresAt = new(now.Add(ttl))
+	}
 
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Orgs.CreateOrg(ctx, res.Org); err != nil {
@@ -503,8 +507,10 @@ func (s *Service) IssueToken(ctx context.Context, p domain.Principal, in IssueTo
 	if err != nil {
 		return domain.Token{}, "", err
 	}
-	if ownerID != p.UserID {
-		// A token for someone else lets its holder act as them.
+	// A token for someone else lets its holder act as them. A human token
+	// is not a web page session, so one made from an old session would
+	// escape the rule that such a session must sign in again.
+	if ownerID != p.UserID || in.Kind == domain.TokenHuman {
 		if err := s.RequireRecentSignIn(ctx, p, action, nil, "user", ownerID.String()); err != nil {
 			return domain.Token{}, "", err
 		}
@@ -585,6 +591,9 @@ func (s *Service) RevokeToken(ctx context.Context, p domain.Principal, tokenID d
 			return notFound
 		}
 	}
+	if !inTokenScope(p, token) {
+		return notFound
+	}
 	return s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Tokens.RevokeToken(ctx, token.ID, s.d.Clock.Now()); err != nil {
 			return fmt.Errorf("revoke token: %w", err)
@@ -592,6 +601,13 @@ func (s *Service) RevokeToken(ctx context.Context, p domain.Principal, tokenID d
 		return s.record(ctx, p, action, domain.AuditOK, token.ProjectID, "token", token.ID.String(),
 			map[string]string{"owner": token.UserID.String()})
 	})
+}
+
+// inTokenScope reports whether the caller's token reaches token: a token
+// limited to one project sees and revokes only tokens limited to the same
+// project, so a leaked one cannot list or end the person's other access.
+func inTokenScope(p domain.Principal, token domain.Token) bool {
+	return p.TokenProjectID == nil || (token.ProjectID != nil && *token.ProjectID == *p.TokenProjectID)
 }
 
 const (
