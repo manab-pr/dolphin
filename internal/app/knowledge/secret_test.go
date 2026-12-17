@@ -55,6 +55,19 @@ func TestSecretsAreRefused(t *testing.T) {
 		}
 	}
 
+	// A deletion has a rationale too, and it reaches the same people.
+	doc := e.approve(e.propose(e.dev, createInput("gone.md", "Gone", "fine")))
+	del := knowledge.ProposeInput{Project: "core", Kind: domain.ProposeDelete, DocumentID: &doc.Document.ID, BaseVersion: e.get(doc.Document.ID).Document.Version, Rationale: leak}
+	_, err = e.knowledge.Propose(ctx, e.dev, del)
+	wantErr(t, err, domain.ErrInvalid)
+	if err != nil && strings.Contains(err.Error(), value) {
+		t.Errorf("message repeats the value: %v", err)
+	}
+	del.Rationale = "replaced by the runbook"
+	if _, err := e.knowledge.Propose(ctx, e.dev, del); err != nil {
+		t.Errorf("a deletion with a plain rationale: %v", err)
+	}
+
 	// Text that came in before the hub looked is stopped at approval.
 	project, err := e.store.ProjectBySlug(ctx, e.dev.OrgID, "core")
 	if err != nil {

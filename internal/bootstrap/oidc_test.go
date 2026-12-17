@@ -49,6 +49,9 @@ func TestOIDCConfig(t *testing.T) {
 		{"DOLPHIN_OIDC_ISSUER": "http://acme.okta.test"},
 		{"DOLPHIN_OIDC_ISSUER": "acme.okta.test"},
 		{"DOLPHIN_OIDC_ISSUER": "https://u:SECRET@acme.okta.test"},
+		// Not a URL at all, because of what is in the password.
+		{"DOLPHIN_OIDC_ISSUER": "https://u:SECRET^x@acme.okta.test"},
+		{"DOLPHIN_PUBLIC_URL": "https://u:SECRET^x@hub.acme.test"},
 		{"DOLPHIN_OIDC_CLIENT_ID": ""},
 		{"DOLPHIN_PUBLIC_URL": ""},
 		{"DOLPHIN_OIDC_ALLOWED_DOMAINS": "acme"},

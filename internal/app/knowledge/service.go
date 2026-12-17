@@ -1078,11 +1078,15 @@ func (s *Service) reindex(ctx context.Context, orgID domain.ID, revision string)
 // approved, which is then not looked at again: a document must stay
 // changeable in its other fields even when the check dislikes its text.
 func (s *Service) refuseSecrets(prop domain.Proposal, sameBody bool) error {
-	if s.d.AllowSecrets || prop.Kind == domain.ProposeDelete {
+	if s.d.AllowSecrets {
 		return nil
 	}
 	if err := domain.RefuseSecrets("rationale", prop.Rationale); err != nil {
 		return err
+	}
+	// A deletion brings no title or text of its own, only its reason.
+	if prop.Kind == domain.ProposeDelete {
+		return nil
 	}
 	if err := domain.RefuseSecrets("title", prop.Document.Title); err != nil {
 		return err

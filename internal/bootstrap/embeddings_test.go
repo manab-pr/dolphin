@@ -163,3 +163,18 @@ func TestHubFindsByMeaning(t *testing.T) {
 		t.Errorf("notes = %+v", b.Notes)
 	}
 }
+
+// A password someone put in the embeddings URL is not repeated in the
+// error that refuses the URL.
+func TestEmbeddingsURLErrorHidesThePassword(t *testing.T) {
+	for _, raw := range []string{"https://u:SECRET@api.acme.test/v1", "https://u:SECRET^x@api.acme.test/v1", "ftp://u:SECRET@api.acme.test"} {
+		_, err := bootstrap.EmbeddingsConfig{URL: raw, Model: "m"}.Check()
+		if err == nil {
+			t.Errorf("%q accepted", raw)
+			continue
+		}
+		if msg := err.Error(); strings.Contains(msg, "SECRET") || !strings.Contains(msg, "api.acme.test") {
+			t.Errorf("error for %q = %q, want the host and not the password", raw, msg)
+		}
+	}
+}
