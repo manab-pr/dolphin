@@ -37,6 +37,8 @@ dolphin init       # sets up ~/.dolphin
 dolphin connect    # adds it to Claude Code, Codex, Cursor and Antigravity
 ```
 
+With Homebrew, `brew install --cask manab-pr/tap/dolphin` installs the same `dolphin`.
+
 Your agents now share approved knowledge and notes on this machine. They propose changes; you approve them with `dolphin proposals` and `dolphin approve`. See [Local mode](https://manab-pr.github.io/dolphin/guides/local-mode/).
 
 ## For a team
