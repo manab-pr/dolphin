@@ -31,6 +31,15 @@ The script downloads the latest release for your system from GitHub, checks it a
 curl -fsSL https://raw.githubusercontent.com/manab-pr/dolphin/main/install.sh | DOLPHIN_VERSION=v0.3.0 sh
 ```
 
+Or with [Homebrew](https://brew.sh), on macOS and Linux:
+
+```sh
+brew trust manab-pr/tap     # Homebrew asks this once for a tap that is not its own
+brew install --cask manab-pr/tap/dolphin
+```
+
+`brew upgrade --cask dolphin` updates it.
+
 </TabItem>
 <TabItem label="Windows">
 
